@@ -1,0 +1,26 @@
+<Solution>
+  <Project Path="Unimar.Xms.Adapters.Common.Test/Unimar.Xms.Adapters.Common.Test.csproj" />
+  <Project Path="Unimar.Xms.Adapters.Lgw.Test/Unimar.Xms.Adapters.Lgw.Test.csproj" />
+  <Project Path="Unimar.Xms.Adapters.Lgw.Ort06.Test/Unimar.Xms.Adapters.Lgw.Ort06.Test.csproj" />
+  <Project Path="Unimar.Xms.Simulators.Logaware/Unimar.Xms.Simulators.Logaware.csproj" />
+  <Project Path="Unimar.Xms.Simulators.Logaware.Test/Unimar.Xms.Simulators.Logaware.Test.csproj" />
+  <Project Path="Unimar.Xms.Adapters.Common/Unimar.Xms.Adapters.Common.csproj" />
+  <Project Path="Unimar.Xms.Adapters.Lgw/Unimar.Xms.Adapters.Lgw.csproj" />
+  <Project Path="Unimar.Xms.Adapters.Lgw.Ort06/Unimar.Xms.Adapters.Lgw.Ort06.csproj" />
+  <Project Path="Unimar.Xms.Adapters.Eco.Tst00.Test/Unimar.Xms.Adapters.Eco.Tst00.Test.csproj" />
+  <Project Path="Unimar.Xms.Adapters.Eco.Tst00/Unimar.Xms.Adapters.Eco.Tst00.csproj" />
+  <Project Path="Unimar.Xms.Application.Test/Unimar.Xms.Application.Test.csproj" />
+  <Project Path="Unimar.Xms.Application/Unimar.Xms.Application.csproj" />
+  <Project Path="Unimar.Xms.Domain.Test/Unimar.Xms.Domain.Test.csproj" />
+  <Project Path="Unimar.Xms.Domain/Unimar.Xms.Domain.csproj" />
+  <Project Path="Unimar.Xms.Infrastructure.Test/Unimar.Xms.Infrastructure.Test.csproj" />
+  <Project Path="Unimar.Xms.Infrastructure.IntegrationTest/Unimar.Xms.Infrastructure.IntegrationTest.csproj" />
+  <Project Path="Unimar.Xms.Infrastructure/Unimar.Xms.Infrastructure.csproj" />
+  <Project Path="Unimar.Xms.Migrator.Test/Unimar.Xms.Migrator.Test.csproj" />
+  <Project Path="Unimar.Xms.Migrator/Unimar.Xms.Migrator.csproj" />
+  <Project Path="Unimar.Xms.Presentation.IntegrationTest/Unimar.Xms.Presentation.IntegrationTest.csproj" />
+  <Project Path="Unimar.Xms.Presentation/Unimar.Xms.Presentation.csproj" />
+  <Project Path="Unimar.Xms.Tools.DlqReplay.IntegrationTest/Unimar.Xms.Tools.DlqReplay.IntegrationTest.csproj" />
+  <Project Path="Unimar.Xms.Tools.DlqReplay.Test/Unimar.Xms.Tools.DlqReplay.Test.csproj" />
+  <Project Path="Unimar.Xms.Tools.DlqReplay/Unimar.Xms.Tools.DlqReplay.csproj" />
+</Solution>

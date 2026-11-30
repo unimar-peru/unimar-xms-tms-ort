@@ -1,0 +1,50 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Unimar.Shells.Net.Messaging.Outbox.EfCore.SqlServer;
+using Unimar.Xms.Domain.Correlation;
+using Unimar.Xms.Infrastructure.Persistence.Entities;
+
+namespace Unimar.Xms.Infrastructure.Persistence;
+
+/// <summary>
+/// Contexto de XMS sobre SQL Server (D-003, ADR-0051): la correlación en <c>[xms_correlation]</c>, las equivalencias y los lugares en <c>[xms_homologation]</c> y el inbox y el outbox del
+/// bloque de mensajería en <c>[xms_messaging]</c>, en una sola base y una sola transacción.
+/// </summary>
+public sealed class XmsDbContext(DbContextOptions<XmsDbContext> options) : DbContext(options)
+{
+    /// <summary>Intercalación de la base: fijada para la base y no por columna.</summary>
+    public const string Collation = "Latin1_General_100_CI_AS";
+
+    /// <summary>Plazo de cada comando contra la base; el valor por omisión de SqlClient, declarado.</summary>
+    internal const int CommandTimeoutSeconds = 30;
+
+    /// <summary>Correlaciones por adaptador y orden.</summary>
+    public DbSet<OrderCorrelation> Correlations => Set<OrderCorrelation>();
+
+    /// <summary>Equivalencias SIL → tercero por adaptador (D-011).</summary>
+    public DbSet<EquivalenceEntry> Equivalences => Set<EquivalenceEntry>();
+
+    /// <summary>Proyección de los lugares de MDM que XMS usa para armar la orden (D-011).</summary>
+    public DbSet<LocationEntry> Locations => Set<LocationEntry>();
+
+    /// <summary>
+    /// Opciones del proveedor: migraciones en este ensamblado e historia en <c>[xms_messaging]</c>. Sin reintento de EF: en el
+    /// consumo la unidad de reintento es la entrega completa, que repite el anfitrión con un ámbito nuevo (ADR-0254 D4.2).
+    /// </summary>
+    public static void ConfigureSqlServer(SqlServerDbContextOptionsBuilder sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        sql.MigrationsAssembly(typeof(XmsDbContext).Assembly.GetName().Name);
+        sql.MigrationsHistoryTable("__EFMigrationsHistory", XmsSchemas.Messaging);
+        sql.CommandTimeout(CommandTimeoutSeconds);
+    }
+
+    /// <inheritdoc />
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(modelBuilder);
+        modelBuilder.UseCollation(Collation);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(XmsDbContext).Assembly);
+        modelBuilder.ApplyMessagingModel(XmsSchemas.Messaging);
+    }
+}

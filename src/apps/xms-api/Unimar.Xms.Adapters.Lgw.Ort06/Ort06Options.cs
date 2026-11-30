@@ -1,0 +1,127 @@
+namespace Unimar.Xms.Adapters.Lgw.Ort06;
+
+/// <summary>
+/// Capacidad nominal y peso estimado por tipo de contenedor (R-05, B-06). <b>Propuesta</b>: los valores los fija y valida el
+/// negocio; sin entrada para un tipo, una orden sin peso o volumen declarado se rechaza con el dato que falta.
+/// </summary>
+public sealed class ContainerSpec
+{
+    /// <summary>Volumen nominal en m³ (NUMERIC 8,2), mayor que cero.</summary>
+    public decimal NominalVolumeM3 { get; set; }
+
+    /// <summary>Peso estimado por contenedor en kg (NUMERIC 12,2), mayor que cero; vacío si no se estima.</summary>
+    public decimal? EstimatedWeightKg { get; set; }
+}
+
+/// <summary>Valores por omisión de lo que ORT-06 exige y SIL no tiene (R-16, RF-ORT-011). Todos son <b>propuesta</b> por validar con LogAware y el negocio.</summary>
+public sealed class Ort06Defaults
+{
+    /// <summary><c>ftlltl</c>: el seguimiento de UNILOG fija «L» (LTL) por defecto (F-008, v0.2; antes F, M-46).</summary>
+    public string Modality { get; set; } = "L";
+
+    /// <summary><c>prioridadNombre</c> cuando SIL no la trae (defecto de la API: BAJA).</summary>
+    public string Priority { get; set; } = "BAJA";
+
+    /// <summary><c>valor</c> en PEN cuando SIL no lo trae (la API exige al menos 1).</summary>
+    public decimal CargoValue { get; set; } = 1m;
+
+    /// <summary><c>entregaTotalUnViaje</c>: el seguimiento fija «False» (F-023, v0.2; antes true, M-49).</summary>
+    public bool DeliveryInOneTrip { get; set; }
+}
+
+/// <summary>
+/// Configuración de <c>LGW-ORT-06</c> (<c>Xms:Adapters:LGW-ORT-06:*</c>, D-012): la común de LOGAWARE más lo propio de ORT-06. Los
+/// secretos no van aquí, solo sus referencias (S-43).
+/// </summary>
+public sealed class Ort06Options : LogawareOptions
+{
+    /// <summary>Tolerancia de una ventana cuando SIL solo trae la hora de la cita (R-06: 60 minutos por defecto).</summary>
+    public TimeSpan WindowTolerance { get; set; } = TimeSpan.FromMinutes(60);
+
+    /// <summary>Valores por omisión de los obligatorios que SIL no tiene.</summary>
+    public Ort06Defaults Defaults { get; set; } = new();
+
+    /// <summary>
+    /// Objeto <c>presupuesto</c> de la cabecera (v0.2). Vacío por omisión: el seguimiento no indica ningún valor que enviar y
+    /// entonces el objeto no viaja (propuesta, G-025).
+    /// </summary>
+    public Translation.Ort06Budget Budget { get; set; } = new();
+
+    /// <summary>Capacidad y peso estimado por código ISO de contenedor (por ejemplo <c>40RH</c>).</summary>
+    public Dictionary<string, ContainerSpec> ContainerSpecs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Los problemas de configuración de LOGAWARE más los propios de ORT-06, con la clave afectada.</summary>
+    public override IReadOnlyList<string> Problems() =>
+    [
+        .. base.Problems(),
+        .. Ort06OptionProblems.Of(this),
+    ];
+
+    /// <summary>Busca la ficha de un tipo de contenedor, sin distinguir mayúsculas.</summary>
+    public ContainerSpec? SpecOf(string isoType) => ContainerSpecs.GetValueOrDefault(isoType);
+}
+
+/// <summary>Las reglas de configuración propias de ORT-06: fallan al armar la conexión, no en la primera orden.</summary>
+internal static class Ort06OptionProblems
+{
+    private static readonly TimeSpan MaxTolerance = TimeSpan.FromDays(1);
+    private static readonly string[] Priorities = ["ALTA", "MEDIA", "BAJA"];
+
+    public static IEnumerable<string> Of(Ort06Options options)
+    {
+        if (options.WindowTolerance <= TimeSpan.Zero || options.WindowTolerance > MaxTolerance)
+        {
+            yield return "WindowTolerance debe ser mayor que cero y no pasar de un día.";
+        }
+
+        if (!Priorities.Contains(options.Defaults.Priority?.Trim().ToUpperInvariant()))
+        {
+            yield return "Defaults:Priority debe ser ALTA, MEDIA o BAJA.";
+        }
+
+        if (options.Defaults.CargoValue < 1m || options.Defaults.CargoValue > Validation.Ort06Limits.CargoValue)
+        {
+            yield return "Defaults:CargoValue debe estar entre 1 y 999999999.99.";
+        }
+
+        foreach (var problem in BudgetProblems(options.Budget))
+        {
+            yield return problem;
+        }
+
+        foreach (var (isoType, spec) in options.ContainerSpecs)
+        {
+            if (SpecProblem(spec) is { } problem)
+            {
+                yield return $"ContainerSpecs:{isoType}: {problem}";
+            }
+        }
+    }
+
+    private static IEnumerable<string> BudgetProblems(Translation.Ort06Budget? budget)
+    {
+        if (budget is null)
+        {
+            yield return "Budget no puede ser nulo: déjelo vacío para no enviar presupuesto.";
+            yield break;
+        }
+
+        if (budget.CurrencyCode is { } currency && currency.Length != Validation.Ort06Limits.CurrencyCode)
+        {
+            yield return $"Budget:CurrencyCode debe tener {Validation.Ort06Limits.CurrencyCode} letras (abreviatura ISO).";
+        }
+
+        if (budget.Notes is { } notes && notes.Length > Validation.Ort06Limits.Notes)
+        {
+            yield return $"Budget:Notes excede {Validation.Ort06Limits.Notes} caracteres.";
+        }
+    }
+
+    private static string? SpecProblem(ContainerSpec? spec) => spec switch
+    {
+        null => "falta la ficha.",
+        { NominalVolumeM3: <= 0 or > Validation.Ort06Limits.Volume } => "NominalVolumeM3 debe ser mayor que cero y caber en NUMERIC(8,2).",
+        { EstimatedWeightKg: <= 0 or > Validation.Ort06Limits.Weight } => "EstimatedWeightKg, si se informa, debe ser mayor que cero y caber en NUMERIC(12,2).",
+        _ => null,
+    };
+}

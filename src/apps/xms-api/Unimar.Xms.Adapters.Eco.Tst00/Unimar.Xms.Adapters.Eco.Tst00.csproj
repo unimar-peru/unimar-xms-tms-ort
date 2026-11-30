@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Adaptador de eco ECO-TST-00 (Incremento 1, D-006): el código sale del nombre del proyecto (prueba de arquitectura).
+    Solo depende de Application: es la prueba de que el núcleo es componible sin ningún tipo de LOGAWARE.
+  -->
+
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Unimar.Xms.Application/Unimar.Xms.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unimar.Xms.Adapters.Eco.Tst00.Test" />
+  </ItemGroup>
+
+</Project>

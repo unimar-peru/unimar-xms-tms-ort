@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Comando de operación OFICIAL que migra la base de XMS, con el mismo patrón que Unimar.Sil.Migrator y Unimar.Mdm.Migrator
+    (ADR-0229 §3.6): es el paso de despliegue, previo a arrancar la API, que nada en el arranque de ésta sustituye. Depende
+    de Infrastructure, que lleva las migraciones; NO referencia Presentation (lo comprueba una prueba de arquitectura).
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Unimar.Xms.Migrator</AssemblyName>
+    <RootNamespace>Unimar.Xms.Migrator</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Unimar.Xms.Infrastructure/Unimar.Xms.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unimar.Xms.Migrator.Test" />
+  </ItemGroup>
+
+</Project>

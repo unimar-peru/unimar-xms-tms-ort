@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 580" width="1020" height="870" font-family="Arial, Helvetica, sans-serif" role="img" aria-labelledby="titulo desc">
+  <title id="titulo">Visión conceptual de XMS, el Integration Broker de UNIMAR</title>
+  <desc id="desc">XMS se ubica entre los sistemas externos y la suite SCM. Sus adaptadores actúan como capa anticorrupción, enrutan y transforman, aplican resiliencia y correlacionan identificadores. Como visión objetivo suma un programador de ejecuciones por cron y por lotes, un módulo de configuración por adaptador y un monitor de integraciones. Un mismo transactionId acompaña cada operación. Solo LOGAWARE por ORT-06 está definido; lo demás es visión objetivo.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .th { font-size: 14px; font-weight: 700; fill: #2C2C2A; }
+      .ts { font-size: 12px; fill: #444441; }
+      .teal rect { fill: #E1F5EE; stroke: #0F6E56; stroke-width: 0.5; }
+      .teal .th { fill: #085041; }
+      .teal .ts { fill: #0F6E56; }
+      .coral rect { fill: #FAECE7; stroke: #993C1D; stroke-width: 0.5; }
+      .coral .th { fill: #712B13; }
+      .coral .ts { fill: #993C1D; }
+      .box { fill: #F1EFE8; stroke: #888780; stroke-width: 0.5; }
+      .obj { stroke-dasharray: 5 4; }
+      .arr { stroke: #5F5E5A; stroke-width: 1.5; fill: none; }
+      .lgteal { fill: #E1F5EE; stroke: #0F6E56; stroke-width: 0.5; }
+    </style>
+  </defs>
+
+  <rect width="680" height="580" fill="#ffffff"/>
+
+  <text class="th" x="97" y="26" text-anchor="middle">Sistemas externos</text>
+  <text class="th" x="340" y="26" text-anchor="middle">Integration Broker</text>
+  <text class="th" x="583" y="26" text-anchor="middle">Suite SCM, por Kafka</text>
+
+  <g class="coral"><rect x="22" y="58" width="150" height="52" rx="8"/>
+    <text class="th" x="97" y="77" text-anchor="middle" dominant-baseline="central">LOGAWARE</text>
+    <text class="ts" x="97" y="97" text-anchor="middle" dominant-baseline="central">TMS (ORT-06)</text></g>
+  <rect class="box obj" x="22" y="124" width="150" height="52" rx="8"/>
+  <text class="th" x="97" y="143" text-anchor="middle" dominant-baseline="central">SAP</text>
+  <text class="ts" x="97" y="163" text-anchor="middle" dominant-baseline="central">Facturación, pagos</text>
+  <rect class="box obj" x="22" y="190" width="150" height="52" rx="8"/>
+  <text class="th" x="97" y="209" text-anchor="middle" dominant-baseline="central">SUNAT y VUCE</text>
+  <text class="ts" x="97" y="229" text-anchor="middle" dominant-baseline="central">Aduana</text>
+  <rect class="box obj" x="22" y="256" width="150" height="52" rx="8"/>
+  <text class="th" x="97" y="275" text-anchor="middle" dominant-baseline="central">Clientes, socios</text>
+  <text class="ts" x="97" y="295" text-anchor="middle" dominant-baseline="central">EDI, archivos, API</text>
+
+  <rect x="206" y="40" width="268" height="440" rx="14" fill="none" stroke="#0F6E56" stroke-width="1.5"/>
+  <g class="teal"><rect x="222" y="54" width="236" height="62" rx="8"/>
+    <text class="th" x="340" y="74" text-anchor="middle" dominant-baseline="central">Adaptadores (ACL)</text>
+    <text class="ts" x="340" y="96" text-anchor="middle" dominant-baseline="central">Entrada y salida por canal</text></g>
+  <g class="teal"><rect x="222" y="128" width="236" height="56" rx="8"/>
+    <text class="th" x="340" y="146" text-anchor="middle" dominant-baseline="central">Enrutar y transformar</text>
+    <text class="ts" x="340" y="166" text-anchor="middle" dominant-baseline="central">Valida, mapea, homologa</text></g>
+  <g class="teal"><rect x="222" y="196" width="236" height="56" rx="8"/>
+    <text class="th" x="340" y="214" text-anchor="middle" dominant-baseline="central">Resiliencia</text>
+    <text class="ts" x="340" y="234" text-anchor="middle" dominant-baseline="central">Reintentos, corte, cola de errores</text></g>
+  <g class="teal"><rect x="222" y="264" width="236" height="56" rx="8"/>
+    <text class="th" x="340" y="282" text-anchor="middle" dominant-baseline="central">Correlación de IDs</text>
+    <text class="ts" x="340" y="302" text-anchor="middle" dominant-baseline="central">id de transacción, clave, n.° de ORT</text></g>
+  <rect class="box obj" x="222" y="332" width="114" height="56" rx="8"/>
+  <text class="th" x="279" y="350" text-anchor="middle" dominant-baseline="central">Programador</text>
+  <text class="ts" x="279" y="370" text-anchor="middle" dominant-baseline="central">Cron y lotes</text>
+  <rect class="box obj" x="344" y="332" width="114" height="56" rx="8"/>
+  <text class="th" x="401" y="350" text-anchor="middle" dominant-baseline="central">Configuración</text>
+  <text class="ts" x="401" y="370" text-anchor="middle" dominant-baseline="central">Por adaptador</text>
+  <rect class="box obj" x="222" y="400" width="236" height="56" rx="8"/>
+  <text class="th" x="340" y="418" text-anchor="middle" dominant-baseline="central">Monitor de Integraciones</text>
+  <text class="ts" x="340" y="438" text-anchor="middle" dominant-baseline="central">Busca, audita y reprocesa</text>
+
+  <g class="teal"><rect x="508" y="58" width="150" height="52" rx="8"/>
+    <text class="th" x="583" y="77" text-anchor="middle" dominant-baseline="central">SIL</text>
+    <text class="ts" x="583" y="97" text-anchor="middle" dominant-baseline="central">Origen de la orden</text></g>
+  <rect class="box obj" x="508" y="124" width="150" height="52" rx="8"/>
+  <text class="th" x="583" y="143" text-anchor="middle" dominant-baseline="central">Núcleo operativo</text>
+  <text class="ts" x="583" y="163" text-anchor="middle" dominant-baseline="central">Transportes y más</text>
+  <rect class="box obj" x="508" y="190" width="150" height="52" rx="8"/>
+  <text class="th" x="583" y="209" text-anchor="middle" dominant-baseline="central">Comercial</text>
+  <text class="ts" x="583" y="229" text-anchor="middle" dominant-baseline="central">Acuerdos y tarifas</text>
+  <rect class="box obj" x="508" y="256" width="150" height="52" rx="8"/>
+  <text class="th" x="583" y="275" text-anchor="middle" dominant-baseline="central">Otros módulos</text>
+  <text class="ts" x="583" y="295" text-anchor="middle" dominant-baseline="central">de la suite</text>
+
+  <line class="arr" x1="174" y1="84" x2="204" y2="84" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <line class="arr obj" x1="174" y1="150" x2="204" y2="150" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <line class="arr obj" x1="174" y1="216" x2="204" y2="216" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <line class="arr obj" x1="174" y1="282" x2="204" y2="282" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <line class="arr" x1="476" y1="84" x2="506" y2="84" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <line class="arr obj" x1="476" y1="150" x2="506" y2="150" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <line class="arr obj" x1="476" y1="216" x2="506" y2="216" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <line class="arr obj" x1="476" y1="282" x2="506" y2="282" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+
+  <g class="teal"><rect x="22" y="498" width="636" height="38" rx="8"/>
+    <text class="th" x="340" y="517" text-anchor="middle" dominant-baseline="central">Un solo transactionId acompaña cada operación, de origen a destino</text></g>
+
+  <rect class="lgteal" x="22" y="552" width="22" height="14" rx="3"/>
+  <text class="ts" x="52" y="564">Definido: LOGAWARE por ORT-06, solo EXPO y solo la ida</text>
+  <rect class="box obj" x="372" y="552" width="22" height="14" rx="3"/>
+  <text class="ts" x="402" y="564">Visión objetivo, por validar</text>
+</svg>

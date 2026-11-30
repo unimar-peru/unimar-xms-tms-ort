@@ -1,0 +1,257 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
+using Unimar.Xms.Adapters.Lgw.Ort06.Translation;
+using Unimar.Xms.Application.Orders;
+using Unimar.Xms.Simulators.Logaware;
+
+namespace Unimar.Xms.Adapters.Lgw.Ort06.Test;
+
+/// <summary>
+/// Traducir (RF-XMS-005 y 006, CA-XMS-008 a 010) y contrato: el cuerpo de ORT-06 se prueba contra el «Ejemplo de solicitud» del
+/// PDF v3 (nombres de campo) y contra la tabla de obligatorios, largos y formatos (el contrato ejecutable del simulador).
+/// </summary>
+public sealed class TranslatorAndContractTest
+{
+    private static readonly CancellationToken Cancel = TestContext.Current.CancellationToken;
+
+    private static async Task<JsonObject> TranslatedAsync(JsonObject? data = null, string? erp = "SIM-ACC-001")
+    {
+        var catalog = Samples.Catalog();
+        var homologated = await new Ort06Homologator(catalog, catalog, Samples.Options()).HomologateAsync(Samples.Request(data ?? Samples.Data(), erp: erp), Cancel);
+        var call = Ort06Translator.Default.Translate(homologated.Value);
+        call.IsSuccess.Should().BeTrue();
+        call.Value.Operation.Should().Be("TransportOrder-06");
+        return JsonNode.Parse(call.Value.Body)!.AsObject();
+    }
+
+    private static JsonObject Header(JsonObject body) => body["cabecera"]![0]!.AsObject();
+
+    private static IEnumerable<string> PropertyNames(JsonNode? node) => node switch
+    {
+        JsonObject obj => obj.SelectMany(pair => new[] { pair.Key }.Concat(PropertyNames(pair.Value))),
+        JsonArray array => array.SelectMany(PropertyNames),
+        _ => [],
+    };
+
+    [Fact]
+    public async Task El_alta_lleva_el_erpCodigo_de_la_solicitud_y_nunca_numero_de_contenedor_ni_precintos()
+    {
+        var header = Header(await TranslatedAsync());
+
+        header["erpCodigo"]!.GetValue<string>().Should().Be("SIM-ACC-001");
+        header["evento"].Should().BeNull("el alta y el reenvío se infieren por erpCodigo; solo «C» está documentado");
+        var names = PropertyNames(header).ToList();
+        names.Should().NotContain("sigla").And.NotContain("serie").And.NotContain("precintoA").And.NotContain("precintoB", "RN-ORT-03: el contenedor y los precintos vuelven por conciliación");
+    }
+
+    [Fact]
+    public async Task El_booking_y_el_expediente_van_a_los_documentos_de_referencia_y_el_cliente_a_su_identidad()
+    {
+        var header = Header(await TranslatedAsync());
+
+        header["dctoReferenciaA"]!.GetValue<string>().Should().Be("EXP-2026-0001", "F-004: A lleva el N.° de expediente (D-052)");
+        header["dctoReferenciaB"]!.GetValue<string>().Should().Be("BKG 123456", "F-005: B lleva el N.° de booking (D-052)");
+        header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20100412447");
+        header["contactoCelular"]!.GetValue<string>().Should().Be("999123456");
+    }
+
+    [Fact]
+    public async Task Los_catalogos_homologados_viajan_con_codigo_y_nombre_de_LOGAWARE()
+    {
+        var header = Header(await TranslatedAsync());
+
+        header["tipoCargaCodigoERP"]!.GetValue<string>().Should().Be("TC-REEFER");
+        header["tipoCargaNombre"]!.GetValue<string>().Should().Be("Refrigerada");
+        header["categoriaCargaCodigoERP"]!.GetValue<string>().Should().Be("CAT-AGRO");
+        header["tipoServicioNombre"]!.GetValue<string>().Should().Be("Exportación FCL");
+        header["centroCostoCodigo"]!.GetValue<string>().Should().Be("CC-CALLAO");
+        header["prioridadNombre"]!.GetValue<string>().Should().Be("MEDIA");
+        header["ftlltl"]!.GetValue<string>().Should().Be("L", "F-008: el seguimiento fija LTL por defecto");
+        header["aireAcondicionado"]!.GetValue<bool>().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_plantilla_de_exportacion_FCL_arma_dos_recojos_dos_entregas_y_dos_tramos()
+    {
+        var header = Header(await TranslatedAsync());
+
+        header["puntoaPunto"]!.GetValue<bool>().Should().BeFalse();
+        header["entregaTotalUnViaje"]!.GetValue<bool>().Should().BeFalse("F-023: el seguimiento fija False");
+        header["recojo"]!.AsArray().Select(r => r!["localRecojoNombre"]!.GetValue<string>()).Should().Equal("DEPOSITO TEMPORAL CALLAO", "PLANTA AGRO SUR");
+        header["entrega"]!.AsArray().Select(r => r!["localEntregaNombre"]!.GetValue<string>()).Should().Equal("PLANTA AGRO SUR", "TERMINAL APM CALLAO");
+        var plan = header["plan"]!.AsArray();
+        plan.Should().HaveCount(2);
+        plan[0]!["localRecojoNombre"]!.GetValue<string>().Should().Be("DEPOSITO TEMPORAL CALLAO");
+        plan[0]!["localEntregaNombre"]!.GetValue<string>().Should().Be("PLANTA AGRO SUR");
+        plan[1]!["localRecojoNombre"]!.GetValue<string>().Should().Be("PLANTA AGRO SUR");
+        plan[1]!["localEntregaNombre"]!.GetValue<string>().Should().Be("TERMINAL APM CALLAO");
+    }
+
+    [Fact]
+    public async Task Hay_una_linea_de_carga_por_tipo_y_clase_de_contenedor_sin_lleno_ni_vacio_repetida_en_cada_tramo()
+    {
+        var header = Header(await TranslatedAsync());
+
+        var cargo = header["carga"]!.AsArray();
+        cargo.Select(c => c!["nombre"]!.GetValue<string>()).Should().Equal("Contenedor 40RH", "Contenedor 20GP");
+        cargo.Should().OnlyContain(c => c!["dctoRef"]!.GetValue<string>() == "BKG 123456", "F-044: la carga lleva el N.° de booking");
+        cargo.Should().OnlyContain(c => c!["undCantidadNombre"]!.GetValue<string>() == "Contenedor");
+        cargo[0]!["cantidad"]!.GetValue<int>().Should().Be(2);
+        cargo[0]!["peso"]!.GetValue<decimal>().Should().Be(52000.5m);
+        cargo[0]!["volumen"]!.GetValue<decimal>().Should().Be(134.6m);
+        var plan = header["plan"]!.AsArray();
+        foreach (var leg in plan)
+        {
+            leg!["cargas"]!.AsArray().Select(c => c!.ToJsonString()).Should().Equal(
+                cargo.Select(c => new JsonObject { ["nombre"] = c!["nombre"]!.DeepClone(), ["cantidad"] = c["cantidad"]!.DeepClone(), ["peso"] = c["peso"]!.DeepClone(), ["volumen"] = c["volumen"]!.DeepClone() }.ToJsonString()),
+                "la misma carga que la cabecera en cada tramo");
+        }
+    }
+
+    [Fact]
+    public async Task Las_fechas_van_en_hora_de_Lima_sin_zona_con_el_formato_de_cada_campo()
+    {
+        var header = Header(await TranslatedAsync());
+
+        header["fechaInicioReq"]!.GetValue<string>().Should().Be("2026-12-01T08:00:00", "13:00Z es 08:00 en Lima");
+        header["fechaFinReq"]!.GetValue<string>().Should().Be("2026-12-02T10:00:00", "el fin de la última ventana (ingreso a puerto + 60 min)");
+        var pickup = header["recojo"]![0]!;
+        pickup["ventanaHorariaInicio"]!.GetValue<string>().Should().Be("2026-12-01T08:00");
+        pickup["ventanaHorariaFin"]!.GetValue<string>().Should().Be("2026-12-01T09:00");
+        var leg = header["plan"]![0]!;
+        leg["localRecojoVentanaHorariaInicio"]!.GetValue<string>().Should().Be("2026-12-01T08:00");
+        leg["localEntregaVentanaHorariaInicio"]!.GetValue<string>().Should().Be("2026-12-01T13:00:00", "las ventanas de entrega del plan llevan segundos (R-06)");
+        leg["localEntregaVentanaHorariaFin"]!.GetValue<string>().Should().Be("2026-12-01T15:30:00");
+    }
+
+    [Fact]
+    public async Task Los_datos_adicionales_usan_las_posiciones_propuestas_con_valores_normalizados()
+    {
+        var extra = Header(await TranslatedAsync())["datosAdicionales"]!.AsObject();
+
+        extra["dato01"]!.GetValue<string>().Should().Be("MSC");
+        extra["dato02"]!.GetValue<string>().Should().Be("MSC ANNA");
+        extra["dato03"]!.GetValue<string>().Should().Be("FX123A");
+        extra["dato04"]!.GetValue<string>().Should().Be("2026-12-04T00:00", "ETD en hora de Lima");
+        extra["dato05"]!.GetValue<string>().Should().Be("2026-12-02T17:00");
+        extra["dato06"]!.GetValue<string>().Should().Be("PECLL");
+        extra["dato07"]!.GetValue<string>().Should().Be("NLRTM");
+        extra["dato08"]!.GetValue<string>().Should().Be("CD-77");
+        extra["dato09"]!.GetValue<string>().Should().Be("CP-88");
+        extra["dato10"]!.GetValue<string>().Should().Be("-0.5");
+        extra["dato11"]!.GetValue<string>().Should().Be("15");
+        extra["dato12"]!.GetValue<string>().Should().Be("Sí");
+        extra["dato13"]!.GetValue<string>().Should().Be("No");
+        extra["dato15"]!.GetValue<string>().Should().Be("Sí");
+        extra["dato16"]!.GetValue<string>().Should().Be("Sí");
+        extra["dato17"]!.GetValue<string>().Should().Be("Sí", "un peso se estimó");
+    }
+
+    [Fact]
+    public async Task Sin_datos_maritimos_ni_reefer_ni_estimado_no_hay_datos_adicionales_ni_aire_acondicionado()
+    {
+        var data = Samples.Mutate(d =>
+        {
+            d.Remove("maritimo");
+            d.Remove("reefer");
+            d["citas"]!.AsObject().Remove("cutOff");
+            d["refrigerada"] = false;
+            d["contenedores"]![1]!["pesoKg"] = 100;
+        });
+
+        var header = Header(await TranslatedAsync(data));
+
+        header["datosAdicionales"].Should().BeNull();
+        header["aireAcondicionado"].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Reenviar_la_misma_orden_produce_exactamente_el_mismo_cuerpo_con_la_misma_clave()
+    {
+        var first = await TranslatedAsync();
+        var second = await TranslatedAsync();
+
+        second.ToJsonString().Should().Be(first.ToJsonString());
+        Header(second)["erpCodigo"]!.GetValue<string>().Should().Be("SIM-ACC-001");
+    }
+
+    [Fact]
+    public async Task Un_cambio_en_SIL_viaja_completo_con_la_misma_clave()
+    {
+        var changed = Samples.Mutate(d => d["contenedores"]![0]!["cantidad"] = 5);
+
+        var header = Header(await TranslatedAsync(changed));
+
+        header["erpCodigo"]!.GetValue<string>().Should().Be("SIM-ACC-001");
+        header["carga"]![0]!["cantidad"]!.GetValue<int>().Should().Be(5);
+        header["recojo"]!.AsArray().Should().HaveCount(2, "el reenvío es completo, no un parche");
+    }
+
+    [Fact]
+    public void La_anulacion_C_lleva_la_clave_el_cliente_y_el_motivo_en_notas()
+    {
+        var cancel = Samples.Request(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" }, ["motivoAnulacion"] = " Cliente cancela " }, OrderAction.Cancel);
+
+        var call = Ort06Translator.Default.Translate(cancel);
+
+        var header = Header(JsonNode.Parse(call.Value.Body)!.AsObject());
+        header["evento"]!.GetValue<string>().Should().Be("C");
+        header["erpCodigo"]!.GetValue<string>().Should().Be("SIM-ACC-001");
+        header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20100412447");
+        header["notas"]!.GetValue<string>().Should().Be("Cliente cancela");
+        PropertyNames(header).Should().BeEquivalentTo("clienteDctoIdentidadNumero", "erpCodigo", "evento", "notas");
+        OrtContract.Check(JsonDocument.Parse(header.ToJsonString()).RootElement).Should().BeEmpty("cumple lo que ORT-06 exige para anular");
+    }
+
+    [Fact]
+    public void Una_anulacion_sin_datos_legibles_o_una_orden_no_homologada_no_se_traducen()
+    {
+        Ort06Translator.Default.Translate(Samples.Request(data: null, action: OrderAction.Cancel)).Error.Code.Should().Be("ort06.data.unreadable");
+        Ort06Translator.Default.Translate(Samples.Request(Samples.Data())).Error.Code.Should().Be("ort06.homologated.unreadable");
+        Ort06Translator.Default.Translate(Samples.Request(data: null)).Error.Code.Should().Be("ort06.homologated.unreadable");
+        FluentActions.Invoking(() => Ort06Translator.Default.Translate(null!)).Should().Throw<ArgumentNullException>();
+    }
+
+    [Fact]
+    public async Task Todo_nombre_de_campo_enviado_existe_en_el_ejemplo_del_PDF_v3()
+    {
+        var example = JsonNode.Parse(LogawareSimulatorApp.Example())!;
+        var allowed = PropertyNames(example).ToHashSet(StringComparer.Ordinal);
+
+        var sent = PropertyNames(await TranslatedAsync()).Distinct().ToList();
+
+        sent.Where(name => !allowed.Contains(name) && !name.StartsWith("dato", StringComparison.Ordinal))
+            .Should().BeEmpty("el adaptador no inventa nombres: cada campo enviado consta en el PDF v3");
+    }
+
+    [Fact]
+    public async Task El_cuerpo_traducido_cumple_los_obligatorios_largos_y_formatos_de_ORT_06()
+    {
+        var header = Header(await TranslatedAsync());
+
+        OrtContract.Check(JsonDocument.Parse(header.ToJsonString()).RootElement).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Los_campos_opcionales_sin_dato_se_omiten_y_no_viajan_como_nulos()
+    {
+        var json = (await TranslatedAsync()).ToJsonString();
+
+        json.Should().NotContain("null");
+        json.Should().NotContain("contratoClienteGUID").And.NotContain("presupuestoVenta").And.NotContain("presupuestoCompra")
+            .And.NotContain("clasificacionActivo").And.NotContain("encargadoNroIdentificacion", "«No soportado» sin valor por defecto no se envía");
+    }
+
+    [Fact]
+    public async Task Los_acentos_viajan_tal_cual_y_no_como_secuencias_de_escape()
+    {
+        var catalog = Samples.Catalog();
+        var homologated = await new Ort06Homologator(catalog, catalog, Samples.Options()).HomologateAsync(Samples.Request(Samples.Data()), Cancel);
+
+        var body = Ort06Translator.Default.Translate(homologated.Value).Value.Body;
+
+        body.Should().Contain("Exportación FCL").And.Contain("\"Sí\"");
+    }
+}

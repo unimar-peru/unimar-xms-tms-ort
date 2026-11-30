@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../Unimar.Xms.Domain/Unimar.Xms.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <!-- Solo los contratos del bloque de mensajería (IIntegrationEvent, IIntegrationEventHandler): sin transporte (ADR-0254 D2). -->
+    <PackageReference Include="Unimar.Shells.Net.Messaging" />
+    <!-- Aspectos de la suite (ADR-0171 §2.2, D-043): el registro de cada paso va por LoggerAspect. El sink Serilog vive en Infrastructure. -->
+    <PackageReference Include="Unimar.Shells.Net.Aop.Aspects" />
+    <PackageReference Include="Unimar.Shells.Net.Aop.DI" />
+    <!-- Interruptor por clave y limitador de llamadas salientes (ADR-0216, D-045): reemplaza al breaker y al cubo propios. -->
+    <PackageReference Include="Unimar.Shells.Net.Resilience" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unimar.Xms.Application.Test" />
+  </ItemGroup>
+
+</Project>

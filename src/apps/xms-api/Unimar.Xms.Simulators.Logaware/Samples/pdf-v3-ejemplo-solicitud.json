@@ -1,0 +1,154 @@
+{
+  "cabecera": [
+    {
+      "clienteDctoIdentidadNumero": "texto",
+      "transportistaDctoIdentidadNumero": "texto",
+      "dctoReferenciaA": "texto",
+      "dctoReferenciaB": "texto",
+      "erpCodigo": "texto",
+      "aireAcondicionado": true,
+      "temperatura": 10.5,
+      "ftlltl": "F",
+      "valor": 10.5,
+      "categoriaCargaCodigoERP": "texto",
+      "categoriaCargaNombre": "texto",
+      "tipoCargaCodigoERP": "texto",
+      "tipoCargaNombre": "texto",
+      "tipoServicioNombre": "texto",
+      "prioridadNombre": "BAJA",
+      "contratoClienteGUID": "00000000-0000-0000-0000-000000000000",
+      "centroCostoCodigo": "texto",
+      "contactoNombre": "texto",
+      "contactoMail": "texto",
+      "contactoCelular": "texto",
+      "encargadoNroIdentificacion": "texto",
+      "puntoaPunto": true,
+      "entregaTotalUnViaje": true,
+      "fechaInicioReq": "2026-01-15T08:30:00",
+      "fechaFinReq": "2026-01-15T08:30:00",
+      "notas": "texto",
+      "evento": "C (Cancelar)",
+      "presupuesto": {
+        "presupuestoMonedaAbreviatura": "PEN",
+        "presupuestoNotas": "texto",
+        "liquidacionVentaCreacionAutomatica": true,
+        "liquidacionVentaAprobacionAutomatica": true,
+        "ordenVentaCreacionAutomatica": true,
+        "ordenVentaAprobacionAutomatica": true,
+        "liquidacionCompraCreacionAutomatica": true,
+        "liquidacionCompraAprobacionAutomatica": true,
+        "ordenCompraCreacionAutomatica": true,
+        "ordenCompraAprobacionAutomatica": true
+      },
+      "presupuestoVenta": [
+        {
+          "servicioVentaNombre": "texto",
+          "servicioVentaCodigo": "texto",
+          "servicioVentaParametro": "texto",
+          "servicioUndMedidaAbreviatura": "Srv",
+          "servicioVentaCantidad": 10.5,
+          "servicioVentaValorUnitario": 10.5
+        }
+      ],
+      "presupuestoCompra": [
+        {
+          "servicioCompraNombre": "texto",
+          "servicioCompraCodigo": "texto",
+          "servicioCompraParametro": "texto",
+          "servicioUndMedidaAbreviatura": "Srv",
+          "servicioCompraCantidad": 10.5,
+          "servicioCompraValorUnitario": 10.5
+        }
+      ],
+      "clasificacionActivo": [
+        {
+          "clasificacionVehicular": "texto"
+        }
+      ],
+      "carga": [
+        {
+          "codigo": "texto",
+          "nombre": "texto",
+          "dctoRef": "texto",
+          "undCantidadNombre": "texto",
+          "cantidad": 1,
+          "peso": 10.5,
+          "volumen": 10.5,
+          "largo": 10.5,
+          "ancho": 10.5,
+          "altura": 10.5,
+          "notas": "texto"
+        }
+      ],
+      "recojo": [
+        {
+          "localRecojoNombre": "texto",
+          "localRecojoCodigo": "texto",
+          "localRecojoDireccion": "texto",
+          "localRecojoUbigeo": "texto",
+          "localRecojoLatitud": "texto",
+          "ortRECLocalLongitud": "texto",
+          "ventanaHorariaInicio": "2026-01-15T08:30",
+          "ventanaHorariaFin": "2026-01-15T08:30",
+          "contactoNombre": "texto",
+          "contactoMail": "texto",
+          "contactoCelular": "texto"
+        }
+      ],
+      "entrega": [
+        {
+          "localEntregaNombre": "texto",
+          "localEntregaCodigo": "texto",
+          "localEntregaDireccion": "texto",
+          "localEntregaUbigeo": "texto",
+          "localEntregaLatitud": "texto",
+          "localEntregaLongitud": "texto",
+          "ventanaHorariaInicio": "2026-01-15T08:30",
+          "ventanaHorariaFin": "2026-01-15T08:30",
+          "contactoNombre": "texto",
+          "contactoMail": "texto",
+          "contactoCelular": "texto"
+        }
+      ],
+      "plan": [
+        {
+          "localRecojoNombre": "texto",
+          "localRecojoVentanaHorariaInicio": "2026-01-15T08:30",
+          "localRecojoVentanaHorariaFin": "2026-01-15T08:30",
+          "localEntregaNombre": "texto",
+          "localEntregaVentanaHorariaInicio": "2026-01-15T08:30:00",
+          "localEntregaVentanaHorariaFin": "2026-01-15T08:30:00",
+          "cargas": [
+            {
+              "nombre": "texto",
+              "cantidad": 1,
+              "peso": 10.5,
+              "volumen": 10.5
+            }
+          ]
+        }
+      ],
+      "paquetes": [
+        {
+          "etiqueta": "texto",
+          "tipoUnidad": "texto",
+          "peso": 10.5,
+          "volumen": 10.5,
+          "largo": 10.5,
+          "ancho": 10.5,
+          "alto": 10.5,
+          "sigla": "texto",
+          "serie": "texto",
+          "precintoA": "texto",
+          "precintoB": "texto",
+          "fragil": false
+        }
+      ],
+      "datosAdicionales": {
+        "dato01": "texto",
+        "dato02": "texto",
+        "dato20": "texto"
+      }
+    }
+  ]
+}

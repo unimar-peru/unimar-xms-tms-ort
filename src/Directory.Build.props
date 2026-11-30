@@ -1,0 +1,38 @@
+<Project>
+  <!--
+    Base común de todos los proyectos .NET de src/ (S-37, ADR-0210, ADR-0056 D4).
+    SonarAnalyzer como analizador Roslyn sin servidor; todo aviso rompe el build.
+    Los umbrales de R4 se parametrizan en SonarLint.xml.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Restauración reproducible: packages.lock.json por proyecto (ADR-0066 §3.1). La versión vive en Directory.Packages.props. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <!--
+    Auditoría de vulnerabilidades de NuGet como PUERTA, no como aviso (ADR-0009, ADR-0106 §2.1,
+    ADR-0171 §2.4; referencia viva: UMS). Por omisión `NuGetAudit` solo avisa y un aviso alto viaja entre
+    cientos de líneas. Una vulnerabilidad alta (NU1903) o crítica (NU1904), directa o TRANSITIVA, hace
+    fallar el restore y por tanto el build; las bajas y moderadas siguen siendo aviso. Aceptar una
+    concreta se hace con `<NuGetAuditSuppress Include="URL-del-aviso"/>` en el proyecto, que deja rastro
+    en el diff, y no con `NoWarn`.
+  -->
+  <PropertyGroup>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>high</NuGetAuditLevel>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SonarAnalyzer.CSharp">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)SonarLint.xml" Link="SonarLint.xml" />
+  </ItemGroup>
+</Project>

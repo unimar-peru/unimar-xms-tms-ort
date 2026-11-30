@@ -1,0 +1,58 @@
+{
+  "Xms": {
+    "Adapters": {
+      "LGW-ORT-06": {
+        "CallTimeout": "00:00:30",
+        "OrderTimeout": "00:01:30",
+        "CircuitBreaker": {
+          "FailureRatio": 0.5,
+          "MinimumThroughput": 5,
+          "SamplingDuration": "00:00:30",
+          "BreakDuration": "00:00:30"
+        },
+        "OrphanWatch": {
+          "Enabled": true,
+          "MaxAge": "00:15:00",
+          "Period": "00:01:00",
+          "MaxPerSweep": 50
+        },
+        "RateLimit": {
+          "PermitsPerSecond": 5,
+          "Burst": 5,
+          "MaxWait": "00:00:30",
+          "DefaultPause": "00:00:30",
+          "MaxPause": "00:05:00"
+        },
+        "Endpoints": {
+          "Login": "/api/Login/Login-01",
+          "Customer": "/api/Customer/Customer-01",
+          "TransportOrder": "/api/TransportOrder/TransportOrder-06"
+        },
+        "Credentials": {
+          "UsernameRef": "env:XMS_LGW_USER",
+          "PasswordRef": "env:XMS_LGW_PASSWORD"
+        },
+        "TokenPlacement": "AuthorizationHeader",
+        "Session": {
+          "RenewAfter": "00:15:00",
+          "ExpiryMargin": "00:01:00"
+        },
+        "CustomerCacheTtl": "1.00:00:00",
+        "WindowTolerance": "01:00:00",
+        "Defaults": {
+          "Modality": "L",
+          "Priority": "BAJA",
+          "CargoValue": 1,
+          "DeliveryInOneTrip": false
+        },
+        "ContainerSpecs": {
+          "20GP": { "NominalVolumeM3": 33.2 },
+          "40GP": { "NominalVolumeM3": 67.7 },
+          "40HC": { "NominalVolumeM3": 76.3 },
+          "20RH": { "NominalVolumeM3": 28.3 },
+          "40RH": { "NominalVolumeM3": 67.3 }
+        }
+      }
+    }
+  }
+}

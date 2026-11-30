@@ -1,0 +1,87 @@
+{
+  "_nota": "Índice de iniciativas (PRDs) de unimar-xms, publicado por el satélite para la ingesta federada del Tablero SDLC de unimar_arch (S-25, ADR-0140). El core no custodia este contenido: lo lee de esta ruta. `salud`, `calidad`, `produccion` y `ai` viajan como `na` porque no se han evaluado. `riesgo: alta` refleja las dependencias que declara el PRD: Swagger de ORT-06 y la asignación de «Datos adicionales» pendientes de LOGAWARE (B-01, B-02), las cuatro preguntas del token sin responder y el dueño de las homologaciones por decidir.",
+  "generado_en": "2026-11-17T12:00:00-05:00",
+  "estandar_ref": "unimar-core@1.116.0",
+  "satellite": "unimar-xms",
+  "producto": "UNIMAR XMS",
+  "tipo_entidad": "PRD",
+  "descripcion_producto": "Broker e integrador de sistemas de la suite Unimar: única vía hacia sistemas externos tras una capa anticorrupción. Esta primera iniciativa cubre solo el adaptador de LOGAWARE TMS por ORT-06.",
+  "facetas": {
+    "estado": [
+      "propuesta",
+      "aprobada",
+      "en-ejecucion",
+      "en-pausa",
+      "en-produccion",
+      "completada",
+      "cancelada"
+    ],
+    "salud": [
+      "verde",
+      "ambar",
+      "rojo",
+      "na"
+    ],
+    "fase": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "riesgo": [
+      "critica",
+      "alta",
+      "media",
+      "baja"
+    ],
+    "tipo": [
+      "iniciativa",
+      "feature",
+      "entregable",
+      "cambio"
+    ]
+  },
+  "documentos": [
+    {
+      "ref": "PRD-XMS-001",
+      "satellite": "unimar-xms",
+      "tipo": "iniciativa",
+      "titulo": "XMS — Adaptador hacia LOGAWARE TMS por ORT-06",
+      "producto": "UNIMAR XMS",
+      "version": "0.1.2",
+      "descripcion": "Consume la orden de servicio de SIL desde Kafka, la valida y homologa, la traduce y la envía a LOGAWARE por ORT-06 con nueva autenticación al vencer el token de 20 minutos, idempotencia por erpCodigo, reintentos, circuit breaker y cola de errores; publica acuse o rechazo hacia SIL con el transactionId de punta a punta. Solo EXPO y solo la ida. Hermano de PRD-SIL-002.",
+      "estado": "propuesta",
+      "salud": "na",
+      "fase": 1,
+      "fase_nombre": "Concepción y Descubrimiento",
+      "riesgo": "alta",
+      "calidad": "na",
+      "produccion": "na",
+      "ai": "na",
+      "owner": "Unimar S.A.",
+      "repo_path": "docs/01-concepcion/prd-xms-001.es.md",
+      "componentes_impactados": [
+        "xms-acl-logaware"
+      ],
+      "palabras_clave": [
+        "xms",
+        "logaware",
+        "tms",
+        "ort-06",
+        "acl",
+        "kafka",
+        "integracion",
+        "orden-de-transporte",
+        "token",
+        "idempotencia"
+      ],
+      "texto": "xms adaptador logaware tms ort 06 acl kafka orden de transporte token autenticacion idempotencia erpcodigo reintentos circuit breaker cola de errores acuse rechazo transactionid"
+    }
+  ],
+  "_meta": {
+    "generado_en": "2026-11-17T12:00:00-05:00",
+    "generado_por": "unimar-xms",
+    "derivado_de": "docs/01-concepcion/prd-xms-001.es.md"
+  }
+}

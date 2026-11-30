@@ -1,0 +1,33 @@
+# Dependencias
+node_modules/
+
+# Nx
+.nx/
+
+# Salidas
+dist/
+build/
+coverage/
+
+# Entorno local
+**/.env
+**/.env.local
+**/.env.*.local
+**/*.log
+
+# Artefactos de .NET
+**/bin/
+**/obj/
+**/TestResults/
+**/*.nupkg
+**/*.snupkg
+
+# Configuración local de la aplicación: nunca se versionan credenciales (S-43)
+**/appsettings.Local.json
+**/appsettings.*.Local.json
+
+# IDE y sistema operativo
+**/.idea/
+**/.vs/
+**/*.user
+**/.DS_Store

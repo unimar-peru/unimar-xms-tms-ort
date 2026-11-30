@@ -1,0 +1,161 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "SonarAnalyzer.CSharp": {
+        "type": "Direct",
+        "requested": "[10.29.0.143774, )",
+        "resolved": "10.29.0.143774",
+        "contentHash": "YOBCHTjqb4ak7yjLQhQJ6S0+aTkgnuMcekjCrhWruyIIoWlB1C8W+Fgr18bWit+xx7Gd9sNl5sziOwh6D804Hg=="
+      },
+      "MediatR": {
+        "type": "Transitive",
+        "resolved": "12.4.1",
+        "contentHash": "0tLxCgEC5+r1OCuumR3sWyiVa+BMv3AgiU4+pz8xqTc+2q1WbUEXFOr7Orm96oZ9r9FsldgUtWvB2o7b9jDOaw==",
+        "dependencies": {
+          "MediatR.Contracts": "[2.0.1, 3.0.0)",
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "8.0.0"
+        }
+      },
+      "MediatR.Contracts": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "FYv95bNT4UwcNA+G/J1oX5OpRiSUxteXaUt2BJbRSdRNiIUNbggJF69wy6mnk2wYToaanpdXZdCwVylt96MpwQ=="
+      },
+      "Microsoft.Extensions.Options": {
+        "type": "Transitive",
+        "resolved": "10.0.10",
+        "contentHash": "srnhnk7nE8krBiIXp71LvBmKBtraBONWSRzdjJgRv1Ko9Mp8IVNqv4vIS9hGeVteBig8aQkva9ZG+sC+o5sVcA==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.10",
+          "Microsoft.Extensions.Primitives": "10.0.10"
+        }
+      },
+      "Microsoft.Extensions.Primitives": {
+        "type": "Transitive",
+        "resolved": "10.0.10",
+        "contentHash": "5wu/GrYVd8mG2DVUw3vFJzF+O336TyTGg/Kmcgw9bfwYhCoFiV5lR5QeEmKecJyrW4W54nMfD3p3589E8a7czQ=="
+      },
+      "Polly.Core": {
+        "type": "Transitive",
+        "resolved": "8.7.0",
+        "contentHash": "BS2t+nsBer16PIebCEPNBK5fgMisADQyRCd7K+BgkMWpFmSaiYE+rVVNpFhGRqUkJmNSLmw0uCNzHHWfgml28Q=="
+      },
+      "System.Linq.Dynamic.Core": {
+        "type": "Transitive",
+        "resolved": "1.7.3",
+        "contentHash": "0m52+B4Jce/9AXLXPZnnFW7NeLotHBuYvbsVF3D/DTvvbCGJZdskPn5xjr5sjnnFI3XekNdPqG2djyJE3UU7SA=="
+      },
+      "Unimar.Shells.Net.Aop": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "9PGRbkDm0rCpkdvWQ0H4Igag2+S++GMyFSpyOE779jXlL0nBggKGCUoF+zzu/+kMJJ8uWzFeBZpLy3v2+iF1tA==",
+        "dependencies": {
+          "Polly.Core": "8.7.0"
+        }
+      },
+      "Unimar.Shells.Net.Aop.DispatchProxy": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "gafXVOY5UTu9LU15UqGvaynp0870rFJdx8onbsxGEQlTkm4kZOG9rg5df1JIrgAf94BTA5QtnbPDBDKIPXx/ZA==",
+        "dependencies": {
+          "Unimar.Shells.Net.Aop": "1.1.1"
+        }
+      },
+      "unimar.xms.application": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.13, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.13, )",
+          "Unimar.Shells.Net.Aop.Aspects": "[1.1.1, )",
+          "Unimar.Shells.Net.Aop.DI": "[1.1.1, )",
+          "Unimar.Shells.Net.Messaging": "[0.1.1, )",
+          "Unimar.Shells.Net.Resilience": "[0.1.0, )",
+          "Unimar.Xms.Domain": "[1.0.0, )"
+        }
+      },
+      "unimar.xms.domain": {
+        "type": "Project",
+        "dependencies": {
+          "Unimar.Shells.Net.Ddd": "[1.1.0, )"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.13, )",
+        "resolved": "10.0.13",
+        "contentHash": "4tnWU9vrU/A8NwYe9Z6wvieZ0EBb/uM82LAT+edNhdepOBWREZ7M7mzb941EIDPJaeOFdbVrDd5+7s9e89U6bQ==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.13"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection.Abstractions": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.13, )",
+        "resolved": "10.0.13",
+        "contentHash": "G2GrGWNAPZBsii2F6AU8n+JT2tC1/I0Ml/e9ZyNCgPjf3hZqronP7o0X91aAynCmVeae8KkSIUNXXeXCNRmdVQ=="
+      },
+      "Microsoft.Extensions.Logging.Abstractions": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.13, )",
+        "resolved": "10.0.13",
+        "contentHash": "aSZEhEig4fvNiw2zs8Z6NyDlniKtq6YjcF3DyHuqTEHcZ2VKA/6itMPZ+dW+yWABWExlDcQwwdbqX1Rcb7W8WQ==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.13"
+        }
+      },
+      "Unimar.Shells.Net.Aop.Aspects": {
+        "type": "CentralTransitive",
+        "requested": "[1.1.1, )",
+        "resolved": "1.1.1",
+        "contentHash": "r4IxVV5vB1AR+7a6Nh1EqA15FaSDtyklh6/b2IgdaL61LhPsUTOAeL5z5HVd9qMkAJrWlr7k69d7HbjV/uf3EA==",
+        "dependencies": {
+          "Polly.Core": "8.7.0",
+          "System.Linq.Dynamic.Core": "1.7.3",
+          "Unimar.Shells.Net.Aop": "1.1.1"
+        }
+      },
+      "Unimar.Shells.Net.Aop.DI": {
+        "type": "CentralTransitive",
+        "requested": "[1.1.1, )",
+        "resolved": "1.1.1",
+        "contentHash": "zMVqBHA2S0sw6QTVcrOgwDX1bj6+czGZL9Tb8OlWJZ0+/qpeiw+oGagmjpRLu1kgEsxqkf+/XCWEz8m1PE+l7g==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection": "10.0.12",
+          "Unimar.Shells.Net.Aop.Aspects": "1.1.1",
+          "Unimar.Shells.Net.Aop.DispatchProxy": "1.1.1"
+        }
+      },
+      "Unimar.Shells.Net.Ddd": {
+        "type": "CentralTransitive",
+        "requested": "[1.1.0, )",
+        "resolved": "1.1.0",
+        "contentHash": "/XratS2u7QqZ/jXN6h2CzkectvEiUmiHR5E4VmTkPtIXj9MmQFDi07mZGApRHp1OWadg7FAjBt1qxPLuKd3BiA==",
+        "dependencies": {
+          "MediatR": "12.4.1"
+        }
+      },
+      "Unimar.Shells.Net.Messaging": {
+        "type": "CentralTransitive",
+        "requested": "[0.1.1, )",
+        "resolved": "0.1.1",
+        "contentHash": "OOtkrG9o5ztRzp42DRxFrVS0krlUdsOP+pPUUXc2rMD40WVdtChESlIBFanj6j8+Ra2WHEGCl+5/h4lG7E7ABA==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.10",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.10"
+        }
+      },
+      "Unimar.Shells.Net.Resilience": {
+        "type": "CentralTransitive",
+        "requested": "[0.1.0, )",
+        "resolved": "0.1.0",
+        "contentHash": "S4fy6By9Ip8XHoPFBxBDFkurwBmkWTH2hmj1BskF5MVapbbcUEPnQF1bg8xZdu9SvZ98fKSieZWJDUAHfKiO6g==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.10",
+          "Microsoft.Extensions.Options": "10.0.10",
+          "Polly.Core": "8.7.0"
+        }
+      }
+    }
+  }
+}

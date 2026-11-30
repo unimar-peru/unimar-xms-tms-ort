@@ -1,0 +1,206 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Unimar.Xms.Application.Orders;
+using Unimar.Xms.Infrastructure.Messaging;
+using Unimar.Xms.Presentation.IntegrationTest.Arquitectura;
+using Unimar.Xms.Simulators.Logaware;
+
+namespace Unimar.Xms.Presentation.IntegrationTest.E2E;
+
+/// <summary>El límite de llamadas y el plazo del manejador con que arranca el host de prueba de LOGAWARE (D-033, D-034).</summary>
+/// <param name="PermitsPerSecond">Llamadas por segundo en régimen sostenido.</param>
+/// <param name="Burst">Ráfaga del cubo de fichas.</param>
+/// <param name="MaxWait">Tope de espera de una llamada por su turno.</param>
+/// <param name="HandlerTimeout">Plazo del manejador del bloque de mensajería: debe cubrir <paramref name="MaxWait"/> + plazo HTTP + margen.</param>
+public sealed record LogawareLimits(double PermitsPerSecond, int Burst, TimeSpan MaxWait, TimeSpan HandlerTimeout);
+
+/// <summary>El host de XMS con <c>LGW-ORT-06</c> encendido contra el simulador de LOGAWARE, con esperas y circuito cortos.</summary>
+public sealed class LogawareHostFactory(string bootstrapServers, string connectionString, string simulatorUrl, LogawareLimits? limits = null) : XmsHostFactory(bootstrapServers, connectionString)
+{
+    public const int RateLimitPerSecond = 10;
+    public const int RateLimitBurst = 3;
+
+    /// <summary>Por omisión: 10 por segundo, ráfaga 3, espera de hasta 30 s y manejador de 60 s (30 + 5 de plazo HTTP + 10 de margen = 45 s).</summary>
+    public static readonly LogawareLimits Default = new(RateLimitPerSecond, RateLimitBurst, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60));
+
+    private readonly LogawareLimits _limits = limits ?? Default;
+
+    protected override IReadOnlyDictionary<string, string> AdapterSettings() => new Dictionary<string, string>
+    {
+        ["Xms:Adapters:LGW-ORT-06:Enabled"] = "true",
+        ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = simulatorUrl,
+        ["Xms:Adapters:LGW-ORT-06:CallTimeout"] = "00:00:05",
+        // El breaker mide llamadas HTTP reales: sesión, CLI-01 sin caché y ORT-06. Con 4 de muestra mínima, un solo 5xx no abre el
+        // circuito (la orden que se recupera sigue acertando) y tres intentos fallidos seguidos sí.
+        ["Xms:Adapters:LGW-ORT-06:CircuitBreaker:MinimumThroughput"] = "4",
+        ["Xms:Adapters:LGW-ORT-06:CircuitBreaker:SamplingDuration"] = "00:00:01",
+        ["Xms:Adapters:LGW-ORT-06:CircuitBreaker:BreakDuration"] = "00:00:00.600",
+        // D-036: candado de líder con latidos de un segundo (sin esperas inútiles de relevo en cada arranque de la prueba).
+        ["Xms:Adapters:LGW-ORT-06:Leader:AcquireInterval"] = "00:00:01",
+        ["Xms:Adapters:LGW-ORT-06:Leader:HeartbeatInterval"] = "00:00:01",
+        ["Xms:Adapters:LGW-ORT-06:Leader:HeartbeatTimeout"] = "00:00:01",
+        // Límite de llamadas a LOGAWARE (D-033): 10 por segundo y ráfaga de 3, por debajo de lo que el consumidor de una partición
+        // alcanzaría solo: la ráfaga de 60 órdenes de la prueba del limitador se mide en segundos y las demás pruebas (una o dos órdenes) ni lo notan. La pausa por omisión (429 sin Retry-After) es corta.
+        ["Xms:Adapters:LGW-ORT-06:RateLimit:PermitsPerSecond"] = _limits.PermitsPerSecond.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ["Xms:Adapters:LGW-ORT-06:RateLimit:Burst"] = _limits.Burst.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ["Xms:Adapters:LGW-ORT-06:RateLimit:MaxWait"] = _limits.MaxWait.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
+        ["Xms:Adapters:LGW-ORT-06:RateLimit:DefaultPause"] = "00:00:02",
+        // D-034: el plazo del manejador es explícito y mayor que MaxWait + CallTimeout + margen (el arranque lo exige).
+        ["Messaging:Kafka:HandlerTimeout"] = _limits.HandlerTimeout.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
+        // D-035: el tope de la orden (90 s por omisión) haría exigir un manejador de más de 100 s; se fija por debajo del manejador menos el margen.
+        ["Xms:Adapters:LGW-ORT-06:OrderTimeout"] = (_limits.HandlerTimeout - TimeSpan.FromSeconds(15)).ToString("c", System.Globalization.CultureInfo.InvariantCulture),
+    };
+}
+
+/// <summary>
+/// El broker real (Kafka y SQL Server en contenedores) con el simulador de LOGAWARE en proceso y las semillas de homologación del repositorio
+/// (<c>scripts/dev-infra/semillas/lgw-ort06-homologacion.sql</c>, una sola fuente). Colección aparte de la del eco: así los acuses de
+/// los dos adaptadores no se mezclan en el topic compartido.
+/// </summary>
+public class LogawareBrokerEnvironment : BrokerEnvironment
+{
+    public const string LogawareDeadLetterTopic = "dlq.xms-lgw-ort-06";
+    public const string UserVariable = "XMS_LGW_USER";
+    public const string PasswordVariable = "XMS_LGW_PASSWORD";
+
+    private readonly ConcurrentDictionary<string, int> _openTransactionsWhenCalled = new(StringComparer.Ordinal);
+
+    public RunningSimulator Simulator { get; private set; } = null!;
+
+    /// <summary>
+    /// Transacciones de usuario abiertas en la base de XMS (de cualquier sesión que no sea el relay ni esta consulta) en el instante en
+    /// que ORT-06 recibió la orden de este <c>erpCodigo</c>; <c>null</c> si nunca la recibió. Debe ser 0: la llamada al tercero no
+    /// retiene una conexión con transacción (D-027).
+    /// </summary>
+    public int? OpenTransactionsWhenCalled(string erpCodigo) =>
+        _openTransactionsWhenCalled.TryGetValue(erpCodigo, out var open) ? open : null;
+
+    private async Task SampleOpenTransactionsAsync(string erpCodigo, CancellationToken cancellationToken)
+    {
+        await using var db = CreateContext();
+        var relay = XmsMessaging.OutboxRelayApplicationName;
+        var open = await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS [Value]
+            FROM sys.dm_tran_session_transactions t
+            JOIN sys.dm_exec_sessions s ON s.session_id = t.session_id
+            WHERE s.is_user_process = 1 AND s.session_id <> @@SPID AND s.database_id = DB_ID() AND s.program_name <> {relay}
+            """).SingleAsync(cancellationToken);
+        _openTransactionsWhenCalled[erpCodigo] = open;
+    }
+
+    protected override string[] TopicsToCreate => [SilOrderSubscriptions.Topic, OrderDeliveryContract.Topic, LogawareDeadLetterTopic];
+
+    public override async ValueTask InitializeAsync()
+    {
+        Simulator = await RunningSimulator.StartAsync(new SimulatorOptions { LateDelay = TimeSpan.FromMilliseconds(200), RetryAfter = TimeSpan.FromSeconds(2), OnOrderReceived = SampleOpenTransactionsAsync });
+        // Las credenciales llegan por referencia (env:), como en producción; el simulador solo acepta estas, de prueba.
+        Environment.SetEnvironmentVariable(UserVariable, "simulador");
+        Environment.SetEnvironmentVariable(PasswordVariable, "simulador");
+        await base.InitializeAsync();
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await Simulator.DisposeAsync();
+    }
+
+    protected override XmsHostFactory CreateHost() => new LogawareHostFactory(BootstrapServers, ConnectionString, Simulator.BaseUrl);
+
+    protected override async Task SeedAsync()
+    {
+        var script = Path.GetFullPath(Path.Combine(SolutionLayout.RootDirectory(), "..", "..", "..", "scripts", "dev-infra", "semillas", "lgw-ort06-homologacion.sql"));
+        await using var db = CreateContext();
+        await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(script));
+    }
+}
+
+[CollectionDefinition(Name)]
+public sealed class LogawareBrokerCollection : ICollectionFixture<LogawareBrokerEnvironment>
+{
+    public const string Name = "LogawareBroker";
+}
+
+/// <summary>
+/// El mismo entorno con el limitador al límite (2 llamadas por segundo, ráfaga 1, espera de 0,3 s: una orden agota la espera al pedir su
+/// segunda llamada) y un plazo de manejador explícito que lo cubre (D-034). Colección aparte: es otro host, con su Kafka y su SQL Server.
+/// </summary>
+public sealed class LogawareWaitExhaustedBrokerEnvironment : LogawareBrokerEnvironment
+{
+    public static readonly LogawareLimits Limits = new(PermitsPerSecond: 2, Burst: 1, MaxWait: TimeSpan.FromMilliseconds(300), HandlerTimeout: TimeSpan.FromSeconds(20));
+
+    protected override XmsHostFactory CreateHost() => new LogawareHostFactory(BootstrapServers, ConnectionString, Simulator.BaseUrl, Limits);
+}
+
+// Sin paralelismo: esta colección agota a propósito la espera del limitador y el Meter de XmsTelemetry es estático y compartido por todos los
+// hosts del proceso; en paralelo, sus contadores «exhausted» (mismo adaptador LGW-ORT-06) se colaban en las pruebas de LogawareBroker.
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class LogawareWaitExhaustedBrokerCollection : ICollectionFixture<LogawareWaitExhaustedBrokerEnvironment>
+{
+    public const string Name = "LogawareWaitExhaustedBroker";
+}
+
+/// <summary>Las semillas del E2E de LGW-ORT-06: las mismas formas que publica <c>scripts/dev-infra/semillas/sembrar-lgw-ort06.sh</c>.</summary>
+public static class LogawareSeeds
+{
+    public static string NewOrderId() => $"ORD-{Guid.NewGuid():N}";
+
+    /// <summary>Un <c>erpCodigo</c> de hasta 20 caracteres cuyo escenario elige el simulador (<c>SIM-&lt;ESCENARIO&gt;-xxxxxxxx</c>).</summary>
+    public static string Erp(string scenario) => $"SIM-{scenario}-{Guid.NewGuid().ToString("N")[..8]}";
+
+    public static JsonObject Data(Action<JsonObject>? change = null)
+    {
+        var data = JsonNode.Parse("""
+            {
+              "tipoOperacion": "EXPO",
+              "expediente": "exp-2026-0001",
+              "booking": "bkg 123456",
+              "cliente": { "ruc": "20100412447", "contacto": { "nombre": "Juan Perez", "correo": "jperez@cliente.pe", "celular": "999-123-456" } },
+              "transportista": { "documento": "20512345671" },
+              "tipoCarga": "REFRIGERADA", "categoriaCarga": "AGRO", "tipoServicio": "EXPO", "centroCosto": "CALLAO",
+              "prioridad": "media", "valorReferencial": 150000.5, "refrigerada": true,
+              "contenedores": [ { "tipoIso": "40RH", "cantidad": 2, "pesoKg": 52000.5 }, { "tipoIso": "20GP", "cantidad": 1, "pesoKg": 21000 } ],
+              "ubicaciones": { "depositoTemporal": "DEP-CALLAO-01", "planta": "PLA-AGRO-01", "terminal": "TER-APM-01" },
+              "citas": {
+                "retiroVacio": { "inicio": "2026-12-01T13:00:00Z" },
+                "llenado": { "inicio": "2026-12-01T18:00:00Z", "fin": "2026-12-01T20:30:00Z" },
+                "ingresoPuerto": { "inicio": "2026-12-02T14:00:00Z" },
+                "cutOff": "2026-12-02T22:00:00Z"
+              },
+              "notas": "Carga delicada",
+              "maritimo": { "naviera": "msc", "nave": "msc anna", "viaje": "fx123a", "etd": "2026-12-04T05:00:00Z", "pol": "pecll", "pod": "nlrtm" },
+              "reefer": { "temperatura": "-0.5", "ventilacion": "15", "coldTreatment": true }
+            }
+            """)!.AsObject();
+        change?.Invoke(data);
+        return data;
+    }
+
+    /// <summary>Una versión de la orden con sus datos; sin datos, la orden de ejemplo.</summary>
+    public sealed record OrderVersion(long Number, JsonObject? Payload = null);
+
+    public static SilEvent Issued(string order, string erp, long version) => Issued(order, erp, new OrderVersion(version));
+
+    public static SilEvent Issued(string order, string erp, OrderVersion version) =>
+        new(SilOrderSubscriptions.IssuedType, order, Body(new JsonObject { ["orderId"] = order, ["erpCodigo"] = erp }, version.Number, version.Payload ?? Data()));
+
+    public static SilEvent Cancelled(string order, string erp, long version) =>
+        new(SilOrderSubscriptions.CancelledType, order, Body(new JsonObject { ["orderId"] = order, ["erpCodigo"] = erp }, version, Data(d =>
+        {
+            foreach (var name in d.Select(p => p.Key).Where(k => k is not "cliente").ToList())
+            {
+                d.Remove(name);
+            }
+
+            d["motivoAnulacion"] = "Cliente cancela";
+        })));
+
+    private static string Body(JsonObject header, long version, JsonObject data)
+    {
+        header["version"] = version;
+        header["data"] = data;
+        return header.ToJsonString(new JsonSerializerOptions());
+    }
+}

@@ -1,0 +1,96 @@
+# Alertas del broker XMS (Incremento 1, D-008, D-010). Locales: en la suite las gobierna la plataforma de observabilidad (ADR-0094).
+# Los nombres salen del medidor `Unimar.Xms.Messaging` (prefijo `xms`) del bloque de mensajería y del medidor `Unimar.Xms` de XMS; el exportador
+# de Prometheus añade `_total` a los contadores y convierte el recurso (service.name, service.namespace) en etiquetas.
+groups:
+  - name: xms-broker
+    rules:
+      - alert: XmsDlqConMensajes
+        expr: increase(xms_kafka_dead_lettered_total[5m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "Una orden fue a la DLQ de un adaptador de XMS (dlq.xms-<código>)"
+          description: "Revisar las cabeceras unimar.dlq.* del registro, corregir y repetir (el consumo es idempotente)."
+      - alert: XmsCircuitBreakerAbierto
+        expr: increase(unimar_resilience_circuit_opened_total[5m]) > 0 or xms_kafka_circuit_state == 1
+        labels: { severity: warning }
+        annotations:
+          summary: "El circuit breaker de un adaptador de XMS se abrió: el tercero no responde (D-010)"
+      - alert: XmsOutboxConMensajesFallidos
+        expr: xms_outbox_failed_messages > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "El outbox de XMS tiene mensajes en estado Failed: el resultado de una orden no llegó a SIL"
+      - alert: XmsOutboxPendienteAntiguo
+        expr: xms_outbox_oldest_pending_age > 300
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "El mensaje pendiente más antiguo del outbox de XMS tiene más de 5 minutos (relay detenido o Kafka caído)"
+      - alert: XmsLagDeConsumo
+        expr: xms_kafka_consumer_lag_seconds > 300
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Un grupo de XMS lleva más de 5 minutos atrasado (puede ser una orden envenenada en reintento en sitio, D-008)"
+
+  - name: xms-ordenes
+    rules:
+      # D-028. El indicador sale del medidor `Unimar.Xms` (xms.orders.stale, por unimar.adapter.code/.family/.system): órdenes `Received` más
+      # viejas que `OrphanWatch:MaxAge`. El vigilante solo detecta: retomarlas es decisión de operación (runbook 4.5).
+      - alert: XmsOrdenEnCursoHuerfana
+        expr: xms_orders_stale > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Hay órdenes de un adaptador de XMS «en curso» sin resultado más allá del umbral (agotaron reintentos o cayó el proceso)"
+          description: "Buscar en el registro «está en curso sin resultado» con su transactionId y seguir el runbook 4.5; XMS no las reprocesa solo."
+      - alert: XmsOrdenesHuerfanasEnAumento
+        expr: xms_orders_stale >= 10
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Diez o más órdenes huérfanas en un adaptador de XMS: fallo sostenido, no un caso aislado"
+
+  - name: xms-logaware
+    rules:
+      # Incremento 2 (LGW-ORT-06). Los contadores salen del medidor `Unimar.Xms`: xms.orders.accepted_without_number y xms.provider.calls; los inicios de sesión salen del medidor `Unimar.Shells.Net.Sessions` (unimar.sessions.logins, D-047).
+      - alert: XmsLogawareAceptoSinNumeroDeOrt
+        expr: increase(xms_orders_accepted_without_number_total[15m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "LOGAWARE aceptó una orden sin devolver el número de ORT (B-15): se publicó igual, soporte debe confirmarlo"
+      - alert: XmsLogawareSesionesEnTormenta
+        expr: sum by (session_name) (increase(unimar_sessions_logins_total[5m])) > 5
+        labels: { severity: warning }
+        annotations:
+          summary: "Muchos inicios de sesión con LOGAWARE en 5 minutos en la sesión {{ $labels.session_name }} (código del adaptador): el token puede estar invalidándose (¿dos réplicas?, P-04) o LO-01 rechaza; ver unimar_sessions_login_failures_total"
+      - alert: XmsLogawareLlamadasFallidas
+        expr: sum(increase(xms_provider_calls_total{xms_call_outcome=~"5xx|timeout|network"}[5m])) > 3
+        labels: { severity: warning }
+        annotations:
+          summary: "LOGAWARE responde 5xx, no responde o no se alcanza (ver el circuit breaker y la DLQ de LGW-ORT-06)"
+      # D-033, D-045. Medidor `Unimar.Shells.Net.Resilience`: unimar.resilience.ratelimit.exhausted (esperas del limitador que agotaron `RateLimit:MaxWait`, por resilience.key = código del adaptador).
+      # Una espera agotada falla la llamada como indisponibilidad transitoria (reintento en sitio) y NO cuenta para el circuit breaker: por eso no la cubre XmsCircuitBreakerAbierto.
+      - alert: XmsLogawareEsperasDeLimitadorAgotadas
+        expr: sum by (resilience_key) (increase(unimar_resilience_ratelimit_exhausted_total[5m])) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Llamadas a LOGAWARE agotan el tope de espera del limitador de XMS de forma sostenida: la demanda supera el límite configurado (D-033)"
+          description: "Revisar unimar_resilience_ratelimit_wait_seconds, unimar_resilience_ratelimit_waited_total y unimar_resilience_ratelimit_paused_total; subir RateLimit:PermitsPerSecond solo si LogAware confirma el límite (runbook 4.7)."
+
+  - name: xms-lider
+    rules:
+      # D-036, D-046, D-048. El indicador es el de la shell Leadership: `leadership_held` del medidor `Unimar.Shells.Net.Leadership`, por
+      # `leadership_resource` (`xms:leader:<código del adaptador>`): 1 en el proceso que tiene el candado de líder del adaptador (y por tanto
+      # consume) y 0 en los que esperan. Con dos réplicas «una en 1 y otra en 0» es el estado SANO; `max by` toma el mejor de todos los
+      # procesos: solo vale 0 si hay procesos esperando y NINGUNO lidera (el adaptador no consume). El filtro por prefijo deja fuera cualquier
+      # otra elección que publique la misma métrica (el relay del outbox usa `xms.outbox.relay`, que no lleva candado de adaptador).
+      # Si no hay ningún proceso la serie desaparece y esta alerta no dispara: eso lo cubren la salud del host y `XmsLagDeConsumo`.
+      - alert: XmsAdaptadorSinLider
+        expr: max by (leadership_resource) (leadership_held{leadership_resource=~"xms:leader:.*"}) == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Un adaptador de XMS lleva 5 minutos sin líder: hay procesos esperando el candado y ninguno consume (D-036)"
+          description: "Revisar leadership_acquire_attempts_total{leadership_resource=~\"xms:leader:.*\", leadership_outcome} (busy: otro proceso o una conexión a medias lo retiene; error: SQL Server no responde) y sys.dm_tran_locks en la base de XMS (recurso xms:leader:<código>). Un esperando más un líder es el estado sano."

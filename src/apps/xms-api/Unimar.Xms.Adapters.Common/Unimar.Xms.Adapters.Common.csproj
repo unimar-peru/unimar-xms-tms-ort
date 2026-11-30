@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Piezas comunes a todo adaptador (plan de implementación, componentes): especificaciones de validación (la sesión genérica la da
+    la shell Sessions, D-047). Solo depende de Application. Lo propio de un sistema (LOGAWARE) vive en Unimar.Xms.Adapters.Lgw.
+  -->
+
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Unimar.Xms.Application/Unimar.Xms.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unimar.Xms.Adapters.Common.Test" />
+  </ItemGroup>
+
+</Project>

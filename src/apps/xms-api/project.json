@@ -1,0 +1,48 @@
+{
+  "name": "xms-api",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/xms-api",
+  "tags": [
+    "type:app",
+    "runtime:dotnet",
+    "scope:xms"
+  ],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "dotnet build Unimar.Xms.slnx --nologo -v q",
+        "cwd": "apps/xms-api"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        "build"
+      ],
+      "options": {
+        "command": "bash ../../../scripts/verify-local.sh tests-dotnet",
+        "cwd": "apps/xms-api"
+      }
+    },
+    "coverage": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "bash ../../../scripts/coverage-dotnet.sh . --ci",
+        "cwd": "apps/xms-api"
+      }
+    },
+    "serve": {
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "options": {
+        "command": "dotnet run --project Unimar.Xms.Presentation --launch-profile http",
+        "cwd": "apps/xms-api"
+      }
+    }
+  }
+}

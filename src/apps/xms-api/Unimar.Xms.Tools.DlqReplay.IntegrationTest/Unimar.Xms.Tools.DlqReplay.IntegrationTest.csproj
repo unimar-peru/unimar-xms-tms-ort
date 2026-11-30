@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="xunit.v3" />
+    <!-- Kafka REAL (ADR-0053). Sin Docker las pruebas se saltan con el motivo. -->
+    <PackageReference Include="Testcontainers.Kafka" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Unimar.Xms.Tools.DlqReplay/Unimar.Xms.Tools.DlqReplay.csproj" />
+  </ItemGroup>
+
+</Project>

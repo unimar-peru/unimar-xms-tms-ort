@@ -1,0 +1,185 @@
+{
+ "uid": "XMS-sistemas",
+ "title": "Sistemas — logs y transacciones",
+ "schemaVersion": 39,
+ "version": 1,
+ "refresh": "10s",
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "tags": [
+  "XMS",
+  "telemetria"
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "sistema",
+    "label": "Sistema",
+    "type": "query",
+    "datasource": {
+     "type": "loki",
+     "uid": "loki"
+    },
+    "query": {
+     "label": "service_namespace",
+     "type": 1,
+     "refId": "s"
+    },
+    "refresh": 2,
+    "includeAll": true,
+    "allValue": ".+",
+    "multi": true,
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    }
+   },
+   {
+    "name": "servicio",
+    "label": "Servicio",
+    "type": "query",
+    "datasource": {
+     "type": "loki",
+     "uid": "loki"
+    },
+    "query": {
+     "label": "service_name",
+     "type": 1,
+     "refId": "s2"
+    },
+    "refresh": 2,
+    "includeAll": true,
+    "allValue": ".+",
+    "multi": true,
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    }
+   },
+   {
+    "name": "tx",
+    "label": "transactionId (ej. TX-2026-000184)",
+    "type": "textbox",
+    "query": "",
+    "current": {
+     "text": "",
+     "value": ""
+    }
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "timeseries",
+   "title": "Logs por sistema y severidad",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 7
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     },
+     "expr": "sum by (service_namespace, detected_level) (count_over_time({service_namespace=~\"$sistema\", service_name=~\"$servicio\"}[$__interval]))",
+     "legendFormat": "{{service_namespace}} · {{detected_level}}"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "type": "timeseries",
+   "title": "Peticiones por sistema (RED)",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 7
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (service_namespace, http_response_status_code) (rate(http_server_request_duration_seconds_count{service_namespace=~\"$sistema\"}[$__rate_interval]))",
+     "legendFormat": "{{service_namespace}} {{http_response_status_code}}"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "type": "logs",
+   "title": "Logs de la transacción ($tx)  — vacío = todos",
+   "gridPos": {
+    "x": 0,
+    "y": 7,
+    "w": 24,
+    "h": 11
+   },
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "enableLogDetails": true,
+    "sortOrder": "Descending"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     },
+     "expr": "{service_namespace=~\"$sistema\", service_name=~\"$servicio\"} | transactionId=~\".*$tx.*\""
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "type": "table",
+   "title": "Trazas de la transacción ($tx)",
+   "gridPos": {
+    "x": 0,
+    "y": 18,
+    "w": 24,
+    "h": 8
+   },
+   "datasource": {
+    "type": "tempo",
+    "uid": "tempo"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "tempo",
+      "uid": "tempo"
+     },
+     "queryType": "traceql",
+     "query": "{ resource.service.namespace=~\"$sistema\" && span.unimar.transaction.id=~\".*$tx.*\" }",
+     "limit": 20
+    }
+   ]
+  }
+ ]
+}
