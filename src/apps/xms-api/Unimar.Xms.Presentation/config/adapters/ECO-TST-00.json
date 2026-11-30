@@ -1,0 +1,16 @@
+{
+  "Xms": {
+    "Adapters": {
+      "ECO-TST-00": {
+        "CallTimeout": "00:00:10",
+        "OrderTimeout": "00:00:30",
+        "CircuitBreaker": {
+          "FailureRatio": 0.5,
+          "MinimumThroughput": 5,
+          "SamplingDuration": "00:00:30",
+          "BreakDuration": "00:00:15"
+        }
+      }
+    }
+  }
+}

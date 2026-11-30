@@ -1,0 +1,276 @@
+using System.Text.Json.Serialization;
+
+namespace Unimar.Xms.Adapters.Lgw.Ort06.Sil;
+
+/// <summary>
+/// <b>Propuesta a SIL</b> de la forma de <c>data</c> en los eventos de orden (SP-XMS-01, B-04): el Excel deja «Campo SIL» por
+/// identificar en toda la matriz, así que XMS fija aquí lo que necesita y SIL lo confirma. Es un lector tolerante: ignora lo
+/// que no usa. Los nombres JSON son los términos del negocio del PRD.
+/// </summary>
+public sealed record SilOrderData
+{
+    /// <summary>
+    /// Tipo de operación; con la clase de carga elige la plantilla de tramos (D-052). Hoy solo <c>EXPO</c> con contenedores está
+    /// soportado (SP-XMS-08); importación, carga suelta, bobinas y autos vendrán con su plantilla.
+    /// </summary>
+    [JsonPropertyName("tipoOperacion")]
+    public string? OperationType { get; init; }
+
+    /// <summary>N.° de expediente (<c>dctoReferenciaB</c>, M-03).</summary>
+    [JsonPropertyName("expediente")]
+    public string? Expedient { get; init; }
+
+    /// <summary>Booking (<c>dctoReferenciaA</c>, M-02).</summary>
+    [JsonPropertyName("booking")]
+    public string? Booking { get; init; }
+
+    /// <summary>Cliente de la orden.</summary>
+    [JsonPropertyName("cliente")]
+    public SilCustomer? Customer { get; init; }
+
+    /// <summary>Transportista de la orden (propuesta a SIL, F-003); opcional.</summary>
+    [JsonPropertyName("transportista")]
+    public SilCarrier? Carrier { get; init; }
+
+    /// <summary>Código SIL del tipo de carga.</summary>
+    [JsonPropertyName("tipoCarga")]
+    public string? CargoType { get; init; }
+
+    /// <summary>Código SIL de la categoría de carga.</summary>
+    [JsonPropertyName("categoriaCarga")]
+    public string? CargoCategory { get; init; }
+
+    /// <summary>Código SIL del tipo de servicio (opcional en la API).</summary>
+    [JsonPropertyName("tipoServicio")]
+    public string? ServiceType { get; init; }
+
+    /// <summary>Código SIL de la unidad de cantidad; por omisión <c>CONTENEDOR</c>.</summary>
+    [JsonPropertyName("unidad")]
+    public string? Unit { get; init; }
+
+    /// <summary>Código SIL del centro de costo (CeCo: sede, R-13).</summary>
+    [JsonPropertyName("centroCosto")]
+    public string? CostCenter { get; init; }
+
+    /// <summary>Prioridad ALTA, MEDIA o BAJA; sin ella se usa el valor por omisión.</summary>
+    [JsonPropertyName("prioridad")]
+    public string? Priority { get; init; }
+
+    /// <summary>Valor referencial de la carga en PEN; sin él se usa el valor por omisión (marcado propuesta).</summary>
+    [JsonPropertyName("valorReferencial")]
+    public decimal? CargoValue { get; init; }
+
+    /// <summary>Si la carga es refrigerada (<c>aireAcondicionado</c>, M-50).</summary>
+    [JsonPropertyName("refrigerada")]
+    public bool? Refrigerated { get; init; }
+
+    /// <summary>Contenedores del booking, una línea por tipo ISO.</summary>
+    [JsonPropertyName("contenedores")]
+    public IReadOnlyList<SilContainerLine>? Containers { get; init; }
+
+    /// <summary>Códigos de los lugares (de MDM).</summary>
+    [JsonPropertyName("ubicaciones")]
+    public SilPlaces? Places { get; init; }
+
+    /// <summary>Citas, como instantes con zona (UTC); el adaptador las pasa a hora de Lima.</summary>
+    [JsonPropertyName("citas")]
+    public SilAppointments? Appointments { get; init; }
+
+    /// <summary>Observaciones (<c>notas</c>).</summary>
+    [JsonPropertyName("notas")]
+    public string? Notes { get; init; }
+
+    /// <summary>Motivo de la anulación; viaja en <c>notas</c> del mensaje «C» (propuesta, B-12).</summary>
+    [JsonPropertyName("motivoAnulacion")]
+    public string? CancelReason { get; init; }
+
+    /// <summary>Datos marítimos para «Datos adicionales».</summary>
+    [JsonPropertyName("maritimo")]
+    public SilMaritime? Maritime { get; init; }
+
+    /// <summary>Condiciones reefer y fitosanitarias para «Datos adicionales».</summary>
+    [JsonPropertyName("reefer")]
+    public SilReefer? Reefer { get; init; }
+}
+
+/// <summary>Cliente de la orden.</summary>
+public sealed record SilCustomer
+{
+    /// <summary>RUC de 11 dígitos con dígito verificador.</summary>
+    [JsonPropertyName("ruc")]
+    public string? Ruc { get; init; }
+
+    /// <summary>Empleado del cliente que solicita el servicio.</summary>
+    [JsonPropertyName("contacto")]
+    public SilContact? Contact { get; init; }
+}
+
+/// <summary>Transportista: su número de identificación legal (<c>transportistaDctoIdentidadNumero</c>, STRING 20).</summary>
+public sealed record SilCarrier
+{
+    /// <summary>Número de identificación legal (RUC u otro documento).</summary>
+    [JsonPropertyName("documento")]
+    public string? Document { get; init; }
+}
+
+/// <summary>Contacto: nombre, un solo correo y celular sin guiones.</summary>
+public sealed record SilContact
+{
+    /// <summary>Nombre.</summary>
+    [JsonPropertyName("nombre")]
+    public string? Name { get; init; }
+
+    /// <summary>Correo.</summary>
+    [JsonPropertyName("correo")]
+    public string? Mail { get; init; }
+
+    /// <summary>Celular.</summary>
+    [JsonPropertyName("celular")]
+    public string? Mobile { get; init; }
+}
+
+/// <summary>Una línea de contenedores del booking.</summary>
+public sealed record SilContainerLine
+{
+    /// <summary>Tipo ISO de tamaño y tipo (<c>20GP</c>, <c>40HC</c>, <c>40RH</c>).</summary>
+    [JsonPropertyName("tipoIso")]
+    public string? IsoType { get; init; }
+
+    /// <summary>Cantidad de contenedores (entero mayor que cero, hasta 8 dígitos).</summary>
+    [JsonPropertyName("cantidad")]
+    public int? Quantity { get; init; }
+
+    /// <summary>Peso declarado de la línea, en kg; sin él se estima por tipo (R-05).</summary>
+    [JsonPropertyName("pesoKg")]
+    public decimal? WeightKg { get; init; }
+
+    /// <summary>Volumen de la línea, en m³; sin él se toma la capacidad nominal del tipo (R-05).</summary>
+    [JsonPropertyName("volumenM3")]
+    public decimal? VolumeM3 { get; init; }
+}
+
+/// <summary>
+/// Códigos de lugar en MDM de los dos tramos que XMS arma siempre: depósito temporal, lugar de llenado y puerto de embarque con
+/// su institución portuaria. SIL no define planes (D-052).
+/// </summary>
+public sealed record SilPlaces
+{
+    /// <summary>
+    /// Depósito temporal: recojo del tramo 1. <b>Propuesta a SIL</b> (D-052): sale de los datos adicionales del servicio de
+    /// transporte de SIL; el contrato de entrada anterior lo llamaba <c>depositoVacios</c> (G-022).
+    /// </summary>
+    [JsonPropertyName("depositoTemporal")]
+    public string? TemporaryDepot { get; init; }
+
+    /// <summary>Lugar de llenado: entrega del tramo 1 y recojo del tramo 2 (la planta del cliente).</summary>
+    [JsonPropertyName("planta")]
+    public string? FillingPlace { get; init; }
+
+    /// <summary>Puerto de embarque con su institución portuaria (terminal): entrega del tramo 2.</summary>
+    [JsonPropertyName("terminal")]
+    public string? Port { get; init; }
+}
+
+/// <summary>Las citas de una exportación FCL.</summary>
+public sealed record SilAppointments
+{
+    /// <summary>Cita de recojo en el depósito temporal (tramo 1).</summary>
+    [JsonPropertyName("retiroVacio")]
+    public SilWindow? DepotPickup { get; init; }
+
+    /// <summary>Cita de llenado en la planta.</summary>
+    [JsonPropertyName("llenado")]
+    public SilWindow? Filling { get; init; }
+
+    /// <summary>Cita de ingreso a puerto.</summary>
+    [JsonPropertyName("ingresoPuerto")]
+    public SilWindow? PortEntry { get; init; }
+
+    /// <summary>Cut-off de carga; el ingreso a puerto no puede pasarlo.</summary>
+    [JsonPropertyName("cutOff")]
+    [JsonConverter(typeof(RequireOffsetConverter))]
+    public DateTimeOffset? CutOff { get; init; }
+}
+
+/// <summary>Una cita: inicio y, si SIL la tiene, fin; sin fin se aplica la tolerancia configurada.</summary>
+public sealed record SilWindow
+{
+    /// <summary>Inicio (instante con zona obligatoria: <c>Z</c> o <c>±hh:mm</c>).</summary>
+    [JsonPropertyName("inicio")]
+    [JsonConverter(typeof(RequireOffsetConverter))]
+    public DateTimeOffset? Start { get; init; }
+
+    /// <summary>Fin, si SIL lo tiene.</summary>
+    [JsonPropertyName("fin")]
+    [JsonConverter(typeof(RequireOffsetConverter))]
+    public DateTimeOffset? End { get; init; }
+}
+
+/// <summary>Datos marítimos (R-10: <c>dato01</c> a <c>dato09</c>, propuesta).</summary>
+public sealed record SilMaritime
+{
+    /// <summary>Naviera.</summary>
+    [JsonPropertyName("naviera")]
+    public string? ShippingLine { get; init; }
+
+    /// <summary>Nave.</summary>
+    [JsonPropertyName("nave")]
+    public string? Vessel { get; init; }
+
+    /// <summary>Viaje.</summary>
+    [JsonPropertyName("viaje")]
+    public string? Voyage { get; init; }
+
+    /// <summary>Fecha estimada de zarpe.</summary>
+    [JsonPropertyName("etd")]
+    [JsonConverter(typeof(RequireOffsetConverter))]
+    public DateTimeOffset? Etd { get; init; }
+
+    /// <summary>Puerto de embarque (UN/LOCODE).</summary>
+    [JsonPropertyName("pol")]
+    public string? PortOfLoading { get; init; }
+
+    /// <summary>Puerto de destino (UN/LOCODE).</summary>
+    [JsonPropertyName("pod")]
+    public string? PortOfDischarge { get; init; }
+
+    /// <summary>N.° de cita del depósito.</summary>
+    [JsonPropertyName("citaDeposito")]
+    public string? DepotAppointmentNumber { get; init; }
+
+    /// <summary>N.° de cita de puerto.</summary>
+    [JsonPropertyName("citaPuerto")]
+    public string? PortAppointmentNumber { get; init; }
+}
+
+/// <summary>Condiciones reefer y fitosanitarias (R-10: <c>dato10</c> a <c>dato16</c>, propuesta).</summary>
+public sealed record SilReefer
+{
+    /// <summary>Temperatura en °C con signo.</summary>
+    [JsonPropertyName("temperatura")]
+    public string? Temperature { get; init; }
+
+    /// <summary>Ventilación.</summary>
+    [JsonPropertyName("ventilacion")]
+    public string? Ventilation { get; init; }
+
+    /// <summary>Cold treatment (Sí/No).</summary>
+    [JsonPropertyName("coldTreatment")]
+    public bool? ColdTreatment { get; init; }
+
+    /// <summary>SENASA (Sí/No).</summary>
+    [JsonPropertyName("senasa")]
+    public bool? Senasa { get; init; }
+
+    /// <summary>Fumigación (Sí/No).</summary>
+    [JsonPropertyName("fumigacion")]
+    public bool? Fumigation { get; init; }
+
+    /// <summary>Gasificación (Sí/No).</summary>
+    [JsonPropertyName("gasificacion")]
+    public bool? Gasification { get; init; }
+
+    /// <summary>Carta de temperatura (Sí/No).</summary>
+    [JsonPropertyName("cartaTemperatura")]
+    public bool? TemperatureLetter { get; init; }
+}

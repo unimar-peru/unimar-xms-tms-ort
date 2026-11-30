@@ -1,0 +1,24 @@
+{
+  "name": "xms-monorepo-workspace",
+  "version": "1.0.0",
+  "description": "Monorepo de XMS (broker e integrador de sistemas de la suite Unimar) sobre Nx",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "libs/*"
+  ],
+  "scripts": {
+    "build:all": "nx run-many -t build",
+    "test:all": "nx run-many -t test",
+    "coverage:all": "nx run-many -t coverage",
+    "graph": "nx graph"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "nx": "24.0.6",
+    "typescript": "6.0.3"
+  }
+}

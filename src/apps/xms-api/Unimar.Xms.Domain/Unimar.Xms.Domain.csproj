@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Dominio (ADR-0041): sin referencias de proyecto y con un único paquete, Unimar.Shells.Net.Ddd, de donde heredan los
+       Value Objects (ADR-0247 §2.4.1, ADR-0171 §2.1). Una prueba de arquitectura lo hace cumplir. -->
+  <ItemGroup>
+    <PackageReference Include="Unimar.Shells.Net.Ddd" />
+  </ItemGroup>
+
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unimar.Xms.Domain.Test" />
+  </ItemGroup>
+
+</Project>

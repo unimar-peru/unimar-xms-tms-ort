@@ -1,0 +1,21 @@
+# DLQ del grupo `xms-lgw-ort-06` (ADR-0249 D4 y D10, D-008): lo que el adaptador `LGW-ORT-06` no pudo procesar de `sil.solicitud.evento` tras tres
+# reintentos en sitio (más el tope de tiempo por orden), o lo que es permanente (mensaje mal formado). El consumidor produce aquí el registro tal
+# cual, con sus cabeceras originales y las `unimar.dlq.*` (error, grupo, intentos, topic, partición y offset de origen), sin bloquear la partición.
+# ALERTA si recibe algo (`xms.kafka.dead_lettered` > 0); el redrive se hace tras corregir y es seguro porque el consumo es idempotente (inbox) y
+# guarda la versión.
+#
+# El nombre sale del código del adaptador (D-006): `dlq.xms-<código en minúsculas>`. Cada adaptador nuevo trae su DLQ en este directorio.
+# `delete` con retención de 30 días, como las demás DLQ. Sin `replicas` (D3) y con el mismo nombre en todo entorno (D12). Una partición: el
+# volumen esperado es nulo.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: dlq.xms-lgw-ort-06
+  labels:
+    strimzi.io/cluster: unimar-kafka
+spec:
+  topicName: dlq.xms-lgw-ort-06
+  partitions: 1
+  config:
+    cleanup.policy: delete
+    retention.ms: 2592000000

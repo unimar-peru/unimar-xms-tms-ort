@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Simulador de LOGAWARE (D-005, Incremento 2): LO-01, CLI-01 y ORT-06 según el PDF v3, con éxito, rechazo de negocio, orden
+    ya planificada, 401 (HTTP o texto), 5xx, tiempo agotado, respuesta tardía y aceptación sin número. Es una herramienta de
+    prueba: no es parte del producto ni se despliega. Lo usan las pruebas (en proceso) y scripts/dev-infra (como proceso).
+    No es un adaptador (no cuelga de Unimar.Xms.Adapters.*) y no depende de ninguna capa de XMS.
+  -->
+
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Samples/pdf-v3-ejemplo-solicitud.json" LogicalName="pdf-v3-ejemplo-solicitud.json" />
+  </ItemGroup>
+
+</Project>

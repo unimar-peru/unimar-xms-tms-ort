@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Lo común a todo LOGAWARE (grupo LGW): sesión LO-01, cliente HTTP resiliente, errores propios y comprobación del cliente por
+    CLI-01. Lo reutilizan LGW-ORT-06 hoy y LGW-ORT-03 o LGW-ORT-07 mañana. Depende de Common; Common, de Application.
+  -->
+
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Unimar.Xms.Adapters.Common/Unimar.Xms.Adapters.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Limitador y circuito por clave que usa el transporte (ADR-0216, D-045). -->
+    <PackageReference Include="Unimar.Shells.Net.Resilience" />
+    <!-- Token de sesión de LO-01: un solo inicio a la vez y renovación proactiva y reactiva (D-047). -->
+    <PackageReference Include="Unimar.Shells.Net.Sessions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unimar.Xms.Adapters.Lgw.Test" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,64 @@
+using Unimar.Xms.Application.Correlation;
+using Unimar.Xms.Application.Homologation;
+using Unimar.Xms.Application.Orders;
+using Unimar.Xms.Application.Pipeline;
+using Unimar.Xms.Domain.Adapters;
+using Unimar.Xms.Domain.Correlation;
+using Unimar.Xms.Domain.Orders;
+
+namespace Unimar.Xms.Infrastructure.Persistence;
+
+/// <summary>
+/// Sin <c>ConnectionStrings:Xms</c> la app solo expone salud y ningún adaptador puede estar encendido (el arranque lo exige). Estos
+/// puertos mantienen resoluble el grafo de servicios y fallan con el motivo si alguien los usa: no hay base que consultar.
+/// </summary>
+internal sealed class UnconfiguredCorrelationStore : ICorrelationStore
+{
+    private const string Reason = "La base de XMS no está configurada (ConnectionStrings:Xms): no hay correlación que consultar ni guardar.";
+
+    public Task<OrderCorrelation?> FindAsync(AdapterCode adapter, OrderId orderId, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException(Reason);
+
+    public void Add(OrderCorrelation correlation) => throw new InvalidOperationException(Reason);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken) => throw new InvalidOperationException(Reason);
+}
+
+/// <inheritdoc cref="UnconfiguredCorrelationStore"/>
+internal sealed class UnconfiguredStaleOrderReader : IStaleOrderReader
+{
+    public Task<StaleOrderPage> FindAsync(StaleOrderQuery query, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("La base de XMS no está configurada (ConnectionStrings:Xms): no hay órdenes que vigilar.");
+}
+
+/// <inheritdoc cref="UnconfiguredCorrelationStore"/>
+internal sealed class UnconfiguredShortTransaction : IShortTransaction
+{
+    private const string Reason = "La base de XMS no está configurada (ConnectionStrings:Xms): no hay transacción que abrir.";
+
+    public Task RunAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken) => throw new InvalidOperationException(Reason);
+
+    public Task<bool> RunOnceAsync(OrderRequest request, Func<CancellationToken, Task> work, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException(Reason);
+}
+
+/// <inheritdoc cref="UnconfiguredCorrelationStore"/>
+internal sealed class UnconfiguredResultPublisher : IResultPublisher
+{
+    public void Stage(OrderDeliveryEvent result) =>
+        throw new InvalidOperationException("El outbox de XMS no está configurado (ConnectionStrings:Xms): no hay dónde dejar el resultado.");
+}
+
+/// <inheritdoc cref="UnconfiguredCorrelationStore"/>
+internal sealed class UnconfiguredEquivalenceCatalog : IEquivalenceCatalog
+{
+    public Task<EquivalenceSet> ResolveAsync(AdapterCode adapter, IReadOnlyCollection<EquivalenceRequest> requests, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("La base de XMS no está configurada (ConnectionStrings:Xms): no hay tablas de equivalencia que consultar.");
+}
+
+/// <inheritdoc cref="UnconfiguredCorrelationStore"/>
+internal sealed class UnconfiguredLocationDirectory : ILocationDirectory
+{
+    public Task<IReadOnlyDictionary<string, LocationDetail>> ResolveAsync(IReadOnlyCollection<string> placeCodes, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("La base de XMS no está configurada (ConnectionStrings:Xms): no hay proyección de lugares que consultar.");
+}

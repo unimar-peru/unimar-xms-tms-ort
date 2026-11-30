@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../Unimar.Xms.Application/Unimar.Xms.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <!-- Solo para generar migraciones (dotnet ef); no viaja con la aplicación. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <!-- Bloque de mensajería de la suite (ADR-0254, ADR-0285): inbox, relay, consumidor Kafka con reintento en sitio y DLQ. No se reimplementa. -->
+    <PackageReference Include="Unimar.Shells.Net.Messaging" />
+    <PackageReference Include="Unimar.Shells.Net.Messaging.Kafka" />
+    <PackageReference Include="Unimar.Shells.Net.Messaging.Outbox.EfCore.SqlServer" />
+    <PackageReference Include="Unimar.Shells.Net.Leadership" />
+    <PackageReference Include="Unimar.Shells.Net.Leadership.SqlServer" />
+    <PackageReference Include="Confluent.Kafka" />
+    <!-- Sink Serilog del LoggerAspect (ADR-0065, ADR-0171 §2.2, D-043). -->
+    <PackageReference Include="Unimar.Shells.Net.Aop.Aspects.Logger.Serilog" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unimar.Xms.Infrastructure.Test" />
+    <InternalsVisibleTo Include="Unimar.Xms.Infrastructure.IntegrationTest" />
+    <InternalsVisibleTo Include="Unimar.Xms.Presentation.IntegrationTest" />
+  </ItemGroup>
+
+</Project>

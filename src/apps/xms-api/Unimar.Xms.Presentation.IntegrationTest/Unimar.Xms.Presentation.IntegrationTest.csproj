@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <!-- Kafka y SQL Server REALES (ADR-0053): el adaptador de eco de extremo a extremo. Sin Docker las pruebas se saltan con el motivo. -->
+    <PackageReference Include="Testcontainers.MsSql" />
+    <PackageReference Include="Testcontainers.Kafka" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Unimar.Xms.Presentation/Unimar.Xms.Presentation.csproj" />
+    <!-- Doble de LOGAWARE para el E2E de LGW-ORT-06 (D-005): la única referencia permitida además de lo que se prueba. -->
+    <ProjectReference Include="../Unimar.Xms.Simulators.Logaware/Unimar.Xms.Simulators.Logaware.csproj" />
+    <!-- La herramienta de repetición de la cola de errores (D-032): su E2E con el simulador vive aquí. -->
+    <ProjectReference Include="../Unimar.Xms.Tools.DlqReplay/Unimar.Xms.Tools.DlqReplay.csproj" />
+  </ItemGroup>
+
+</Project>

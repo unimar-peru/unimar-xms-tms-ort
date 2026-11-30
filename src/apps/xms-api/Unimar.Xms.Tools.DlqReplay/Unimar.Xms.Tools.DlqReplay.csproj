@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Herramienta de operación que repite en su topic de origen las órdenes de una cola de errores (dlq.xms-<código>), con la
+    misma clave y todas las cabeceras (D-032). Es una herramienta de consola, no un servicio: se invoca desde
+    scripts/ops/reprocesar-dlq.sh. Depende de Application (AdapterCode, nombres de DLQ y contrato de entrada de SIL) y de
+    Confluent.Kafka, que ya está autorizado; NO referencia Infrastructure ni Presentation (lo comprueba una prueba de arquitectura).
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Unimar.Xms.Tools.DlqReplay</AssemblyName>
+    <RootNamespace>Unimar.Xms.Tools.DlqReplay</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Unimar.Xms.Application/Unimar.Xms.Application.csproj" />
+    <PackageReference Include="Confluent.Kafka" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unimar.Xms.Tools.DlqReplay.Test" />
+    <InternalsVisibleTo Include="Unimar.Xms.Tools.DlqReplay.IntegrationTest" />
+    <!-- El E2E de la cola de errores de LGW-ORT-06 repetida contra el simulador vive en Presentation.IntegrationTest. -->
+    <InternalsVisibleTo Include="Unimar.Xms.Presentation.IntegrationTest" />
+  </ItemGroup>
+
+</Project>

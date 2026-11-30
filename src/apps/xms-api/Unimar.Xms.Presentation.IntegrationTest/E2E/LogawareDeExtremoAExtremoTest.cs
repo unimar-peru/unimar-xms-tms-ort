@@ -1,0 +1,530 @@
+using System.Diagnostics.Metrics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Confluent.Kafka;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Serilog.Events;
+using Unimar.Shells.Net.Resilience;
+using Unimar.Xms.Application.Orders;
+using Unimar.Xms.Domain.Adapters;
+using Unimar.Xms.Domain.Common;
+using Unimar.Xms.Domain.Correlation;
+using Unimar.Xms.Domain.Orders;
+
+namespace Unimar.Xms.Presentation.IntegrationTest.E2E;
+
+/// <summary>
+/// <c>LGW-ORT-06</c> de extremo a extremo con Kafka y SQL Server REALES, el host completo y el simulador de LOGAWARE (D-005): cada
+/// criterio de aceptación de PRD-XMS-001 que depende del tercero, con el estado que el simulador deja. Sin Docker, cada prueba se
+/// salta con el motivo. «100 % contra simulador, cierre condicional»: lo que el simulador no puede probar (el Swagger real) no está aquí.
+/// </summary>
+[Collection(LogawareBrokerCollection.Name)]
+public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment broker)
+{
+    private static readonly CancellationToken Cancel = TestContext.Current.CancellationToken;
+
+    private void Require() => Assert.SkipUnless(broker.IsAvailable, broker.UnavailableReason);
+
+    private static string Header(ConsumeResult<string, byte[]> record, string name) =>
+        Encoding.UTF8.GetString(record.Message.Headers.GetLastBytes(name));
+
+    private static JsonElement Body(ConsumeResult<string, byte[]> record) => JsonDocument.Parse(record.Message.Value).RootElement;
+
+    private async Task<OrderCorrelation> CorrelationAsync(string order)
+    {
+        await using var db = broker.CreateContext();
+        var id = OrderId.Create(order).Value;
+        return await db.Correlations.AsNoTracking().SingleAsync(c => c.OrderId == id, Cancel);
+    }
+
+    private async Task<ConsumeResult<string, byte[]>> ResultAsync(string order)
+    {
+        var results = await broker.ReadAsync(OrderDeliveryContract.Topic, order, 1);
+        return results.Should().ContainSingle($"la orden {order} termina en un resultado").Subject;
+    }
+
+    /// <summary>Publica un testigo al final y espera su acuse: todo lo anterior de la partición ya se procesó.</summary>
+    private async Task DrainAsync()
+    {
+        var sentinel = LogawareSeeds.NewOrderId();
+        await broker.PublishAsync(LogawareSeeds.Issued(sentinel, LogawareSeeds.Erp("ACC"), 1));
+        (await broker.ReadAsync(OrderDeliveryContract.Topic, sentinel, 1)).Should().HaveCount(1, "el testigo cierra la tanda");
+    }
+
+    [Fact]
+    public async Task Una_orden_de_SIL_llega_por_el_bus_se_envia_a_LOGAWARE_y_el_acuse_vuelve_con_el_numero_de_ORT_el_erpCodigo_y_el_localizador()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1) with { TransactionId = "TX-2026-E2EE2E01" });
+
+        var ack = await ResultAsync(order);
+
+        Header(ack, "ce_type").Should().Be(OrderDeliveryContract.AcceptedType);
+        Header(ack, "unimar.adapter.code").Should().Be("LGW-ORT-06");
+        Header(ack, "unimar.adapter.family").Should().Be("LGW-ORT");
+        Header(ack, "unimar.adapter.system").Should().Be("LGW");
+        Header(ack, "unimar.transaction.id").Should().Be("TX-2026-E2EE2E01", "CA-XMS-023: se adopta y se devuelve");
+        var simulated = broker.Simulator.State.Find(erp)!;
+        var body = Body(ack);
+        body.GetProperty("ortNumber").GetString().Should().Be(simulated.Number, "CA-XMS-015");
+        body.GetProperty("erpCodigo").GetString().Should().Be(erp);
+        body.GetProperty("transactionId").GetString().Should().Be("TX-2026-E2EE2E01");
+        simulated.Submissions.Should().Be(1, "CA-XMS-008: una sola orden en LOGAWARE");
+        broker.Simulator.State.LastBodyOf(erp).Should().NotContain("TX-2026-", "CA-XMS-025: el sistema externo no recibe el identificador de transacción");
+
+        var row = await CorrelationAsync(order);
+        row.Status.Should().Be(CorrelationStatus.Accepted);
+        row.OrtNumber.Should().Be(simulated.Number);
+        row.ErpCodigo!.Value.Should().Be(erp);
+        row.TransactionId.Value.Should().Be("TX-2026-E2EE2E01", "CA-XMS-021");
+        row.Adapter.ToString().Should().Be("LGW-ORT-06");
+    }
+
+    [Fact]
+    public async Task Mientras_LOGAWARE_recibe_la_orden_XMS_no_retiene_ninguna_transaccion_de_base_de_datos_abierta()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
+
+        await ResultAsync(order);
+
+        broker.OpenTransactionsWhenCalled(erp).Should().Be(0, "D-027: la llamada HTTP no corre con la transacción del inbox abierta");
+    }
+
+    [Fact]
+    public async Task Una_orden_en_curso_huerfana_por_una_caida_se_retoma_con_la_reentrega_sin_duplicar_en_LOGAWARE_ni_en_el_resultado()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        // Lo que deja una caída entre la reserva y el registro: la correlación «en curso» sin resultado y la orden ya en LOGAWARE.
+        var receipt = new OrderReceipt(
+            AdapterCode.Parse("LGW-ORT-06"), OrderId.Create(order).Value, OrderVersion.Create(1).Value, TransactionId.Create("TX-2026-HFRFN001").Value, ErpCodigo.Create(erp).Value);
+        await using (var db = broker.CreateContext())
+        {
+            db.Correlations.Add(OrderCorrelation.Open(receipt, DateTimeOffset.UtcNow));
+            await db.SaveChangesAsync(Cancel);
+        }
+
+        var already = broker.Simulator.State.Upsert(erp);
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1) with { TransactionId = "TX-2026-HFRFN001" });
+
+        var ack = await ResultAsync(order);
+        await DrainAsync();
+
+        Header(ack, "ce_type").Should().Be(OrderDeliveryContract.AcceptedType);
+        Body(ack).GetProperty("ortNumber").GetString().Should().Be(already.Number, "D-027: la misma orden de LOGAWARE");
+        broker.Simulator.State.Orders.Count(o => o.ErpCodigo == erp).Should().Be(1, "el upsert por erpCodigo no crea otra orden");
+        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order).Should().HaveCount(1, "un solo resultado publicado");
+        (await CorrelationAsync(order)).Status.Should().Be(CorrelationStatus.Accepted);
+    }
+
+    [Fact]
+    public async Task El_nombre_y_la_direccion_de_cada_lugar_llegan_a_LOGAWARE_exactamente_iguales_a_las_semillas_en_cada_envio()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
+        await ResultAsync(order);
+        var first = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0];
+
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 2));
+        await broker.ReadAsync(OrderDeliveryContract.Topic, order, 2);
+        var second = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0];
+
+        first.GetProperty("recojo")[1].GetProperty("localRecojoNombre").GetString().Should().Be("PLANTA AGRO SUR");
+        first.GetProperty("recojo")[1].GetProperty("localRecojoDireccion").GetString().Should().Be("Km 12 Panamericana Sur, Lurín");
+        first.GetProperty("entrega")[1].GetProperty("localEntregaNombre").GetString().Should().Be("TERMINAL APM CALLAO");
+        second.GetProperty("recojo").GetRawText().Should().Be(first.GetProperty("recojo").GetRawText(), "CA-XMS-007: iguales en cada envío");
+        second.GetProperty("entrega").GetRawText().Should().Be(first.GetProperty("entrega").GetRawText());
+    }
+
+    [Fact]
+    public async Task La_reentrega_con_el_mismo_ce_id_crea_una_sola_orden_en_LOGAWARE()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        var first = await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
+        await ResultAsync(order);
+
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1) with { MessageId = first });
+        await DrainAsync();
+
+        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order).Should().HaveCount(1);
+        broker.Simulator.State.CallsOf(erp).Should().Be(1, "CA-XMS-002: el inbox deduplica y LOGAWARE no vuelve a ser llamado");
+        broker.Simulator.State.Find(erp)!.Submissions.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Una_version_menor_a_la_aplicada_se_descarta_sin_llamar_a_LOGAWARE()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 2));
+        await ResultAsync(order);
+
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, LogawareSeeds.Data(d => d["contenedores"]![0]!["cantidad"] = 9))));
+        await DrainAsync();
+
+        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order).Should().HaveCount(1);
+        broker.Simulator.State.CallsOf(erp).Should().Be(1, "CA-XMS-003");
+        (await CorrelationAsync(order)).LastVersion.Value.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Un_cambio_se_reenvia_completo_con_la_misma_clave_y_LOGAWARE_actualiza_sin_crear_otra()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
+        var number = Body(await ResultAsync(order)).GetProperty("ortNumber").GetString();
+
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(2, LogawareSeeds.Data(d => d["contenedores"]![0]!["cantidad"] = 5))));
+        var acks = await broker.ReadAsync(OrderDeliveryContract.Topic, order, 2);
+
+        Body(acks[1]).GetProperty("ortNumber").GetString().Should().Be(number, "CA-XMS-009 y 014: la misma orden");
+        broker.Simulator.State.Find(erp)!.Submissions.Should().Be(2);
+        broker.Simulator.State.Orders.Count(o => o.ErpCodigo == erp).Should().Be(1);
+        broker.Simulator.State.LastBodyOf(erp).Should().Contain("\"cantidad\":5");
+    }
+
+    [Fact]
+    public async Task La_anulacion_llega_a_LOGAWARE_como_C_de_la_misma_orden_con_su_motivo()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
+        await ResultAsync(order);
+
+        await broker.PublishAsync(LogawareSeeds.Cancelled(order, erp, 2));
+        var acks = await broker.ReadAsync(OrderDeliveryContract.Topic, order, 2);
+
+        Header(acks[1], "ce_type").Should().Be(OrderDeliveryContract.AcceptedType);
+        broker.Simulator.State.Find(erp)!.Cancelled.Should().BeTrue("CA-XMS-010");
+        broker.Simulator.State.LastBodyOf(erp).Should().Contain("\"evento\":\"C\"").And.Contain("Cliente cancela");
+    }
+
+    [Theory]
+    [InlineData("cantidad cero", "ort06.cargo.quantity.invalid")]
+    [InlineData("RUC inválido", "ort06.customer.ruc.invalid")]
+    [InlineData("RUC inexistente en LOGAWARE", "ort06.customer.not_found")]
+    [InlineData("sin equivalencia", "ort06.homologation.missing")]
+    [InlineData("valor que no cabe en LOGAWARE", "ort06.contract.length")]
+    [InlineData("lugar dado de baja", "ort06.location.missing")]
+    [InlineData("tipo de operación sin plantilla de tramos", "ort06.operation.unsupported")]
+    [InlineData("temperatura que no es número", "ort06.reefer.temperature.invalid")]
+    public async Task Lo_que_no_cumple_se_rechaza_antes_de_llamar_y_el_rechazo_dice_el_motivo(string caso, string code)
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        var data = LogawareSeeds.Data(d =>
+        {
+            switch (caso)
+            {
+                case "cantidad cero": d["contenedores"]![0]!["cantidad"] = 0; break;
+                case "RUC inválido": d["cliente"]!["ruc"] = "20100412448"; break;
+                case "RUC inexistente en LOGAWARE": d["cliente"]!["ruc"] = "20100000009"; break;
+                case "sin equivalencia": d["tipoCarga"] = "NO-EXISTE"; break;
+                case "valor que no cabe en LOGAWARE": d["categoriaCarga"] = "LARGA"; break;
+                case "tipo de operación sin plantilla de tramos": d["tipoOperacion"] = "IMPO"; break;
+                case "temperatura que no es número": d["reefer"]!["temperatura"] = "abc"; break;
+                default: d["ubicaciones"]!["depositoTemporal"] = "DEP-BAJA-01"; break;
+            }
+        });
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, data)));
+
+        var result = await ResultAsync(order);
+
+        Header(result, "ce_type").Should().Be(OrderDeliveryContract.RejectedType, caso);
+        var body = Body(result);
+        body.GetProperty("reasonCode").GetString().Should().Be(code, caso);
+        body.GetProperty("reason").GetString().Should().NotBeNullOrWhiteSpace();
+        body.GetProperty("origin").GetString().Should().Be(OriginOf(caso), "el rechazo dice quién lo decidió");
+        body.GetProperty("errors").EnumerateArray().Select(e => e.GetProperty("code").GetString()).Should().Contain(code, caso);
+        broker.Simulator.State.CallsOf(erp).Should().Be(0, "CA-XMS-004 a 006: no sale ninguna llamada a ORT-06");
+        broker.Simulator.State.Find(erp).Should().BeNull();
+        (await CorrelationAsync(order)).Status.Should().Be(CorrelationStatus.Rejected);
+    }
+
+    private static string OriginOf(string caso) => caso switch
+    {
+        "RUC inexistente en LOGAWARE" => "provider",
+        "sin equivalencia" or "valor que no cabe en LOGAWARE" or "lugar dado de baja" => "xms-homologation",
+        _ => "xms-validation",
+    };
+
+    [Fact]
+    public async Task Una_carga_seca_sin_transportista_ni_reefer_llega_sin_aire_acondicionado_temperatura_ni_transportista_y_con_dos_tramos()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        var data = LogawareSeeds.Data(d =>
+        {
+            d["tipoCarga"] = "SECA";
+            d["refrigerada"] = false;
+            d.Remove("reefer");
+            d.Remove("transportista");
+        });
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, data)));
+        await ResultAsync(order);
+
+        var header = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0];
+
+        header.TryGetProperty("aireAcondicionado", out _).Should().BeFalse();
+        header.TryGetProperty("temperatura", out _).Should().BeFalse();
+        header.TryGetProperty("transportistaDctoIdentidadNumero", out _).Should().BeFalse();
+        header.TryGetProperty("paquetes", out _).Should().BeFalse("paquetes[] no se envía hasta que SIL capture contenedores individuales");
+        header.GetProperty("plan").GetArrayLength().Should().Be(2, "XMS arma siempre dos tramos");
+        header.GetProperty("plan")[0].GetProperty("localRecojoNombre").GetString().Should().Be("DEPOSITO TEMPORAL CALLAO");
+        header.GetProperty("plan")[1].GetProperty("localEntregaNombre").GetString().Should().Be("TERMINAL APM CALLAO");
+        header.GetProperty("carga")[0].GetProperty("nombre").GetString().Should().Be("Contenedor 40RH");
+    }
+
+    [Fact]
+    public async Task Una_carga_refrigerada_lleva_la_temperatura_como_numero_y_el_transportista()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, LogawareSeeds.Data(d => d["transportista"] = new JsonObject { ["documento"] = "20512345671" }))));
+        await ResultAsync(order);
+
+        var header = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0];
+
+        header.GetProperty("temperatura").GetDecimal().Should().Be(-0.5m);
+        header.GetProperty("transportistaDctoIdentidadNumero").GetString().Should().Be("20512345671");
+        header.GetProperty("aireAcondicionado").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Una_validacion_con_varios_fallos_los_publica_todos_a_la_vez_con_origen_y_conserva_codigo_y_motivo()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        var data = LogawareSeeds.Data(d =>
+        {
+            d["contenedores"]![0]!["cantidad"] = 0;
+            d["cliente"]!["ruc"] = "20100412448";
+        });
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, data)));
+
+        var body = Body(await ResultAsync(order));
+
+        body.GetProperty("origin").GetString().Should().Be("xms-validation");
+        var codes = body.GetProperty("errors").EnumerateArray().Select(e => e.GetProperty("code").GetString()).ToList();
+        codes.Should().Contain(["ort06.cargo.quantity.invalid", "ort06.customer.ruc.invalid"]);
+        body.GetProperty("reasonCode").GetString().Should().Be(codes[0], "compatibilidad: el código es el del primer error");
+        body.GetProperty("reason").GetString().Should().Contain("; ", "compatibilidad: el motivo reúne todos");
+        body.GetProperty("errors").EnumerateArray().Single(e => e.GetProperty("code").GetString() == "ort06.customer.ruc.invalid")
+            .GetProperty("field").GetString().Should().Be("cliente.ruc");
+        broker.Simulator.State.CallsOf(erp).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_codigo_sin_equivalencia_dice_cual_falta_en_el_rechazo()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        await broker.PublishAsync(LogawareSeeds.Issued(order, LogawareSeeds.Erp("ACC"), new LogawareSeeds.OrderVersion(1, LogawareSeeds.Data(d => d["centroCosto"] = "LIMA-NORTE"))));
+
+        var body = Body(await ResultAsync(order));
+
+        body.GetProperty("reason").GetString().Should().Contain("centro de costo").And.Contain("LIMA-NORTE");
+    }
+
+    [Fact]
+    public async Task Con_el_token_vencido_en_LOGAWARE_XMS_se_autentica_de_nuevo_una_vez_y_la_orden_se_envia()
+    {
+        Require();
+        var first = LogawareSeeds.NewOrderId();
+        await broker.PublishAsync(LogawareSeeds.Issued(first, LogawareSeeds.Erp("ACC"), 1));
+        await ResultAsync(first);
+        var logins = broker.Simulator.State.Logins;
+        using var http = new HttpClient { BaseAddress = new Uri(broker.Simulator.BaseUrl) };
+        await http.PostAsync("/sim/expire-tokens", null, Cancel);
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
+        var ack = await ResultAsync(order);
+
+        Header(ack, "ce_type").Should().Be(OrderDeliveryContract.AcceptedType);
+        broker.Simulator.State.Logins.Should().Be(logins + 1, "CA-XMS-011 y 013: una sola re-autenticación");
+        broker.Simulator.State.Find(erp)!.Submissions.Should().Be(1, "se repitió con el mismo erpCodigo sin duplicar");
+    }
+
+    [Fact]
+    public async Task Un_rechazo_de_negocio_de_LOGAWARE_se_publica_con_sus_errores_y_no_se_reintenta()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("REJECT");
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
+
+        var result = await ResultAsync(order);
+
+        Header(result, "ce_type").Should().Be(OrderDeliveryContract.RejectedType);
+        var body = Body(result);
+        body.GetProperty("reason").GetString().Should().Contain("rechazo de negocio simulado");
+        body.GetProperty("origin").GetString().Should().Be("provider");
+        body.GetProperty("errors").EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("message").GetString().Should().Contain("rechazo de negocio simulado");
+        broker.Simulator.State.CallsOf(erp).Should().Be(1, "CA-XMS-017: sin reintento");
+        broker.ReadUntilEnd(LogawareBrokerEnvironment.LogawareDeadLetterTopic, order).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_cambio_sobre_una_orden_ya_planificada_se_rechaza_sin_reintento()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("PLANNED");
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
+        await ResultAsync(order);
+
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 2));
+        var acks = await broker.ReadAsync(OrderDeliveryContract.Topic, order, 2);
+
+        Header(acks[1], "ce_type").Should().Be(OrderDeliveryContract.RejectedType);
+        Body(acks[1]).GetProperty("reasonCode").GetString().Should().Be("lgw.ort06.already_planned");
+        broker.Simulator.State.CallsOf(erp).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Una_aceptacion_sin_numero_de_ORT_se_publica_igual_y_se_alerta_a_soporte()
+    {
+        Require();
+        var alerts = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Name == "xms.orders.accepted_without_number")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>(OnMeasurement);
+#pragma warning disable S107 // La forma de MeasurementCallback<T> la impone la BCL: 4 parámetros.
+        void OnMeasurement(Instrument instrument, long value, ReadOnlySpan<KeyValuePair<string, object?>> tags, object? state) =>
+            Interlocked.Add(ref alerts, (int)value);
+#pragma warning restore S107
+        listener.Start();
+        broker.Host!.Sink.Clear();
+        var order = LogawareSeeds.NewOrderId();
+        await broker.PublishAsync(LogawareSeeds.Issued(order, LogawareSeeds.Erp("NONUM"), 1));
+
+        var ack = await ResultAsync(order);
+
+        Header(ack, "ce_type").Should().Be(OrderDeliveryContract.AcceptedType);
+        Body(ack).TryGetProperty("ortNumber", out var number).Should().BeTrue();
+        number.ValueKind.Should().Be(JsonValueKind.Null);
+        alerts.Should().Be(1, "CA-XMS-016");
+        broker.Host.Sink.Events.Should().Contain(e => e.Level == LogEventLevel.Warning && e.RenderMessage().Contains("sin número de ORT", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Una_falla_tecnica_que_se_recupera_sigue_normal_con_la_misma_clave()
+    {
+        Require();
+        await Task.Delay(TimeSpan.FromMilliseconds(1500), Cancel);
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("500ONCE");
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
+
+        var ack = await ResultAsync(order);
+
+        Header(ack, "ce_type").Should().Be(OrderDeliveryContract.AcceptedType);
+        broker.Simulator.State.CallsOf(erp).Should().Be(2, "CA-XMS-018: primera falla técnica y reintento que acepta");
+        broker.Simulator.State.Find(erp)!.Submissions.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Con_LOGAWARE_caido_el_circuito_se_abre_la_orden_va_a_la_DLQ_con_alerta_y_el_flujo_se_retoma_cuando_responde()
+    {
+        Require();
+        await Task.Delay(TimeSpan.FromMilliseconds(1500), Cancel);
+        var opened = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Name == ResilienceMetrics.CircuitOpenedName)
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>(OnMeasurement);
+#pragma warning disable S107 // La forma de MeasurementCallback<T> la impone la BCL: 4 parámetros.
+        void OnMeasurement(Instrument instrument, long value, ReadOnlySpan<KeyValuePair<string, object?>> tags, object? state) =>
+            Interlocked.Add(ref opened, (int)value);
+#pragma warning restore S107
+        listener.Start();
+        var down = LogawareSeeds.NewOrderId();
+        await broker.PublishAsync(LogawareSeeds.Issued(down, LogawareSeeds.Erp("500"), 1));
+        await DrainAsync();
+
+        var dead = (await broker.ReadAsync(LogawareBrokerEnvironment.LogawareDeadLetterTopic, down, 1)).Should().ContainSingle().Subject;
+
+        Header(dead, "unimar.dlq.error-type").Should().Contain("InfrastructureFailureLimitExceeded", "CA-XMS-020: queda en la cola de errores con su identificador");
+        dead.Message.Key.Should().Be(down);
+        opened.Should().BeGreaterThan(0, "CA-XMS-019: el circuit breaker del adaptador se abrió");
+        broker.ReadUntilEnd(OrderDeliveryContract.Topic, down).Should().BeEmpty("no se descarta ni se publica un resultado falso");
+        var later = LogawareSeeds.NewOrderId();
+        await broker.PublishAsync(LogawareSeeds.Issued(later, LogawareSeeds.Erp("ACC"), 1));
+        Header(await ResultAsync(later), "ce_type").Should().Be(OrderDeliveryContract.AcceptedType);
+    }
+
+    [Fact]
+    public async Task Una_respuesta_que_no_se_puede_interpretar_se_reintenta_en_sitio_y_agotado_el_techo_va_a_la_DLQ()
+    {
+        Require();
+        await Task.Delay(TimeSpan.FromMilliseconds(1500), Cancel);
+        var order = LogawareSeeds.NewOrderId();
+        broker.Host!.Sink.Clear();
+        await broker.PublishAsync(LogawareSeeds.Issued(order, LogawareSeeds.Erp("GARBAGE"), 1));
+        await DrainAsync();
+
+        var dead = (await broker.ReadAsync(LogawareBrokerEnvironment.LogawareDeadLetterTopic, order, 1)).Should().ContainSingle().Subject;
+
+        Header(dead, "unimar.dlq.attempts").Should().Be("4", "la ejecución inicial y tres reintentos en sitio (D-008)");
+        var errors = broker.Host.Sink.Events.Where(e => e.Level == LogEventLevel.Error && e.Properties.ContainsKey("stage")).ToList();
+        errors.Should().ContainSingle("CA-XMS-024: una sola línea de error por fallo, con la etapa");
+        errors.Should().OnlyContain(e => ((ScalarValue)e.Properties["stage"]).Value!.ToString() == "call");
+        errors.Should().OnlyContain(e => e.Properties.ContainsKey("probableCause"));
+    }
+
+    [Fact]
+    public async Task El_rastro_de_la_orden_se_filtra_por_codigo_familia_y_sistema_y_no_lleva_credenciales_ni_tokens()
+    {
+        Require();
+        broker.Host!.Sink.Clear();
+        var order = LogawareSeeds.NewOrderId();
+        await broker.PublishAsync(LogawareSeeds.Issued(order, LogawareSeeds.Erp("ACC"), 1) with { TransactionId = "TX-2026-RASTR001" });
+        await ResultAsync(order);
+
+        var events = broker.Host.Sink.Events.ToList();
+
+        Scalar(events, "adapterCode").Should().Contain("LGW-ORT-06");
+        Scalar(events, "adapterFamily").Should().Contain("LGW-ORT");
+        Scalar(events, "adapterSystem").Should().Contain("LGW");
+        var rendered = string.Join('\n', events.Select(e => e.RenderMessage() + string.Join(' ', e.Properties.Select(p => p.Value.ToString()))));
+        rendered.Should().NotContain("Bearer").And.NotContain("simulador", "RNF-XMS-07: ni credenciales ni tokens en los registros");
+        (await CorrelationAsync(order)).TransactionId.Value.Should().Be("TX-2026-RASTR001", "CA-XMS-022: se reconstruye la vida de la orden por su localizador");
+    }
+
+    private static IReadOnlyList<string> Scalar(IEnumerable<LogEvent> events, string property) =>
+        [.. events.Where(e => e.Properties.ContainsKey(property)).Select(e => ((ScalarValue)e.Properties[property]).Value?.ToString() ?? string.Empty)];
+}

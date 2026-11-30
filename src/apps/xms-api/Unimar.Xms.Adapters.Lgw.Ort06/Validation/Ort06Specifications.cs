@@ -1,0 +1,162 @@
+using Unimar.Xms.Adapters.Common.Validation;
+using Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
+using Unimar.Xms.Adapters.Lgw.Ort06.Translation;
+using Unimar.Xms.Application.Orders;
+using Unimar.Xms.Domain.Common;
+
+namespace Unimar.Xms.Adapters.Lgw.Ort06.Validation;
+
+/// <summary>
+/// Las reglas de validación previa de ORT-06 (R-14, RF-XMS-003) como especificaciones pequeñas y combinables. Las puras corren
+/// antes que cualquier consulta; un error no consume la API de LOGAWARE y vuelve a SIL con el motivo (RNF-XMS-06).
+/// </summary>
+public static class Ort06Specifications
+{
+    /// <summary>La especificación completa de la acción pedida.</summary>
+    public static Specification<Ort06Candidate> For(OrderAction action) => action == OrderAction.Cancel ? Cancellation : Upsert;
+
+    /// <summary>Alta y reenvío completo: todo lo obligatorio, las citas coherentes y el cliente con RUC válido.</summary>
+    public static Specification<Ort06Candidate> Upsert { get; } = Identity
+        .And(Customer)
+        .And(Operation)
+        .And(Catalogs)
+        .And(Texts)
+        .And(Refrigeration)
+        .And(OrderCargoSpecifications.Lines)
+        .And(Places)
+        .And(OrderScheduleSpecifications.Schedule);
+
+    /// <summary>Anulación «C»: la clave de la orden y el cliente (obligatorio en la API).</summary>
+    public static Specification<Ort06Candidate> Cancellation { get; } = Identity
+        .And(Customer)
+        .And(Specification<Ort06Candidate>.Rule(
+            c => c.Data.CancelReason is null || c.Data.CancelReason.Length <= Ort06Limits.Notes,
+            new Error("ort06.cancel.reason.length", $"El motivo de anulación excede {Ort06Limits.Notes} caracteres.")));
+
+    private static Specification<Ort06Candidate> Identity => Specification<Ort06Candidate>.From(candidate =>
+    {
+        var erp = candidate.Request.Receipt.ErpCodigo?.Value;
+        if (string.IsNullOrWhiteSpace(erp))
+        {
+            return [new Error("ort06.erp.missing", "Falta el erpCodigo (N.° de solicitud): es la clave de la orden en LOGAWARE.", "erpCodigo")];
+        }
+
+        return erp.Length > Ort06Limits.ErpCodigo
+            ? [new Error("ort06.erp.length", $"El erpCodigo excede {Ort06Limits.ErpCodigo} caracteres.", "erpCodigo")]
+            : [];
+    });
+
+    private static Specification<Ort06Candidate> Customer => Specification<Ort06Candidate>.Rule(
+        c => Ruc.IsValid(c.Data.Customer?.Ruc),
+        new Error("ort06.customer.ruc.invalid", "El RUC del cliente falta o no tiene 11 dígitos con dígito verificador válido.", "cliente.ruc"));
+
+    // Guarda temprana: rechaza antes de consultar nada lo que ninguna plantilla de tramos atiende (D-052). Usa los mismos
+    // predicados que la Factory (RoutePredicates); sin líneas de carga, el rechazo lo da la regla de carga, no esta.
+    private static Specification<Ort06Candidate> Operation => Specification<Ort06Candidate>.From(candidate =>
+    {
+        var profile = HomologatedOrderBuilder.ProfileOf(candidate.Data);
+        var hasCargo = profile.Cargo != CargoClass.Unspecified;
+        return !hasCargo || RoutePredicates.IsSupported(profile) ? [] : [RouteTemplateSelector.Unsupported(profile)];
+    });
+
+    // Solo aplica con carga refrigerada: una temperatura que no es número no se manda en `temperatura` ni se descarta en silencio.
+    private static Specification<Ort06Candidate> Refrigeration => Specification<Ort06Candidate>.Rule(
+        c => c.Data.Refrigerated is not true || c.Data.Reefer?.Temperature is null || Ort06Temperature.TryParse(c.Data.Reefer.Temperature, out _),
+        new Error("ort06.reefer.temperature.invalid", "La temperatura de la carga refrigerada debe ser un número en °C con hasta dos decimales.", "reefer.temperatura"));
+
+    private static Specification<Ort06Candidate> Catalogs => Specification<Ort06Candidate>.From(candidate =>
+    {
+        var data = candidate.Data;
+        var errors = new List<Error>();
+        Require(errors, data.CargoType, "tipoCarga");
+        Require(errors, data.CargoCategory, "categoriaCarga");
+        Require(errors, data.CostCenter, "centroCosto");
+        if (data.Priority is { } priority && priority.ToUpperInvariant() is not ("ALTA" or "MEDIA" or "BAJA"))
+        {
+            errors.Add(new Error("ort06.priority.invalid", "La prioridad debe ser ALTA, MEDIA o BAJA.", "prioridad"));
+        }
+
+        if (data.CargoValue is { } value && (value < 1m || value > Ort06Limits.CargoValue))
+        {
+            errors.Add(new Error("ort06.value.range", "El valor referencial de la carga debe estar entre 1 y 999999999.99 PEN."));
+        }
+
+        return errors;
+    });
+
+    private static Specification<Ort06Candidate> Places => Specification<Ort06Candidate>.From(candidate =>
+    {
+        var errors = new List<Error>();
+        Require(errors, candidate.Data.Places?.TemporaryDepot, "ubicaciones.depositoTemporal");
+        Require(errors, candidate.Data.Places?.FillingPlace, "ubicaciones.planta");
+        Require(errors, candidate.Data.Places?.Port, "ubicaciones.terminal");
+        return errors;
+    });
+
+    private static Specification<Ort06Candidate> Texts => Specification<Ort06Candidate>.From(candidate =>
+    {
+        var data = candidate.Data;
+        var errors = new List<Error>();
+        foreach (var (name, value) in SilCodes(data))
+        {
+            Limit(errors, value, new FieldLimit(name, Ort06Limits.SilCode));
+        }
+
+        Limit(errors, data.Booking, new FieldLimit("booking", Ort06Limits.Reference));
+        Limit(errors, data.Expedient, new FieldLimit("expediente", Ort06Limits.Reference));
+        Limit(errors, data.Notes, new FieldLimit("notas", Ort06Limits.Notes));
+        Limit(errors, data.Carrier?.Document, new FieldLimit("transportista.documento", Ort06Limits.CarrierDocument));
+        Limit(errors, data.Customer?.Contact?.Name, new FieldLimit("cliente.contacto.nombre", Ort06Limits.ContactShort));
+        Limit(errors, data.Customer?.Contact?.Mobile, new FieldLimit("cliente.contacto.celular", Ort06Limits.ContactShort));
+        Limit(errors, data.Customer?.Contact?.Mail, new FieldLimit("cliente.contacto.correo", Ort06Limits.ContactMail));
+        foreach (var (name, value) in AdditionalTexts(data))
+        {
+            Limit(errors, value, new FieldLimit(name, Ort06Limits.AdditionalData));
+        }
+
+        return errors;
+    });
+
+    private static IEnumerable<(string Field, string? Value)> SilCodes(Sil.SilOrderData data)
+    {
+        yield return ("tipoCarga", data.CargoType);
+        yield return ("categoriaCarga", data.CargoCategory);
+        yield return ("centroCosto", data.CostCenter);
+        yield return ("tipoServicio", data.ServiceType);
+        yield return ("unidad", data.Unit);
+        yield return ("ubicaciones.depositoTemporal", data.Places?.TemporaryDepot);
+        yield return ("ubicaciones.planta", data.Places?.FillingPlace);
+        yield return ("ubicaciones.terminal", data.Places?.Port);
+    }
+
+    private static IEnumerable<(string Field, string? Value)> AdditionalTexts(Sil.SilOrderData data)
+    {
+        yield return ("maritimo.naviera", data.Maritime?.ShippingLine);
+        yield return ("maritimo.nave", data.Maritime?.Vessel);
+        yield return ("maritimo.viaje", data.Maritime?.Voyage);
+        yield return ("maritimo.pol", data.Maritime?.PortOfLoading);
+        yield return ("maritimo.pod", data.Maritime?.PortOfDischarge);
+        yield return ("maritimo.citaDeposito", data.Maritime?.DepotAppointmentNumber);
+        yield return ("maritimo.citaPuerto", data.Maritime?.PortAppointmentNumber);
+        yield return ("reefer.temperatura", data.Reefer?.Temperature);
+        yield return ("reefer.ventilacion", data.Reefer?.Ventilation);
+    }
+
+    internal static void Require(List<Error> errors, string? value, string field)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            errors.Add(new Error("ort06.field.required", $"Falta el dato obligatorio «{field}».", field));
+        }
+    }
+
+    private static void Limit(List<Error> errors, string? value, FieldLimit limit)
+    {
+        if (value is not null && value.Trim().Length > limit.Max)
+        {
+            errors.Add(new Error("ort06.field.length", $"«{limit.Field}» excede {limit.Max} caracteres.", limit.Field));
+        }
+    }
+
+    private sealed record FieldLimit(string Field, int Max);
+}
