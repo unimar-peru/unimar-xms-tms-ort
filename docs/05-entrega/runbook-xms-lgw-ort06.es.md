@@ -175,7 +175,7 @@ Todo se filtra por `unimar.adapter.code` (`LGW-ORT-06`), por familia (`LGW-ORT`)
 
 ### 4.1 Una orden llegó rechazada
 
-El rechazo **es un resultado**, no un fallo: SIL lo recibe en `xms.entrega-orden-transporte.evento` con el código y el motivo (`reasonCode` y `reason`), el **origen** (`origin`: `xms-validation`, `xms-homologation` o `provider`) y **todos** los errores de la orden (`errors[]`, con `code`, `field` opcional y `message`); el contrato con SIL de estos dos campos es propuesta ([D-031](../../DECISIONS.md#decisiones-locales)). El origen dice a quién acudir: `xms-validation` y `xms-homologation` son datos que faltan o vienen mal (se corrigen en SIL, MDM o las equivalencias de XMS, y el rechazo no llegó a LOGAWARE); `provider` es una decisión de LOGAWARE. Por código:
+El rechazo **es un resultado**, no un fallo: SIL lo recibe en `xms.tms-order.event` como acuse `xms.tms-order.rejected` de ADR-0304, con el código del primer error (`reasonCode`) y **todos** los motivos en `reason` («código: mensaje (campo)», separados por «; »; [D-057](../../DECISIONS.md#decisiones-locales)). Una entrega que agota sus reintentos o es permanente deja antes de la DLQ el acuse `xms.tms-order.failed` (`xms.delivery.exhausted` o `xms.delivery.permanent`). El código dice a quién acudir (`ort06.*` es de XMS, `lgw.*` de LOGAWARE): `xms-validation` y `xms-homologation` son datos que faltan o vienen mal (se corrigen en SIL, MDM o las equivalencias de XMS, y el rechazo no llegó a LOGAWARE); `provider` es una decisión de LOGAWARE. Por código:
 
 | Código | Qué hacer |
 | :--- | :--- |

@@ -112,7 +112,7 @@ XMS limita sus llamadas a LOGAWARE (LO-01, CLI-01 sin caché y ORT-06) con un cu
 
 ### 4.1 Cuerpo del rechazo que vuelve a SIL (propuesta a SIL)
 
-Todo rechazo —de XMS o de LOGAWARE— se publica con el mismo cuerpo JSON en `xms.entrega-orden-transporte.rechazada` ([D-031](../../DECISIONS.md#decisiones-locales)). **El contrato con SIL de este evento sigue siendo propuesta** (D-009, SP-XMS-01): SIL fija si consume `origin` y `errors[]`. Los campos de siempre se conservan.
+Todo rechazo —de XMS o de LOGAWARE— se publica como acuse `xms.tms-order.rejected` de ADR-0304 ([D-057](../../DECISIONS.md#decisiones-locales), [AsyncAPI](./asyncapi-acuse-tms-xms-001.yaml)): `reasonCode` es el código del primer error y `reason` reúne **todos** los motivos en una línea («código: mensaje (campo)», separados por «; »). Desde la 0.8.0 ya no viajan `origin` ni `errors[]` (D-031 queda sustituida en el cuerpo); el origen se lee del código (`ort06.*` de XMS, `lgw.*` de LOGAWARE).
 
 | Campo | Tipo | Siempre | Contenido |
 | :--- | :--- | :--- | :--- |
