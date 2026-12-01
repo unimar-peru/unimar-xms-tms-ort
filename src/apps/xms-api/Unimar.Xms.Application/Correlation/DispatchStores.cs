@@ -21,3 +21,18 @@ public interface ICancellationStore
     /// <summary>Añade el resultado a la unidad de trabajo.</summary>
     void Add(CancellationRecord cancellation);
 }
+
+/// <summary>Lo que borró una pasada de la purga.</summary>
+/// <param name="Dispatches">Envíos borrados.</param>
+/// <param name="Cancellations">Anulaciones borradas.</param>
+public sealed record RetentionResult(int Dispatches, int Cancellations);
+
+/// <summary>
+/// La purga de retención (G-038): borra las anulaciones anteriores a <c>cutoff</c> y los envíos recibidos antes de <c>cutoff</c> que no
+/// tengan una anulación posterior (su última actividad). Idempotente: dos réplicas a la vez solo duplican el trabajo.
+/// </summary>
+public interface IRetentionPurge
+{
+    /// <summary>Borra lo vencido y dice cuánto.</summary>
+    Task<RetentionResult> PurgeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken);
+}

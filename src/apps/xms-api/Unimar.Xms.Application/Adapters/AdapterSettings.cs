@@ -21,6 +21,37 @@ public sealed class XmsOptions
 
     /// <summary>Configuración por código de adaptador (sin distinguir mayúsculas).</summary>
     public Dictionary<string, AdapterSettings> Adapters { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Retención de los envíos y las anulaciones guardados (G-038).</summary>
+    public RetentionSettings Retention { get; set; } = new();
+}
+
+/// <summary>
+/// Retención de <c>Dispatches</c> y <c>Cancellations</c> (G-038, decisión del propietario del 2026-12-01): se conservan
+/// <see cref="MaxAge"/> desde su última actividad y una purga de fondo borra lo vencido cada <see cref="Period"/>. Un envío purgado ya no
+/// se puede anular por la vía síncrona (409).
+/// </summary>
+public sealed class RetentionSettings
+{
+    /// <summary>Si la purga corre.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Cuánto se conserva desde la última actividad: 90 días.</summary>
+    public TimeSpan MaxAge { get; set; } = TimeSpan.FromDays(90);
+
+    /// <summary>Cada cuánto corre la purga: una vez al día.</summary>
+    public TimeSpan Period { get; set; } = TimeSpan.FromDays(1);
+
+    /// <summary>El problema de la configuración, o <c>null</c>.</summary>
+    public string? Problem()
+    {
+        if (MaxAge < TimeSpan.FromDays(1))
+        {
+            return "Retention:MaxAge debe ser de al menos un día.";
+        }
+
+        return Period < TimeSpan.FromMinutes(1) ? "Retention:Period debe ser de al menos un minuto." : null;
+    }
 }
 
 /// <summary>Configuración mínima de un adaptador (Incremento 1; el módulo con interfaz es visión objetivo).</summary>

@@ -53,6 +53,8 @@ public static class DependencyInjection
         services.AddScoped<IStaleOrderReader, EfStaleOrderReader>();
         services.AddScoped<IDispatchStore, EfDispatchStore>();
         services.AddScoped<ICancellationStore, EfCancellationStore>();
+        services.AddScoped<IRetentionPurge, EfRetentionPurge>();
+        services.AddHostedService<RetentionSweeper>();
         services.AddSingleton<IReadinessProbe, SqlReadinessProbe>();
         services.AddHostedService<StaleOrderWatchdog>();
         services.AddSingleton<IEquivalenceCatalog, EfEquivalenceCatalog>();
