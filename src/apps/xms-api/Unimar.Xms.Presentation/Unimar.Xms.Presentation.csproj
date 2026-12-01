@@ -19,6 +19,8 @@
     <PackageReference Include="Serilog.Sinks.OpenTelemetry" />
     <!-- Bloques IBootstrapper<IServiceCollection> con los que Program.cs compone la API (ADR-0171). -->
     <PackageReference Include="Unimar.Shells.Net.Bootstrapper" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Unimar.Shells.Net.Security.Jwks" />
     <!-- Configuración por adaptador en YAML, opcional (D-012); JSON es el formato por defecto y es nativo. -->
     <PackageReference Include="NetEscapades.Configuration.Yaml" />
   </ItemGroup>

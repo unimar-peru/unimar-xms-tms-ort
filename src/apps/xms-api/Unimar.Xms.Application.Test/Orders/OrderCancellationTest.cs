@@ -58,7 +58,7 @@ public sealed class OrderCancellationTest
 
         public OrderCancellation Cancellation { get; }
 
-        public static CancellationCommand Command => new(Samples.DispatchId.ToString("D"), Samples.DispatchId);
+        public static CancellationCommand Command => new(Samples.DispatchId.ToString("D"), Samples.DispatchId) { Caller = "sil-api" };
 
         /// <summary>La orden de ejemplo recibida y aceptada por el tercero con la ORT «ORT-1».</summary>
         public async Task AcceptedOrderAsync()
@@ -121,6 +121,20 @@ public sealed class OrderCancellationTest
     }
 
     [Fact]
+    public async Task La_misma_clave_desde_otro_cliente_es_un_conflicto_sin_llamar_al_tercero()
+    {
+        var world = new World(Accept);
+        await world.AcceptedOrderAsync();
+        await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+
+        var other = await world.Cancellation.CancelAsync(World.Command with { Caller = "otro-api" }, CancellationToken.None);
+
+        other.Should().BeOfType<CancellationResult.Conflict>("ADR-0308 D5.5: la clave es del cliente que la usó");
+        world.Calls.Should().ContainSingle();
+        world.Cancellations.Rows.Single().Caller.Should().Be("sil-api");
+    }
+
+    [Fact]
     public async Task Un_rechazo_del_tercero_se_guarda_y_se_repite_sin_acuse()
     {
         var world = new World(call => call.Operation == nameof(OrderAction.Cancel)
@@ -169,9 +183,9 @@ public sealed class OrderCancellationTest
     [Fact]
     public void El_registro_de_anulacion_exige_una_clave_acotada()
     {
-        FluentActions.Invoking(() => CancellationRecord.AcceptedBy((new string('k', 65), Guid.NewGuid()), null, DateTimeOffset.UnixEpoch))
+        FluentActions.Invoking(() => CancellationRecord.AcceptedBy((new string('k', 65), Guid.NewGuid(), "sil-api"), null, DateTimeOffset.UnixEpoch))
             .Should().Throw<ArgumentOutOfRangeException>();
-        FluentActions.Invoking(() => CancellationRecord.AcceptedBy((" ", Guid.NewGuid()), null, DateTimeOffset.UnixEpoch))
+        FluentActions.Invoking(() => CancellationRecord.AcceptedBy((" ", Guid.NewGuid(), "sil-api"), null, DateTimeOffset.UnixEpoch))
             .Should().Throw<ArgumentException>();
     }
 }

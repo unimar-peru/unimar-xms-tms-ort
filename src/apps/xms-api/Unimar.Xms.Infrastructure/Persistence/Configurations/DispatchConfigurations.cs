@@ -42,6 +42,7 @@ internal sealed class CancellationRecordConfiguration : IEntityTypeConfiguration
         builder.HasKey(c => c.IdempotencyKey);
         builder.Property(c => c.IdempotencyKey).HasMaxLength(CancellationRecord.KeyMaxLength).IsUnicode(false);
         builder.Property(c => c.DispatchId).IsRequired();
+        builder.Property(c => c.Caller).HasMaxLength(CancellationRecord.CallerMaxLength).IsUnicode(false).IsRequired();
         builder.Property(c => c.Accepted).IsRequired();
         builder.Property(c => c.ExternalReference).HasMaxLength(64);
         builder.Property(c => c.ReasonCode).HasMaxLength(128);

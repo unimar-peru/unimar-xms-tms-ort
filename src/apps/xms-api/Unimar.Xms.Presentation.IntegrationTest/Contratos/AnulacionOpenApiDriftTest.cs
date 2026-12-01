@@ -26,8 +26,9 @@ public sealed class AnulacionOpenApiDriftTest
 
         contract.GetSection("paths").GetChildren().Select(c => c.Key).Should().ContainSingle().Which.Should().Be(OrderCancellationEndpoints.Path);
         contract[$"{Operation}:parameters:0:name"].Should().Be(OrderCancellationEndpoints.IdempotencyKeyHeader);
-        contract.GetSection($"{Operation}:responses").GetChildren().Select(c => c.Key).Should().BeEquivalentTo("200", "400", "409", "422", "503");
+        contract.GetSection($"{Operation}:responses").GetChildren().Select(c => c.Key).Should().BeEquivalentTo("200", "400", "401", "403", "409", "422", "503");
         contract[$"{Operation}:responses:503:headers:Retry-After:schema:type"].Should().Be("integer");
+        contract["security:0:umsClientToken:0"].Should().Be(Security.ServiceAuthentication.TmsOrderCancelPermission);
     }
 
     [Fact]

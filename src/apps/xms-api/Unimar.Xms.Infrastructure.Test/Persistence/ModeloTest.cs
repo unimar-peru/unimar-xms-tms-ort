@@ -55,11 +55,12 @@ public sealed class ModeloTest
 
         var migrations = context.Database.GetMigrations().ToList();
 
-        migrations.Should().HaveCount(4);
+        migrations.Should().HaveCount(5);
         migrations[0].Should().EndWith("InicialCorrelacionYMensajeria");
         migrations[1].Should().EndWith("AgregarHomologacion");
         migrations[2].Should().EndWith("AgregarIndiceOrdenesEnCurso");
         migrations[3].Should().EndWith("AgregarEnviosYAnulaciones");
+        migrations[4].Should().EndWith("AgregarClienteDeLaAnulacion");
     }
 
     [Fact]

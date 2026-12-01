@@ -11,7 +11,11 @@ namespace Unimar.Xms.Application.Orders;
 /// <summary>Lo que pide SIL al anular (D-058, ADR-0304 D8): la clave de idempotencia y el envío aceptado.</summary>
 /// <param name="IdempotencyKey">La clave de la petición (el <c>ce_id</c> del envío).</param>
 /// <param name="DispatchId">El envío a anular.</param>
-public sealed record CancellationCommand(string IdempotencyKey, Guid DispatchId);
+public sealed record CancellationCommand(string IdempotencyKey, Guid DispatchId)
+{
+    /// <summary>El cliente de servicio que la pide (<c>azp</c> del token, unimar_arch#ADR-0308 D5.5).</summary>
+    public required string Caller { get; init; }
+}
 
 /// <summary>El desenlace de una anulación síncrona.</summary>
 public abstract record CancellationResult
@@ -54,7 +58,9 @@ public sealed class OrderCancellation(OrderPipeline pipeline, CancellationStores
         var stored = await stores.Cancellations.FindAsync(command.IdempotencyKey, cancellationToken).ConfigureAwait(false);
         if (stored is not null)
         {
-            return Replay(stored);
+            return stored.BelongsTo(command.Caller)
+                ? Replay(stored)
+                : new CancellationResult.Conflict("La clave de idempotencia ya la usó otro cliente: no se repite ni se anula nada (ADR-0308 D5.5).");
         }
 
         var dispatch = await stores.Dispatches.FindAsync(command.DispatchId, cancellationToken).ConfigureAwait(false);
@@ -118,7 +124,7 @@ public sealed class CancellationRecording(IShortTransaction transaction, Cancell
     {
         ArgumentNullException.ThrowIfNull(attempt);
         var dispatch = attempt.Dispatch;
-        var of = (attempt.Command.IdempotencyKey, dispatch.DispatchId);
+        var of = (attempt.Command.IdempotencyKey, dispatch.DispatchId, attempt.Command.Caller);
         var now = outbox.Now();
         var (record, answer) = attempt.Outcome switch
         {
@@ -143,10 +149,10 @@ public sealed class CancellationRecording(IShortTransaction transaction, Cancell
         return answer;
     }
 
-    private static (CancellationRecord, CancellationResult) Accepted((string IdempotencyKey, Guid DispatchId) of, string? ort, DateTimeOffset now) =>
+    private static (CancellationRecord, CancellationResult) Accepted((string IdempotencyKey, Guid DispatchId, string Caller) of, string? ort, DateTimeOffset now) =>
         (CancellationRecord.AcceptedBy(of, ort, now), new CancellationResult.Accepted(ort));
 
-    private static (CancellationRecord, CancellationResult) Rejected((string IdempotencyKey, Guid DispatchId) of, OrderRejected rejected, DateTimeOffset now)
+    private static (CancellationRecord, CancellationResult) Rejected((string IdempotencyKey, Guid DispatchId, string Caller) of, OrderRejected rejected, DateTimeOffset now)
     {
         var reason = TmsOrderAcknowledgementFactory.Sanitized(rejected.Reason) ?? rejected.Code;
         return (CancellationRecord.RejectedBy(of, (rejected.Code, reason), now), new CancellationResult.Rejected(rejected.Code, reason));
