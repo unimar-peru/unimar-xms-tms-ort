@@ -136,4 +136,22 @@ public sealed class OrderCorrelation
         RejectionCode = reasonCode;
         UpdatedAt = now;
     }
+
+    /// <summary>
+    /// El tercero anuló la versión <paramref name="version"/>, que estaba aceptada (D-058): pasa a <see cref="CorrelationStatus.Cancelled"/>
+    /// y conserva la ORT. Devuelve <c>false</c> sin cambiar nada si esa versión no es la aceptada vigente (ya anulada, o adelantada por
+    /// una versión posterior mientras se llamaba al tercero): la anulación del tercero no debe fallar por ello.
+    /// </summary>
+    public bool Cancel(OrderVersion version, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        if (Status != CorrelationStatus.Accepted || LastVersion != version)
+        {
+            return false;
+        }
+
+        Status = CorrelationStatus.Cancelled;
+        UpdatedAt = now;
+        return true;
+    }
 }

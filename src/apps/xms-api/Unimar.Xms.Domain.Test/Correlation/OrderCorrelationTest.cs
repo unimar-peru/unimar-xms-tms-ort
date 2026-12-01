@@ -161,4 +161,35 @@ public sealed class OrderCorrelationTest
 
         correlation.OrtNumber.Should().Be("ORT-7", "una aceptación posterior sin número no borra el que se conocía");
     }
+
+    [Fact]
+    public void Anular_la_version_aceptada_la_deja_anulada_y_conserva_la_ORT()
+    {
+        var correlation = OrderCorrelation.Open(Receipt(1, Tx1), T0);
+        correlation.Accept("ORT-1", T0);
+
+        var cancelled = correlation.Cancel(OrderVersion.Create(1).Value, T0.AddSeconds(5));
+
+        cancelled.Should().BeTrue();
+        correlation.Status.Should().Be(CorrelationStatus.Cancelled, "historia funcional XMS-001 §10.2: Aceptada → Anulada");
+        correlation.OrtNumber.Should().Be("ORT-1");
+        correlation.UpdatedAt.Should().Be(T0.AddSeconds(5));
+    }
+
+    [Fact]
+    public void Solo_se_anula_la_version_aceptada_vigente()
+    {
+        var received = OrderCorrelation.Open(Receipt(1, Tx1), T0);
+        received.Cancel(OrderVersion.Create(1).Value, T0).Should().BeFalse("sin resultado no hay nada que anular");
+        received.Status.Should().Be(CorrelationStatus.Received);
+
+        var accepted = OrderCorrelation.Open(Receipt(2, Tx1), T0);
+        accepted.Accept("ORT-1", T0);
+        accepted.Cancel(OrderVersion.Create(1).Value, T0.AddSeconds(1)).Should().BeFalse("la versión anulada ya no es la vigente");
+        accepted.Status.Should().Be(CorrelationStatus.Accepted);
+
+        accepted.Cancel(OrderVersion.Create(2).Value, T0.AddSeconds(2)).Should().BeTrue();
+        accepted.Cancel(OrderVersion.Create(2).Value, T0.AddSeconds(3)).Should().BeFalse("ya estaba anulada");
+        accepted.UpdatedAt.Should().Be(T0.AddSeconds(2));
+    }
 }

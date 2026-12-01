@@ -104,6 +104,36 @@ public sealed class OrderCancellationTest
         var ack = world.Publisher.Staged.Should().ContainSingle().Which.Should().BeOfType<TmsOrderCancelled>().Subject;
         ack.DispatchId.Should().Be(Samples.DispatchId);
         ack.ExternalReference.Should().Be("ORT-1");
+        var correlation = world.Store.Rows.Should().ContainSingle().Subject;
+        correlation.Status.Should().Be(CorrelationStatus.Cancelled, "la correlación refleja la anulación (historia funcional §10.2)");
+        correlation.OrtNumber.Should().Be("ORT-1");
+    }
+
+    [Fact]
+    public async Task Una_anulacion_ya_hecha_se_puede_pedir_con_otra_clave_y_el_tercero_responde()
+    {
+        var world = new World(Accept);
+        await world.AcceptedOrderAsync();
+        await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+
+        var again = await world.Cancellation.CancelAsync(new CancellationCommand("otra-clave", Samples.DispatchId), CancellationToken.None);
+
+        again.Should().Be(new CancellationResult.Accepted("ORT-1"), "el TMS dice que ya estaba anulada: 200, no 409");
+        world.Calls.Should().HaveCount(2);
+        world.Store.Rows.Single().Status.Should().Be(CorrelationStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task Un_rechazo_de_la_anulacion_no_cambia_la_correlacion()
+    {
+        var world = new World(call => call.Operation == nameof(OrderAction.Cancel)
+            ? Task.FromResult<IOrderOutcome>(new OrderRejected("lgw.ort06.already_planned", "Programada.", Domain.Orders.RejectionOrigin.Provider))
+            : Accept(call));
+        await world.AcceptedOrderAsync();
+
+        await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+
+        world.Store.Rows.Single().Status.Should().Be(CorrelationStatus.Accepted);
     }
 
     [Fact]

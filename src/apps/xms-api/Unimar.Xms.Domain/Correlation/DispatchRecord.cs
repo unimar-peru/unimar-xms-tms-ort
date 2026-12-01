@@ -62,7 +62,12 @@ public sealed class DispatchRecord
         };
     }
 
-    /// <summary>Si este envío es el que la correlación tiene como aceptado: la versión vigente, con desenlace «aceptada».</summary>
+    /// <summary>
+    /// Si este envío es el que la correlación tiene como aceptado: la versión vigente, con desenlace «aceptada» o ya «anulada». Una
+    /// anulación ya hecha sigue siendo anulable con otra clave: el tercero responde que ya estaba anulada (<c>200</c>, D-058).
+    /// </summary>
     public bool IsAcceptedIn(OrderCorrelation? correlation) =>
-        correlation is not null && correlation.Status == CorrelationStatus.Accepted && correlation.LastVersion == Version;
+        correlation is not null
+        && correlation.Status is CorrelationStatus.Accepted or CorrelationStatus.Cancelled
+        && correlation.LastVersion == Version;
 }
