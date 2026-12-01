@@ -1,0 +1,20 @@
+# Baseline de gitleaks (S-23, ADR-0106 §2.1) que lee el gate `secrets` de scripts/verify-local.sh. Extiende las reglas por defecto;
+# las excepciones se añaden aquí, versionadas y revisables en un diff. Misma forma que la de unimar-unilog.
+title = "unimar-xms-tms-ort"
+
+[extend]
+useDefault = true
+
+# Artefactos generados, dependencias instaladas y superficies de agente: no son corpus del repositorio.
+[[allowlists]]
+description = "Artefactos de build, dependencias y superficies de agente"
+paths = [
+  '''(^|/)bin/''',
+  '''(^|/)obj/''',
+  '''node_modules/''',
+  '''(^|/)\.nx/''',
+  '''(^|/)dist/''',
+  '''(^|/)TestResults/''',
+  '''(^|/)coverage/''',
+  '''\.claude/''',
+]
