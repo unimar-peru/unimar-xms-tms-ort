@@ -223,10 +223,14 @@ public class BrokerEnvironment : IAsyncLifetime
         await Task.WhenAll(deliveries);
     }
 
-    // El acuse (ADR-0304, D-057) va con clave = dispatchId (el ce_id del envío): para leerlo por la orden, se recuerda de qué orden es cada envío.
+    // El acuse (ADR-0304, D-057) va con clave = dispatchId y la entrada y su DLQ con clave = id del expediente: para leer por la orden, se recuerda de qué orden es cada clave.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _orderOfDispatch = new(StringComparer.Ordinal);
 
-    private void Remember(SilEvent sil) => _orderOfDispatch[sil.MessageId.ToString("D")] = sil.Key;
+    private void Remember(SilEvent sil)
+    {
+        _orderOfDispatch[sil.MessageId.ToString("D")] = sil.Order;
+        _orderOfDispatch[sil.Key] = sil.Order;
+    }
 
     /// <summary>Si el registro es de la orden <paramref name="key"/>: por su clave o, en el acuse, por el envío que lo originó.</summary>
     private bool IsOf(ConsumeResult<string, byte[]> record, string key) =>

@@ -7,7 +7,7 @@ namespace Unimar.Xms.Presentation.IntegrationTest.E2E;
 
 /// <summary>Un evento de SIL listo para publicar: tipo CloudEvents, clave, cuerpo y localizador.</summary>
 /// <param name="Type">ce_type.</param>
-/// <param name="Key">Clave del mensaje (id del expediente; en estas pruebas, la orden).</param>
+/// <param name="Key">Clave del mensaje: el id del expediente (<c>job.id</c>), como la pone SIL.</param>
 /// <param name="Body">Cuerpo JSON, o texto inválido para un mensaje envenenado.</param>
 public sealed record SilEvent(string Type, string Key, string Body)
 {
@@ -15,6 +15,9 @@ public sealed record SilEvent(string Type, string Key, string Body)
     public Guid MessageId { get; init; } = Guid.NewGuid();
 
     public string? TransactionId { get; init; }
+
+    /// <summary>La orden (<c>sentOrder.id</c>): con ella las pruebas leen su acuse y su DLQ.</summary>
+    public string Order { get; init; } = Key;
 }
 
 /// <summary>
@@ -29,11 +32,11 @@ public static class Seeds
     public static long Version(long version) => (version * ServiceOrderSentContract.DispatchSequenceSpan) + 1;
 
     public static SilEvent Issued(string order, long version, string mode = "accept") =>
-        new(ServiceOrderSentContract.EventType, order, Body(order, version, mode));
+        new(ServiceOrderSentContract.EventType, SilPhoto.JobId(order), Body(order, version, mode)) { Order = order };
 
-    public static SilEvent Poison(string order) => new(ServiceOrderSentContract.EventType, order, "{esto no es json");
+    public static SilEvent Poison(string order) => new(ServiceOrderSentContract.EventType, SilPhoto.JobId(order), "{esto no es json") { Order = order };
 
-    public static SilEvent Foreign(string order) => new("sil.job.otra-cosa", order, Body(order, 1, "accept"));
+    public static SilEvent Foreign(string order) => new("sil.job.otra-cosa", SilPhoto.JobId(order), Body(order, 1, "accept")) { Order = order };
 
     private static string Body(string order, long version, string mode) => SilPhoto.Build(new SilPhotoSpec
     {

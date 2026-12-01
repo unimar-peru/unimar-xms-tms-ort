@@ -185,8 +185,11 @@ public static class LogawareSeeds
     public static SilEvent Issued(string order, string erp, long version) => Issued(order, erp, new OrderVersion(version));
 
     public static SilEvent Issued(string order, string erp, OrderVersion version) =>
-        new(ServiceOrderSentContract.EventType, order, SilPhoto.Json(SilPhoto.Build(new SilPhotoSpec
+        new(ServiceOrderSentContract.EventType, SilPhoto.JobId(order), SilPhoto.Json(SilPhoto.Build(new SilPhotoSpec
         {
             OrderId = order, Erp = erp, RequestVersion = version.Number, Order = version.Payload ?? Data(),
-        })));
+        })))
+        {
+            Order = order,
+        };
 }

@@ -22,7 +22,7 @@ internal static class CommandLine
     public const string Usage = """
         Uso: reprocesar-dlq.sh --adaptador <CÓDIGO> [filtros] [--ejecutar]
 
-        Repite en su topic de origen (sil.solicitud.evento) las órdenes de la cola de errores dlq.xms-<código>, con la MISMA clave y
+        Repite en su topic de origen (sil.job.event) las órdenes de la cola de errores dlq.xms-<código>, con la MISMA clave y
         TODAS las cabeceras (ce_*, traceparent, baggage, transactionId), más la marca xms-replay. No borra ni modifica la cola de errores.
         Por omisión SIMULA (--dry-run): lista lo que se repetiría sin publicar nada.
 

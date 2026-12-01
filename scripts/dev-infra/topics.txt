@@ -1,11 +1,11 @@
 # nombre|particiones|politica(delete|compact)|retencion_ms (ignorada en compact)
-# ADR-0249 D4/D10: <sistema>.<contexto>.<tipo>; estado=compact; evento>=7d; dlq.<grupo>=30d (D-008: sin topics reintento.*).
+# ADR-0249 v1.2.0 D4/D10: <system>.<aggregate>.<event|state|command|job>; state=compact; event>=7d; dlq.<grupo>=30d (D-008: sin topics reintento.*).
 # Sin autocreación de topics: cada topic se declara aquí como código.
 #
-# Entrada de XMS, propuesta a SIL (D-009): en la suite la declara SIL; aquí existe solo para el entorno local.
-sil.solicitud.evento|1|delete|604800000
-# Salida de XMS (src/infra/kafka/topicos): el resultado de entregar cada orden a un tercero.
-xms.entrega-orden-transporte.evento|1|delete|604800000
+# Entrada de XMS (D-055): el topic de evento del expediente de SIL (ServiceOrderSent); en la suite lo declara SIL, aquí existe solo para el entorno local.
+sil.job.event|1|delete|604800000
+# Salida de XMS (src/infra/kafka/topicos, D-057): el acuse de ADR-0304 de cada entrega al TMS, clave = dispatchId.
+xms.tms-order.event|1|delete|604800000
 # DLQ por adaptador (D-006: dlq.xms-<código>). ECO-TST-00 es el adaptador de eco, solo de pruebas.
 dlq.xms-eco-tst-00|1|delete|2592000000
 dlq.xms-lgw-ort-06|1|delete|2592000000

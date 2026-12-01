@@ -4,7 +4,7 @@ Herramientas que usa **operación de TI** sobre un entorno desplegado. No son pa
 
 ## `reprocesar-dlq.sh` — repetir órdenes de la cola de errores
 
-Repite en su topic de origen (`sil.solicitud.evento`) las órdenes de `dlq.xms-<código>` con la **misma clave** y **todas las cabeceras** (`ce_*`, `traceparent`, `baggage` con el `transactionId`), más la marca `xms-replay` (ejecución, hora UTC y posición de origen). Decisión [D-032](../../DECISIONS.md#decisiones-locales); procedimiento y cuándo repetir en el [runbook](../../docs/05-entrega/runbook-xms-lgw-ort06.es.md) (4.2.1). Envuelve `Unimar.Xms.Tools.DlqReplay`.
+Repite en su topic de origen (`sil.job.event`) las órdenes de `dlq.xms-<código>` con la **misma clave** y **todas las cabeceras** (`ce_*`, `traceparent`, `baggage` con el `transactionId`), más la marca `xms-replay` (ejecución, hora UTC y posición de origen). Decisión [D-032](../../DECISIONS.md#decisiones-locales); procedimiento y cuándo repetir en el [runbook](../../docs/05-entrega/runbook-xms-lgw-ort06.es.md) (4.2.1). Envuelve `Unimar.Xms.Tools.DlqReplay`.
 
 ```bash
 # Simulacro (por omisión): lista lo que se repetiría, sin publicar nada

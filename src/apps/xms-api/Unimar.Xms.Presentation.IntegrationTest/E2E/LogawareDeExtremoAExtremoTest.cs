@@ -1,3 +1,4 @@
+using Unimar.Xms.TestSupport;
 using Unimar.Xms.Presentation.Endpoints.Tms;
 using System.Net.Http.Json;
 using System.Net;
@@ -181,7 +182,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
 
         broker.ReadUntilEnd(TmsOrderAcknowledgementContract.Topic, order).Should().HaveCount(1);
         broker.Simulator.State.CallsOf(erp).Should().Be(1, "CA-XMS-003");
-        (await CorrelationAsync(order)).LastVersion.Value.Should().Be(2);
+        (await CorrelationAsync(order)).LastVersion.Value.Should().Be(Seeds.Version(2));
     }
 
     [Fact]
@@ -371,7 +372,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         var body = Body(await ResultAsync(order));
 
         var reason = body.GetProperty("reason").GetString();
-        reason.Should().Contain("ort06.cargo.quantity.invalid").And.Contain("ort06.customer.ruc.invalid (cliente.ruc)", "ADR-0304 D2.5: el motivo reúne todos");
+        reason.Should().Contain("ort06.cargo.quantity.invalid:").And.Contain("ort06.customer.ruc.invalid:").And.Contain("(cliente.ruc)", "ADR-0304 D2.5: el motivo reúne todos");
         body.GetProperty("reasonCode").GetString().Should().BeOneOf("ort06.cargo.quantity.invalid", "ort06.customer.ruc.invalid");
         broker.Simulator.State.CallsOf(erp).Should().Be(0);
     }
@@ -469,7 +470,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         var ack = await ResultAsync(order);
 
         Header(ack, "ce_type").Should().Be(TmsOrderAcknowledgementContract.AcceptedType);
-        Body(ack).TryGetProperty("ortNumber", out var number).Should().BeTrue();
+        Body(ack).TryGetProperty("externalReference", out var number).Should().BeTrue("el cuerpo viaja completo, también con la ORT nula (B-15, G-037)");
         number.ValueKind.Should().Be(JsonValueKind.Null);
         alerts.Should().Be(1, "CA-XMS-016");
         broker.Host.Sink.Events.Should().Contain(e => e.Level == LogEventLevel.Warning && e.RenderMessage().Contains("sin número de ORT", StringComparison.Ordinal));
@@ -518,7 +519,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         var dead = (await broker.ReadAsync(LogawareBrokerEnvironment.LogawareDeadLetterTopic, down, 1)).Should().ContainSingle().Subject;
 
         Header(dead, "unimar.dlq.error-type").Should().Contain("InfrastructureFailureLimitExceeded", "CA-XMS-020: queda en la cola de errores con su identificador");
-        dead.Message.Key.Should().Be(down);
+        dead.Message.Key.Should().Be(SilPhoto.JobId(down), "la DLQ conserva la clave de SIL: el id del expediente");
         opened.Should().BeGreaterThan(0, "CA-XMS-019: el circuit breaker del adaptador se abrió");
         var failed = broker.ReadUntilEnd(TmsOrderAcknowledgementContract.Topic, down).Should().ContainSingle("D-057: un acuse failed antes de la DLQ, nunca uno falso").Subject;
         Header(failed, "ce_type").Should().Be(TmsOrderAcknowledgementContract.FailedType);

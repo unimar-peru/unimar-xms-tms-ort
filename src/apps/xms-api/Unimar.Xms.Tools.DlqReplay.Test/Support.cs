@@ -16,8 +16,11 @@ internal static class Letters
 
     public static byte[] Bytes(string text) => Encoding.UTF8.GetBytes(text);
 
+    /// <summary>Un <c>ServiceOrderSent</c> mínimo (D-055): en estas pruebas el expediente (la clave) y la orden comparten id.</summary>
     public static string Body(string order, long version = 1, string? erp = "ERP-1") =>
-        erp is null ? $$"""{"orderId":"{{order}}","version":{{version}}}""" : $$"""{"orderId":"{{order}}","version":{{version}},"erpCodigo":"{{erp}}"}""";
+        erp is null
+            ? $$$"""{"job":{"id":"{{{order}}}"},"sentRequest":{"version":{{{version}}}},"sentOrder":{"id":"{{{order}}}"}}"""
+            : $$$"""{"job":{"id":"{{{order}}}"},"sentRequest":{"version":{{{version}}}},"sentOrder":{"id":"{{{order}}}","code":"{{{erp}}}"}}""";
 
 #pragma warning disable S107 // Fábrica de pruebas: cada parámetro tiene un valor por omisión.
     public static DeadLetter Valid(string order = "ORD-1", long offset = 0, string? erp = "ERP-1", long version = 1) => new(
@@ -30,12 +33,12 @@ internal static class Letters
         [
             new MessageHeader("ce_specversion", Bytes("1.0")),
             new MessageHeader("ce_id", Bytes("11111111-1111-1111-1111-111111111111")),
-            new MessageHeader("ce_type", Bytes("sil.solicitud.orden-transporte-emitida")),
+            new MessageHeader("ce_type", Bytes("sil.job.service-order-sent")),
             new MessageHeader("traceparent", Bytes("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")),
             new MessageHeader("baggage", Bytes("unimar.transaction.id=TX-2026-AAAA0001")),
             new MessageHeader("unimar.dlq.group", Bytes("xms-lgw-ort-06")),
             new MessageHeader("unimar.dlq.attempts", Bytes("4")),
-            new MessageHeader(ReplayPlanner.SourceTopicHeader, Bytes("sil.solicitud.evento")),
+            new MessageHeader(ReplayPlanner.SourceTopicHeader, Bytes("sil.job.event")),
             new MessageHeader("bin", [0xFF, 0x00, 0xFE]),
         ]);
 

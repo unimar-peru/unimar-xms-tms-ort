@@ -60,7 +60,7 @@ Para arrancar el host de XMS a mano contra una instancia, toma sus valores de `d
 
 ## Mensajería y E2E
 
-Los topics de [`topics.txt`](./topics.txt) son los del Incremento 1: `sil.solicitud.evento` (entrada, **propuesta a SIL**, aquí solo para el entorno local), `xms.entrega-orden-transporte.evento` (salida) y una DLQ por adaptador (`dlq.xms-<código>`; para repetir sus órdenes, [`scripts/ops/reprocesar-dlq.sh`](../ops/README.md)). Los manifiestos Strimzi de lo que XMS posee viven en [`src/infra/kafka`](../../src/infra/kafka/README.md). El Prometheus local carga las alertas de [`prometheus/alertas-xms.yml`](./prometheus/alertas-xms.yml) (DLQ con mensajes, circuit breaker abierto, outbox con fallidos o antiguo, lag de consumo, órdenes huérfanas «en curso»).
+Los topics de [`topics.txt`](./topics.txt) son: `sil.job.event` (entrada, el topic de evento del expediente de SIL, aquí solo para el entorno local, D-055), `xms.tms-order.event` (salida, el acuse de ADR-0304, D-057) y una DLQ por adaptador (`dlq.xms-<código>`; para repetir sus órdenes, [`scripts/ops/reprocesar-dlq.sh`](../ops/README.md)). Los manifiestos Strimzi de lo que XMS posee viven en [`src/infra/kafka`](../../src/infra/kafka/README.md). El Prometheus local carga las alertas de [`prometheus/alertas-xms.yml`](./prometheus/alertas-xms.yml) (DLQ con mensajes, circuit breaker abierto, outbox con fallidos o antiguo, lag de consumo, órdenes huérfanas «en curso»).
 
 ```bash
 bash scripts/dev-infra/dev-infra.sh up           # Kafka + SQL Server + observabilidad

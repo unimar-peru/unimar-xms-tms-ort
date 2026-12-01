@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # E2E LOCAL del adaptador de eco ECO-TST-00 (Incremento 1): dev-infra (Kafka + SQL Server) -> Migrator -> host de XMS -> semillas
-# (todos los casos) -> verificación del rastro (acuses, DLQ y correlación). Sale con 0 solo si TODO coincide.
+# (todos los casos, como ServiceOrderSent de SIL) -> verificación del rastro (acuses de ADR-0304, DLQ y correlación). Sale con 0 solo si TODO coincide.
 #
 # Uso (desde la raíz): bash scripts/dev-infra/e2e-eco.sh [--conservar]    (--conservar deja la infraestructura arriba al terminar)
 # Requisitos: Docker y el SDK de .NET 10. La clave de SQL Server sale de scripts/dev-infra/.env (la genera `dev-infra.sh up`).
@@ -8,10 +8,13 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 # shellcheck source=lib-esperas.sh
 source scripts/dev-infra/lib-esperas.sh   # carga también lib-instancia.sh: contenedores y puertos de la instancia (D-054)
+# shellcheck source=lib-acuses.sh
+source scripts/dev-infra/lib-acuses.sh    # acuses de ADR-0304 por el ce_id de cada envío sembrado (D-057)
 CONSERVAR=0; [ "${1:-}" = "--conservar" ] && CONSERVAR=1
 PUERTO="$XMS_E2E_PUERTO"   # 5199 en la instancia predeterminada
 PREFIJO="E2E$(date +%H%M%S)"
 LOG="$(mktemp -t xms-e2e-host.XXXXXX)"
+XMS_SEMILLAS_MAPA="$(mktemp -t xms-e2e-mapa.XXXXXX)"; export XMS_SEMILLAS_MAPA
 HOST_PID=""
 FALLOS=0
 
@@ -61,32 +64,33 @@ echo "4/6 Semillas: todos los casos"
 bash scripts/dev-infra/semillas/sembrar-eco.sh "$PREFIJO"
 
 echo "5/6 Esperando el testigo $PREFIJO-FIN"
-hay_acuse() { leer_topic xms.entrega-orden-transporte.evento | grep -q "|$1|"; }
+hay_acuse() { ACUSES="$(leer_topic "$TOPIC_ACUSES")"; [ "$(n_acuses "$1")" -ge 1 ]; }
 # Sin testigo no hay verificación válida: vencer el tope FALLA (código 5), no sigue a verificar con datos a medias.
-esperar_hasta "${XMS_ESPERA_TESTIGO_S:-180}" "el acuse del testigo $PREFIJO-FIN" hay_acuse "$PREFIJO-FIN"
+esperar_hasta "${XMS_ESPERA_TESTIGO_S:-180}" "el acuse del testigo $PREFIJO-FIN" hay_acuse FIN
 
 echo "6/6 Verificación"
-ACUSES="$(leer_topic xms.entrega-orden-transporte.evento)"
+ACUSES="$(leer_topic "$TOPIC_ACUSES")"
 DLQ="$(leer_topic dlq.xms-eco-tst-00)"
 n() { printf '%s\n' "$1" | grep -c "|$PREFIJO-$2|" || true; }
-verificar "NUEVA: un acuse" 1 "$(n "$ACUSES" NUEVA)"
-verificar "DUPLICADA: un solo acuse (inbox)" 1 "$(n "$ACUSES" DUPLICADA)"
-verificar "VERSION: un solo acuse (guardia de versión)" 1 "$(n "$ACUSES" VERSION)"
-verificar "REENVIO: dos acuses" 2 "$(n "$ACUSES" REENVIO)"
-verificar "ANULADA: dos acuses" 2 "$(n "$ACUSES" ANULADA)"
-verificar "RECHAZO: un acuse rechazada" 1 "$(printf '%s\n' "$ACUSES" | grep "|$PREFIJO-RECHAZO|" | grep -c 'rechazada' || true)"
-verificar "MODO: un acuse rechazada" 1 "$(printf '%s\n' "$ACUSES" | grep "|$PREFIJO-MODO|" | grep -c 'echo.mode.invalid' || true)"
-verificar "AJENO: sin acuse ni DLQ" 0 "$(( $(n "$ACUSES" AJENO) + $(n "$DLQ" AJENO) ))"
-verificar "VENENO: en la DLQ" 1 "$(n "$DLQ" VENENO)"
-verificar "FALLO: en la DLQ tras los reintentos" 1 "$(n "$DLQ" FALLO)"
-verificar "CAIDO: en la DLQ por infraestructura" 1 "$(n "$DLQ" CAIDO)"
-verificar "FIN: el testigo tiene acuse" 1 "$(n "$ACUSES" FIN)"
-verificar "Acuses con unimar.adapter.code ECO-TST-00" "$(printf '%s\n' "$ACUSES" | grep -c "|$PREFIJO-")" "$(printf '%s\n' "$ACUSES" | grep "|$PREFIJO-" | grep -c 'unimar.adapter.code:ECO-TST-00' || true)"
-verificar "Acuses con el localizador adoptado de la entrada" "$(printf '%s\n' "$ACUSES" | grep -c "|$PREFIJO-")" "$(printf '%s\n' "$ACUSES" | grep "|$PREFIJO-" | grep -c 'unimar.transaction.id:TX-2026-SEMBRADA' || true)"
+verificar "NUEVA: un acuse accepted" 1 "$(acuses_con NUEVA 'ce_type:xms.tms-order.accepted')"
+verificar "DUPLICADA: un solo acuse (inbox)" 1 "$(n_acuses DUPLICADA)"
+verificar "VERSION: un solo acuse (guardia de versión)" 1 "$(n_acuses VERSION)"
+verificar "REENVIO: dos acuses" 2 "$(n_acuses REENVIO)"
+verificar "RECHAZO: un acuse rejected" 1 "$(acuses_con RECHAZO 'ce_type:xms.tms-order.rejected')"
+verificar "MODO: un acuse rejected con su causa" 1 "$(acuses_con MODO 'echo.mode.invalid')"
+verificar "AJENO: sin acuse ni DLQ" 0 "$(( $(n_acuses AJENO) + $(n "$DLQ" AJENO) ))"
+verificar "OTROTMS: envío a otro sistema, sin acuse ni DLQ" 0 "$(( $(n_acuses OTROTMS) + $(n "$DLQ" OTROTMS) ))"
+verificar "VENENO: en la DLQ y sin acuse (ilegible)" "1 0" "$(n "$DLQ" VENENO) $(n_acuses VENENO)"
+verificar "FALLO: acuse failed y DLQ tras los reintentos" "1 1" "$(acuses_con FALLO 'ce_type:xms.tms-order.failed') $(n "$DLQ" FALLO)"
+verificar "CAIDO: acuse failed y DLQ por infraestructura" "1 1" "$(acuses_con CAIDO 'ce_type:xms.tms-order.failed') $(n "$DLQ" CAIDO)"
+verificar "FIN: el testigo tiene acuse" 1 "$(n_acuses FIN)"
+DEL_PREFIJO="$(acuses_del_prefijo)"
+verificar "Acuses con unimar.adapter.code ECO-TST-00" "$(printf '%s\n' "$DEL_PREFIJO" | grep -c .)" "$(printf '%s\n' "$DEL_PREFIJO" | grep -c 'unimar.adapter.code:ECO-TST-00' || true)"
+verificar "Acuses con el localizador adoptado de la entrada" "$(printf '%s\n' "$DEL_PREFIJO" | grep -c .)" "$(printf '%s\n' "$DEL_PREFIJO" | grep -c 'unimar.transaction.id:TX-2026-SEMBRADA' || true)"
 
 FILAS="$(docker exec "$XMS_CONTENEDOR_SQL" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$PASS" -d unimar_xms -h -1 -W \
   -Q "SET NOCOUNT ON; SELECT COUNT(*) FROM xms_correlation.OrderCorrelations WHERE OrderId LIKE '$PREFIJO-%' AND AdapterCode='ECO-TST-00' AND AdapterFamily='ECO-TST' AND AdapterSystem='ECO'" 2>/dev/null | tr -d '[:space:]')"
-verificar "Correlaciones del prefijo con código, familia y sistema (las 10 órdenes que entran: NUEVA, DUPLICADA, VERSION, REENVIO, ANULADA, RECHAZO, MODO, FALLO, CAIDO y FIN; FALLO y CAIDO quedan «Received» porque la fase 1 reserva antes de llamar, D-029)" 10 "${FILAS:-0}"
+verificar "Correlaciones del prefijo con código, familia y sistema (las 9 órdenes que entran: NUEVA, DUPLICADA, VERSION, REENVIO, RECHAZO, MODO, FALLO, CAIDO y FIN; FALLO y CAIDO quedan «Received» porque la fase 1 reserva antes de llamar, D-029)" 9 "${FILAS:-0}"
 
 echo
 if [ "$FALLOS" -eq 0 ]; then echo "E2E del eco: TODO en verde."; else echo "E2E del eco: $FALLOS verificación(es) fallida(s). Log del host: $LOG"; exit 1; fi

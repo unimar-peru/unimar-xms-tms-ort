@@ -16,7 +16,7 @@ public sealed class ReplayPlannerTest
         var decision = ReplayPlanner.Decide(Letters.Valid("ORD-9", erp: "ERP-9"), Any);
 
         decision.Replay.Should().BeTrue();
-        decision.Destination.Should().Be("sil.solicitud.evento");
+        decision.Destination.Should().Be("sil.job.event");
         decision.OrderId.Should().Be("ORD-9");
         decision.ErpCode.Should().Be("ERP-9");
     }
@@ -74,6 +74,8 @@ public sealed class ReplayPlannerTest
     [InlineData("{\"orderId\":\"ORD-1\"}", SkipReason.InvalidOrder)]
     [InlineData("{\"orderId\":\"ORD-1\",\"version\":0}", SkipReason.InvalidOrder)]
     [InlineData("{\"orderId\":7,\"version\":1}", SkipReason.InvalidOrder)]
+    [InlineData("{\"job\":{\"id\":\"ORD-1\"},\"sentOrder\":{\"id\":\"ORD-1\"}}", SkipReason.InvalidOrder)]
+    [InlineData("{\"job\":{\"id\":\"ORD-1\"},\"sentRequest\":{\"version\":1}}", SkipReason.InvalidOrder)]
     public void Un_cuerpo_ilegible_o_sin_orden_valida_es_veneno_y_se_omite(string? body, SkipReason expected)
     {
         var letter = Letters.Valid("ORD-1") with { Value = body is null ? null : Letters.Bytes(body) };
@@ -82,7 +84,7 @@ public sealed class ReplayPlannerTest
     }
 
     [Fact]
-    public void Si_el_orderId_del_cuerpo_no_es_la_clave_se_omite_para_no_romper_el_orden()
+    public void Si_el_expediente_del_cuerpo_no_es_la_clave_se_omite_para_no_romper_el_orden()
     {
         var letter = Letters.Valid("ORD-1") with { Key = Letters.Bytes("ORD-OTRA") };
 
@@ -96,7 +98,7 @@ public sealed class ReplayPlannerTest
     }
 
     [Fact]
-    public void Un_topic_de_origen_que_no_es_el_de_solicitudes_de_SIL_se_omite()
+    public void Un_topic_de_origen_que_no_es_el_del_expediente_de_SIL_se_omite()
     {
         var letter = Letters.Valid().WithoutHeader(ReplayPlanner.SourceTopicHeader);
         letter = letter with { Headers = [.. letter.Headers, new MessageHeader(ReplayPlanner.SourceTopicHeader, Letters.Bytes("otro.topic"))] };
