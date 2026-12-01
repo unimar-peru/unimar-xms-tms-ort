@@ -162,6 +162,9 @@ Cada flecha sólida es una dependencia de construcción. El simulador se constru
 
 ## Incrementos
 
+> **Nota (2026-12-01):** la integración con SIL se cortó a sus contratos reales ([D-055](../../DECISIONS.md#decisiones-locales) a [D-058](../../DECISIONS.md#decisiones-locales)): la entrada es `ServiceOrderSent` en `sil.job.event`, la salida el acuse de ADR-0304 en `xms.tms-order.event` ([AsyncAPI](./asyncapi-acuse-tms-xms-001.yaml)) y la anulación es síncrona ([OpenAPI](./openapi-anulacion-tms-xms-001.yaml)). Las menciones a `sil.solicitud.evento` y `xms.entrega-orden-transporte.evento` de este documento quedan como historia del diseño.
+
+
 ### Incremento 0 — Cimientos del repositorio (talla M)
 
 - **Esqueleto de capas y pruebas de arquitectura** que hacen cumplir los principios desde el primer commit (dependencias solo hacia adentro, dominio sin infraestructura, nombres por convención).

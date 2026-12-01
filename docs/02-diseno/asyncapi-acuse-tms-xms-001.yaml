@@ -1,0 +1,231 @@
+# Contrato AsyncAPI del acuse del ACL de XMS hacia el sistema emisor: el resultado de entregar al TMS de LOGAWARE (LGW-ORT-06) una orden
+# de servicio que SIL publicó como `ServiceOrderSent` en `sil.job.event` (unimar_arch#ADR-0304 D1 a D4 y D8.6, `Aceptado`). El contrato es
+# de XMS, que emite el acuse (unimar_arch#ADR-0097 D6, ADR-0304 D3); el emisor lo cita por versión.
+#
+# Origen: la propuesta de SIL `asyncapi-acuse-tms-xms-001.yaml` 0.1.0 de `unimar-scm` (docs/02-diseno), que XMS confirma aquí campo por
+# campo, sin cambios de forma (D-057). Lo que ADR-0304 D3 deja como PROPUESTA sigue siéndolo: el nombre del topic, los cuatro `ce_type` y
+# los nombres de los campos (G-645 de unimar_arch). Lo construye `Unimar.Xms.Application/Orders/TmsOrderAcknowledgement.cs` y la prueba
+# de deriva `TmsOrderAcknowledgementDriftTest` compara el record con este documento.
+#
+# La correlación va en el cuerpo (`dispatchId`): la shell de mensajería no entrega al manejador la cabecera de causalidad.
+#
+# 1.0.0 (2026-12-01): primera versión de XMS; un solo corte sin doble publicación (ADR-0249 v1.2.0 D16 §2): sustituye a
+# `xms.entrega-orden-transporte.evento` (D-009), que deja de publicarse en el mismo cambio.
+asyncapi: 3.0.0
+info:
+  title: XMS — acuse de la orden del TMS (xms.tms-order.event)
+  version: 1.0.0
+  description: >-
+    Un acuse terminal por entrega (ADR-0304 D2): el ACL de XMS de LOGAWARE (LGW-ORT-06) lo publica por su outbox, en la misma transacción
+    corta que guarda el resultado de su llamada al TMS. `accepted`: el TMS registró la orden y devolvió su número de ORT. `rejected`: el TMS
+    o la validación del ACL la rechazó por una regla de negocio; no se reintenta sin cambio. `failed`: el ACL agotó sus reintentos técnicos
+    y la orden va a su DLQ; se publica ANTES de la DLQ. `cancelled`: el TMS aceptó la anulación síncrona (ADR-0304 D8.6), para que el emisor
+    reconcilie si su transacción local falló. El acuse informa la entrega, no el negocio (D5).
+  contact:
+    name: XMS (unimar-xms-tms-ort, ACL de LOGAWARE)
+defaultContentType: application/json
+servers:
+  kafkaSuite:
+    host: unimar-kafka:9093
+    protocol: kafka-secure
+    description: >-
+      Bus de eventos de la suite (ADR-0249). Host, puerto y certificados los fija la Plataforma por entorno (D12). El nombre del topic es el
+      mismo en todos los entornos.
+channels:
+  xmsTmsOrderEvent:
+    address: xms.tms-order.event
+    title: Acuse de la orden del TMS
+    description: >-
+      Topic de EVENTO (ADR-0249 D4): `delete`, 7 días de retención; manifiesto en src/infra/kafka/topicos/xms.tms-order.event.yaml y, en
+      local, scripts/dev-infra/topics.txt. Clave = `dispatchId`: el alta y la anulación de la misma entrega caen en la misma partición.
+    messages:
+      accepted:
+        $ref: '#/components/messages/TmsOrderAccepted'
+      rejected:
+        $ref: '#/components/messages/TmsOrderRejected'
+      failed:
+        $ref: '#/components/messages/TmsOrderFailed'
+      cancelled:
+        $ref: '#/components/messages/TmsOrderCancelled'
+operations:
+  publishTmsOrderAcknowledgement:
+    action: send
+    channel:
+      $ref: '#/channels/xmsTmsOrderEvent'
+    summary: El ACL de XMS publica el acuse por su outbox (ADR-0033), en la transacción que guarda el resultado de la llamada al TMS.
+    description: >-
+      Al menos una vez; una reentrega lleva el MISMO `ce_id`. Como mucho un acuse terminal (`accepted`, `rejected` o `failed`) por
+      `dispatchId` y versión procesada; `cancelled` puede llegar después de un `accepted`. Una entrega descartada por la guardia de versión
+      (una versión anterior o igual a la ya resuelta) no recibe acuse: la sustituyó una posterior.
+components:
+  messages:
+    TmsOrderAccepted:
+      name: TmsOrderAccepted
+      title: El TMS registró la orden
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TmsOrderAcknowledgement'
+      bindings:
+        kafka:
+          key: { type: string, format: uuid, description: '`dispatchId` en formato "D".' }
+      examples:
+        - name: aceptado
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 7b1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+            ce_source: xms
+            ce_type: xms.tms-order.accepted
+            ce_time: '2026-11-27T15:04:05.0000000Z'
+            content-type: application/json
+          payload:
+            schemaVersion: 1
+            dispatchId: 0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9a01
+            result: ACCEPTED
+            targetSystem: { code: LOGAWARE_TMS, mdmReferenceId: 0193b500-7c2e-7a10-8b3c-4d5e6f708501 }
+            serviceOrderCode: OS-00012-01-01
+            externalReference: ORT-2026-004821
+            reasonCode: null
+            reason: null
+            occurredAt: '2026-11-27T15:04:03+00:00'
+    TmsOrderRejected:
+      name: TmsOrderRejected
+      title: La orden se rechazó por una regla de negocio
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TmsOrderAcknowledgement'
+      bindings:
+        kafka:
+          key: { type: string, format: uuid, description: '`dispatchId` en formato "D".' }
+      examples:
+        - name: rechazado
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 8c2a3d4e-5f60-4b7c-9d8e-0f1a2b3c4d5e
+            ce_source: xms
+            ce_type: xms.tms-order.rejected
+            ce_time: '2026-11-27T15:04:05.0000000Z'
+            content-type: application/json
+          payload:
+            schemaVersion: 1
+            dispatchId: 0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9a02
+            result: REJECTED
+            targetSystem: { code: LOGAWARE_TMS, mdmReferenceId: 0193b500-7c2e-7a10-8b3c-4d5e6f708501 }
+            serviceOrderCode: OS-00012-01-02
+            externalReference: null
+            reasonCode: ort06.location.missing
+            reason: El lugar «LL-0007» no está proyectado desde MDM; sin nombre, dirección ni UBIGEO no se envía.
+            occurredAt: '2026-11-27T15:04:03+00:00'
+    TmsOrderFailed:
+      name: TmsOrderFailed
+      title: El ACL agotó sus reintentos técnicos hacia el TMS
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TmsOrderAcknowledgement'
+      bindings:
+        kafka:
+          key: { type: string, format: uuid, description: '`dispatchId` en formato "D".' }
+      examples:
+        - name: fallido
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9
+            ce_source: xms
+            ce_type: xms.tms-order.failed
+            ce_time: '2026-11-27T15:09:05.0000000Z'
+            content-type: application/json
+          payload:
+            schemaVersion: 1
+            dispatchId: 0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9a03
+            result: FAILED
+            targetSystem: { code: LOGAWARE_TMS, mdmReferenceId: 0193b500-7c2e-7a10-8b3c-4d5e6f708501 }
+            serviceOrderCode: OS-00012-01-03
+            externalReference: null
+            reasonCode: xms.delivery.exhausted
+            reason: El ACL agotó sus reintentos hacia el TMS; la entrega queda en la cola de errores para revisión.
+            occurredAt: '2026-11-27T15:09:04+00:00'
+    TmsOrderCancelled:
+      name: TmsOrderCancelled
+      title: El TMS anuló la orden (ADR-0304 D8.6)
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/CloudEventsHeaders'
+      payload:
+        $ref: '#/components/schemas/TmsOrderAcknowledgement'
+      bindings:
+        kafka:
+          key: { type: string, format: uuid, description: '`dispatchId` en formato "D".' }
+      examples:
+        - name: anulada
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 9d3b4e5f-6071-4c8d-ae9f-1a2b3c4d5e6f
+            ce_source: xms
+            ce_type: xms.tms-order.cancelled
+            ce_time: '2026-11-27T16:10:00.0000000Z'
+            content-type: application/json
+          payload:
+            schemaVersion: 1
+            dispatchId: 0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9a01
+            result: CANCELLED
+            targetSystem: { code: LOGAWARE_TMS, mdmReferenceId: 0193b500-7c2e-7a10-8b3c-4d5e6f708501 }
+            serviceOrderCode: OS-00012-01-01
+            externalReference: ORT-2026-004821
+            reasonCode: null
+            reason: null
+            occurredAt: '2026-11-27T16:09:58+00:00'
+  schemas:
+    CloudEventsHeaders:
+      type: object
+      description: Cabeceras Kafka en UTF-8 (CloudEvents 1.0 en modo binario, ADR-0249 D6).
+      required: [ce_specversion, ce_id, ce_source, ce_type, ce_time, content-type]
+      properties:
+        ce_specversion: { type: string, const: '1.0' }
+        ce_id: { type: string, format: uuid, description: 'Id del acuse (fila del outbox), estable entre reentregas.' }
+        ce_source: { type: string, const: xms }
+        ce_type:
+          type: string
+          enum: [xms.tms-order.accepted, xms.tms-order.rejected, xms.tms-order.failed, xms.tms-order.cancelled]
+          description: 'PROPUESTA (ADR-0304 D3 y D8.6). Casa siempre con `result` del cuerpo.'
+        ce_time: { type: string, format: date-time }
+        content-type: { type: string, const: application/json }
+        traceparent: { type: string, description: 'W3C Trace Context del ACL. LOGAWARE no lo propaga: la traza se une por `dispatchId` y la ORT.' }
+        tracestate: { type: string }
+    TmsOrderAcknowledgement:
+      type: object
+      required: [schemaVersion, dispatchId, result, targetSystem, serviceOrderCode, externalReference, reasonCode, reason, occurredAt]
+      properties:
+        schemaVersion: { type: integer, const: 1, description: 'Solo sube con un cambio incompatible, que además publica en un topic `.v2`.' }
+        dispatchId:
+          type: string
+          format: uuid
+          description: 'El `ce_id` del `ServiceOrderSent` que originó la entrega (ADR-0304 D2.1): el `Id` del envío en SIL.'
+        result: { type: string, enum: [ACCEPTED, REJECTED, FAILED, CANCELLED] }
+        targetSystem:
+          type: object
+          required: [code, mdmReferenceId]
+          description: 'El sistema destino tal como llegó en `dispatch.targetSystem` del `ServiceOrderSent`.'
+          properties:
+            code: { type: string, maxLength: 40, description: 'Código del sistema destino (`LOGAWARE_TMS`).' }
+            mdmReferenceId: { type: string, format: uuid, description: 'Identificador del sistema en el registro de sistemas de MDM.' }
+        serviceOrderCode: { type: [string, 'null'], maxLength: 20, description: 'El «Número ERP» con que el ACL dio de alta la orden (el código de la OS).' }
+        externalReference:
+          type: [string, 'null']
+          maxLength: 60
+          description: >-
+            El número de ORT que asignó el TMS. Presente en ACCEPTED salvo que el TMS aceptara sin devolverlo (B-15): entonces viaja nulo y
+            XMS alerta a soporte; en CANCELLED, la ORT que el ACL conocía.
+        reasonCode:
+          type: [string, 'null']
+          maxLength: 60
+          description: 'Código de causa estable del ACL (`ort06.*`, `xms.*`). Presente en REJECTED y FAILED; nulo en ACCEPTED y CANCELLED.'
+        reason:
+          type: [string, 'null']
+          maxLength: 500
+          description: 'Texto ya saneado por el ACL, sin datos personales (ADR-0193). En REJECTED reúne todos los motivos de la orden.'
+        occurredAt: { type: string, format: date-time, description: 'Instante del resultado en el ACL.' }

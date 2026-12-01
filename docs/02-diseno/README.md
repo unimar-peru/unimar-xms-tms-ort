@@ -14,6 +14,8 @@
 - [Plan de implementación de XMS](./plan-implementacion-xms-001.es.md) — base del broker y primer adaptador (`LGW-ORT-06`) en tres incrementos progresivos; reutiliza lo de unilog y fija los principios de diseño (SOLID, Clean Architecture, Clean Code, patrones y componentización); incluye el avance de los Incrementos 1 y 2 (v0.4.0, borrador).
 - [Matriz RF → CA → prueba de XMS](./matriz-rf-ca-prueba-xms-001.es.md) — los 15 RF y los 25 CA de PRD-XMS-001 con las pruebas que los cubren (unitarias, de contrato, del adaptador completo y de extremo a extremo), las reglas de diseño y seguridad con su prueba y la compuerta pendiente del contraste con LogAware (v0.1.0, borrador).
 - [Contrato de `LGW-ORT-06`](./contrato-lgw-ort06-xms-001.es.md) — lo que XMS exige del `data` de SIL (propuesta a SIL), cómo cada dato llega a ORT-06, las llamadas de apoyo LO-01 y CLI-01, la clasificación de las respuestas y las discrepancias del Excel con su resolución (v0.1.0, propuesta).
+- [AsyncAPI del acuse `xms.tms-order.event`](./asyncapi-acuse-tms-xms-001.yaml) — el acuse de ADR-0304 que XMS publica hacia el emisor: `accepted`, `rejected`, `failed` y `cancelled`, clave `dispatchId` (1.0.0, D-057).
+- [OpenAPI de la anulación en el TMS](./openapi-anulacion-tms-xms-001.yaml) — `POST /api/v1/tms/order-cancellations` con `Idempotency-Key`, 200/409/422/503 (1.0.0, D-058).
 - [Catálogo de adaptadores de XMS](./catalogo-adaptadores-xms.es.md) — gramática del código `SIS`, `SIS-FAM`, `SIS-FAM-NN` para identificar adaptadores solos o agrupados, y su registro inicial (propuesta).
 
 ## Sugeridos (opcionales — no scaffoldeados)

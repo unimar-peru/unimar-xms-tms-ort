@@ -117,7 +117,7 @@ public static class Ort06Specifications
         return errors;
     });
 
-    private static IEnumerable<(string Field, string? Value)> SilCodes(Sil.SilOrderData data)
+    private static IEnumerable<(string Field, string? Value)> SilCodes(Input.Ort06OrderData data)
     {
         yield return ("tipoCarga", data.CargoType);
         yield return ("categoriaCarga", data.CargoCategory);
@@ -129,7 +129,7 @@ public static class Ort06Specifications
         yield return ("ubicaciones.terminal", data.Places?.Port);
     }
 
-    private static IEnumerable<(string Field, string? Value)> AdditionalTexts(Sil.SilOrderData data)
+    private static IEnumerable<(string Field, string? Value)> AdditionalTexts(Input.Ort06OrderData data)
     {
         yield return ("maritimo.naviera", data.Maritime?.ShippingLine);
         yield return ("maritimo.nave", data.Maritime?.Vessel);

@@ -136,7 +136,7 @@ public sealed class LeaderGatedConsumersTest
         var registry = XmsMessaging.SubscriptionsOf(binding);
 
         registry.Subscriptions.Select(s => s.Group).Distinct().Should().ContainSingle().Which.Should().Be("xms-eco-tst-00");
-        registry.Subscriptions.Should().HaveCount(2);
+        registry.Subscriptions.Should().ContainSingle("un solo contrato de entrada: ServiceOrderSent (D-055)");
     }
 
     [Fact]

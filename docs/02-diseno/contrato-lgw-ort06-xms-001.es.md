@@ -5,7 +5,7 @@
 > **Fase:** 2 — Diseño y Arquitectura
 > **Alcance:** local
 > **Estado:** Borrador (propuesta)
-> **Versión:** 0.7.0
+> **Versión:** 0.8.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [PRD-XMS-001](../01-concepcion/prd-xms-001.es.md), [Blueprint](./blueprint-xms-001.es.md) §6.5 y el Excel de integración de LOGAWARE (PDF v3, ORT-06)
 
@@ -20,6 +20,8 @@ El Blueprint dejó pendiente el contrato campo a campo («bloqueado por el Swagg
 Todo el contrato vive en el adaptador (ACL): el formato de ORT-06 no sale de `Unimar.Xms.Adapters.Lgw.Ort06` y el núcleo no contiene ningún tipo de LOGAWARE ([D-006](../../DECISIONS.md#decisiones-locales), [D-016](../../DECISIONS.md#decisiones-locales)).
 
 ## 1. Entrada: `data` del evento de SIL (propuesta a SIL)
+
+> **Sustituida desde la 0.8.0** por la [sección 6](#6-entrada-desde-serviceordersent-de-sil-d-055-d-056): SIL publica `ServiceOrderSent` y la forma de abajo ya no llega de fuera. Se conserva porque es el **modelo interno** del adaptador (`Ort06OrderData`): el lector de la foto lo rellena y las reglas de validación, con sus nombres de campo, siguen siendo estas.
 
 SIL fija el contenido de su evento; el Excel deja «Campo SIL» por identificar en toda la matriz (B-04). XMS **propone** esta forma (`SilOrderData`), con lector tolerante: ignora lo que no usa. Las citas son instantes **con zona obligatoria** (`Z` o `±hh:mm`, RFC 3339): un texto sin offset o solo con fecha se rechaza (`ort06.appointment.offset.required`, con el campo) y nunca se interpreta en la zona del servidor ([D-038](../../DECISIONS.md#decisiones-locales)); el adaptador las pasa a hora de Lima.
 
@@ -110,7 +112,7 @@ XMS limita sus llamadas a LOGAWARE (LO-01, CLI-01 sin caché y ORT-06) con un cu
 
 ### 4.1 Cuerpo del rechazo que vuelve a SIL (propuesta a SIL)
 
-Todo rechazo —de XMS o de LOGAWARE— se publica con el mismo cuerpo JSON en `xms.entrega-orden-transporte.rechazada` ([D-031](../../DECISIONS.md#decisiones-locales)). **El contrato con SIL de este evento sigue siendo propuesta** (D-009, SP-XMS-01): SIL fija si consume `origin` y `errors[]`. Los campos de siempre se conservan.
+Todo rechazo —de XMS o de LOGAWARE— se publica como acuse `xms.tms-order.rejected` de ADR-0304 ([D-057](../../DECISIONS.md#decisiones-locales), [AsyncAPI](./asyncapi-acuse-tms-xms-001.yaml)): `reasonCode` es el código del primer error y `reason` reúne **todos** los motivos en una línea («código: mensaje (campo)», separados por «; »). Desde la 0.8.0 ya no viajan `origin` ni `errors[]` (D-031 queda sustituida en el cuerpo); el origen se lee del código (`ort06.*` de XMS, `lgw.*` de LOGAWARE).
 
 | Campo | Tipo | Siempre | Contenido |
 | :--- | :--- | :--- | :--- |
@@ -149,6 +151,45 @@ Todos son `origin = xms-validation`, con `field` cuando el error es de un solo d
 | 8 | F-047 y F-048: «enviaremos por ahora 1» de peso y volumen; el código estima por tipo ISO (R-05) | Se conserva la estimación hasta decidirlo (G-027) |
 | 9 | F-017 «CeCo Varios» por defecto y F-015 prioridad que SIL no define | Se conserva la homologación del centro de costo de SIL y la prioridad por omisión `BAJA` (G-027) |
 
+## 6. Entrada desde `ServiceOrderSent` de SIL (D-055, D-056)
+
+SIL publica EV-06 `ServiceOrderSent` en `sil.job.event` (`ce_type` `sil.job.service-order-sent`, AsyncAPI `asyncapi-expediente-sil-001.yaml` 0.8.0 de `unimar-scm`). `ServiceOrderSentReader` lee la foto con lector tolerante y la lleva al modelo interno de la sección 1; lo que la foto no trae lo completa con los valores por omisión de [D-056](../../DECISIONS.md#decisiones-locales) (propuesta). La prueba `ServiceOrderSentReaderTest` recorre esta tabla con el ejemplo del AsyncAPI 0.8.0 de SIL como fixture.
+
+| Dato del modelo interno | Origen en `ServiceOrderSent` | Si falta |
+| :--- | :--- | :--- |
+| Identidad de la orden (`orderId`) | `sentOrder.id` | Mensaje permanente: DLQ con acuse `failed` |
+| Versión comparable | `sentRequest.version × 1 000 000 + dispatch.sequence` (D-055) | Mensaje permanente |
+| `erpCodigo` (Número ERP) | `sentOrder.code` | Rechazo `ort06.erp.missing`; más de 20 caracteres, `ort06.erp.length` |
+| Sistema destino | `dispatch.targetSystem.{code, mdmReferenceId}`; solo `LOGAWARE_TMS` entra a `LGW-ORT-06` | Sin `dispatch` u otro sistema: se ignora y se confirma |
+| `tipoOperacion` | `job.operationType` | Rechazo `ort06.operation.unsupported` |
+| `expediente` | `job.code` | No viaja |
+| `booking` | `job.bookingNumber` | No viaja |
+| `cliente.ruc` | `job.customer.taxIdentifier.number` si `type` es `PE-RUC` | Rechazo `ort06.customer.ruc.invalid` |
+| `cliente.contacto` | — (no está en la foto) | No viaja (opcional en ORT-06) |
+| `transportista.documento` | — (`job.carrier` es la naviera, no el transportista) | No viaja |
+| `tipoCarga` | `REFRIGERADA` si algún grupo vigente es reefer (tipo que empieza por `R`), si no `SECA` | — |
+| `categoriaCarga` | `job.containerGroups[primero vigente].productType.code` | Rechazo `ort06.field.required` |
+| `tipoServicio` | `job.operationType` | — |
+| `unidad` | `sentOrder.service.unitCode` | `CONTENEDOR` |
+| `centroCosto` | `job.site.code` | Rechazo `ort06.field.required` |
+| `prioridad`, `valorReferencial` | — | `Defaults:Priority` y `Defaults:CargoValue` (D-016) |
+| `refrigerada` | Algún grupo vigente reefer | `false` |
+| `contenedores[]` | Grupos con `status` `CURRENT`: `tipoIso` = `containerSize.code` + `containerType.code` (`40` + `RH` → `40RH`), `cantidad` = `containerCount` | Sin grupos: `ort06.cargo.missing` |
+| `contenedores[].pesoKg`, `volumenM3` | — | Estimación por tipo de R-05 (`ContainerSpecs`) |
+| `ubicaciones.depositoTemporal` | `sentOrder.transport.emptyContainerDepotAddress.code`; sin dirección, `emptyContainerDepot.code` | Rechazo `ort06.field.required` |
+| `ubicaciones.planta` | `sentOrder.transport.fillingPlace.code` | Rechazo `ort06.field.required` |
+| `ubicaciones.terminal` | `job.portInstitution.code`; sin institución, `job.portOfLoading.code` | Rechazo `ort06.field.required` |
+| `citas.llenado` | `sentOrder.transport.fillingAt` | Rechazo `ort06.field.required` |
+| `citas.retiroVacio` | — | Llenado − `Defaults:EmptyPickupLead` (4 h) |
+| `citas.ingresoPuerto` | — | Llenado + `Defaults:PortEntryLead` (6 h), sin pasar del cut-off |
+| `citas.cutOff` | `job.cutOff` | Sin tope |
+| `notas` | `sentOrder.transport.observations` y `job.observations`, unidas por « · » | No viaja |
+| `maritimo.{naviera, nave, viaje, etd, pol, pod}` | `job.carrier.name`, `job.vessel.name`, `job.voyage.number`, `job.sailing`, `job.portOfLoading.code`, `job.portOfDischarge.code` | No viaja |
+| `reefer.temperatura` | — | No viaja |
+| `reefer.cartaTemperatura` | Un documento `TEMPERATURE_LETTER` vigente en `job.documents` | `false` |
+
+La **anulación** ya no llega por evento: SIL llama a `POST /api/v1/tms/order-cancellations` ([D-058](../../DECISIONS.md#decisiones-locales), [contrato OpenAPI](./openapi-anulacion-tms-xms-001.yaml)), y el RUC del mensaje «C» sale del envío que XMS registró al recibir el `ServiceOrderSent`.
+
 ## Verificación de este documento
 
 `validate-docs`, `validate-ubicacion-artefactos`, `validate-cadena-artefactos` y markdownlint; enlaces relativos resueltos. Cada fila de la sección 2 corresponde a código con prueba en la [matriz RF → CA → prueba](./matriz-rf-ca-prueba-xms-001.es.md).
@@ -163,6 +204,7 @@ Todos son `origin = xms-validation`, con `field` cuando el error es de un solo d
 | 0.4.0 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | La espera agotada del limitador cabe en el plazo del manejador, que el host valida al arrancar (D-034) |
 | 0.5.0 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Una orden hace hasta 4 llamadas y tiene un tope de tiempo total (`OrderTimeout`, D-035): el plazo del manejador cubre el menor entre el tope y las llamadas de la orden |
 | 0.6.0 | 2026-11-19 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Citas con offset de zona obligatorio, topes de 64 a los códigos de SIL, peso y volumen estimados acotados y los errores nuevos de validación de borde (D-038) |
+| 0.8.0 | 2026-12-01 | aarroyo, con Claude | Entrada desde `ServiceOrderSent` de SIL con su tabla de verdad y valores por omisión (D-055, D-056); la sección 1 queda como modelo interno; anulación síncrona (D-058) |
 | 0.7.0 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Alineado con la v0.2 de la interfaz (D-052, propuesta): dos tramos siempre (depósito temporal → lugar de llenado → puerto con su institución portuaria), carga sin «Lleno»/«Vacío», selección de la plantilla con `Unimar.Shells.Net.Factory`, `depositoTemporal` y `transportista.documento` como propuestas a SIL, `presupuesto` como objeto, `temperatura`, `carga[].dctoRef`, `paquetes[]` omitido y `dctoReferenciaA` = expediente |
 
 ---

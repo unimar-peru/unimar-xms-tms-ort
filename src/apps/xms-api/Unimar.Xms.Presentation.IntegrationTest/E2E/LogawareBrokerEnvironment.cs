@@ -1,3 +1,4 @@
+using Unimar.Xms.TestSupport;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -90,7 +91,7 @@ public class LogawareBrokerEnvironment : BrokerEnvironment
         _openTransactionsWhenCalled[erpCodigo] = open;
     }
 
-    protected override string[] TopicsToCreate => [SilOrderSubscriptions.Topic, OrderDeliveryContract.Topic, LogawareDeadLetterTopic];
+    protected override string[] TopicsToCreate => [ServiceOrderSentContract.Topic, TmsOrderAcknowledgementContract.Topic, LogawareDeadLetterTopic];
 
     public override async ValueTask InitializeAsync()
     {
@@ -184,23 +185,11 @@ public static class LogawareSeeds
     public static SilEvent Issued(string order, string erp, long version) => Issued(order, erp, new OrderVersion(version));
 
     public static SilEvent Issued(string order, string erp, OrderVersion version) =>
-        new(SilOrderSubscriptions.IssuedType, order, Body(new JsonObject { ["orderId"] = order, ["erpCodigo"] = erp }, version.Number, version.Payload ?? Data()));
-
-    public static SilEvent Cancelled(string order, string erp, long version) =>
-        new(SilOrderSubscriptions.CancelledType, order, Body(new JsonObject { ["orderId"] = order, ["erpCodigo"] = erp }, version, Data(d =>
+        new(ServiceOrderSentContract.EventType, SilPhoto.JobId(order), SilPhoto.Json(SilPhoto.Build(new SilPhotoSpec
         {
-            foreach (var name in d.Select(p => p.Key).Where(k => k is not "cliente").ToList())
-            {
-                d.Remove(name);
-            }
-
-            d["motivoAnulacion"] = "Cliente cancela";
-        })));
-
-    private static string Body(JsonObject header, long version, JsonObject data)
-    {
-        header["version"] = version;
-        header["data"] = data;
-        return header.ToJsonString(new JsonSerializerOptions());
-    }
+            OrderId = order, Erp = erp, RequestVersion = version.Number, Order = version.Payload ?? Data(),
+        })))
+        {
+            Order = order,
+        };
 }

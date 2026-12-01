@@ -49,7 +49,8 @@ public sealed class DosTransaccionesSqlServerTest(SqlServerFixture fixture)
     private async Task<(int Outbox, int Inbox)> RowsAsync(string order, Guid? message = null)
     {
         await using var db = fixture.CreateContext();
-        var outbox = await db.Set<OutboxMessageRecord>().CountAsync(r => r.MessageKey == order, TestContext.Current.CancellationToken);
+        var trace = $"\"serviceOrderCode\":\"{order}\"";
+        var outbox = await db.Set<OutboxMessageRecord>().CountAsync(r => r.Payload.Contains(trace), TestContext.Current.CancellationToken);
         var inbox = message is { } id ? await db.Set<InboxMessageRecord>().CountAsync(r => r.MessageId == id, TestContext.Current.CancellationToken) : 0;
         return (outbox, inbox);
     }

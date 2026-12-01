@@ -1,13 +1,14 @@
 using System.Text.Json.Serialization;
 
-namespace Unimar.Xms.Adapters.Lgw.Ort06.Sil;
+namespace Unimar.Xms.Adapters.Lgw.Ort06.Input;
 
 /// <summary>
-/// <b>Propuesta a SIL</b> de la forma de <c>data</c> en los eventos de orden (SP-XMS-01, B-04): el Excel deja «Campo SIL» por
-/// identificar en toda la matriz, así que XMS fija aquí lo que necesita y SIL lo confirma. Es un lector tolerante: ignora lo
-/// que no usa. Los nombres JSON son los términos del negocio del PRD.
+/// El modelo interno de la orden en el adaptador ORT-06 (contrato de LGW-ORT-06 §1): lo que el traductor ACL
+/// (<see cref="ServiceOrderSentReader"/>) saca de la foto de <c>ServiceOrderSent</c> de SIL, ya con los valores por omisión (D-056), y lo
+/// que validan las especificaciones y usan la homologación y la traducción. Ya no llega de fuera (D-055): los nombres JSON son los de su
+/// serialización interna entre pasos de la tubería.
 /// </summary>
-public sealed record SilOrderData
+public sealed record Ort06OrderData
 {
     /// <summary>
     /// Tipo de operación; con la clase de carga elige la plantilla de tramos (D-052). Hoy solo <c>EXPO</c> con contenedores está
@@ -26,11 +27,11 @@ public sealed record SilOrderData
 
     /// <summary>Cliente de la orden.</summary>
     [JsonPropertyName("cliente")]
-    public SilCustomer? Customer { get; init; }
+    public Ort06Customer? Customer { get; init; }
 
     /// <summary>Transportista de la orden (propuesta a SIL, F-003); opcional.</summary>
     [JsonPropertyName("transportista")]
-    public SilCarrier? Carrier { get; init; }
+    public Ort06Carrier? Carrier { get; init; }
 
     /// <summary>Código SIL del tipo de carga.</summary>
     [JsonPropertyName("tipoCarga")]
@@ -66,15 +67,15 @@ public sealed record SilOrderData
 
     /// <summary>Contenedores del booking, una línea por tipo ISO.</summary>
     [JsonPropertyName("contenedores")]
-    public IReadOnlyList<SilContainerLine>? Containers { get; init; }
+    public IReadOnlyList<Ort06ContainerLine>? Containers { get; init; }
 
     /// <summary>Códigos de los lugares (de MDM).</summary>
     [JsonPropertyName("ubicaciones")]
-    public SilPlaces? Places { get; init; }
+    public Ort06Places? Places { get; init; }
 
     /// <summary>Citas, como instantes con zona (UTC); el adaptador las pasa a hora de Lima.</summary>
     [JsonPropertyName("citas")]
-    public SilAppointments? Appointments { get; init; }
+    public Ort06Appointments? Appointments { get; init; }
 
     /// <summary>Observaciones (<c>notas</c>).</summary>
     [JsonPropertyName("notas")]
@@ -86,15 +87,15 @@ public sealed record SilOrderData
 
     /// <summary>Datos marítimos para «Datos adicionales».</summary>
     [JsonPropertyName("maritimo")]
-    public SilMaritime? Maritime { get; init; }
+    public Ort06Maritime? Maritime { get; init; }
 
     /// <summary>Condiciones reefer y fitosanitarias para «Datos adicionales».</summary>
     [JsonPropertyName("reefer")]
-    public SilReefer? Reefer { get; init; }
+    public Ort06Reefer? Reefer { get; init; }
 }
 
 /// <summary>Cliente de la orden.</summary>
-public sealed record SilCustomer
+public sealed record Ort06Customer
 {
     /// <summary>RUC de 11 dígitos con dígito verificador.</summary>
     [JsonPropertyName("ruc")]
@@ -102,11 +103,11 @@ public sealed record SilCustomer
 
     /// <summary>Empleado del cliente que solicita el servicio.</summary>
     [JsonPropertyName("contacto")]
-    public SilContact? Contact { get; init; }
+    public Ort06Contact? Contact { get; init; }
 }
 
 /// <summary>Transportista: su número de identificación legal (<c>transportistaDctoIdentidadNumero</c>, STRING 20).</summary>
-public sealed record SilCarrier
+public sealed record Ort06Carrier
 {
     /// <summary>Número de identificación legal (RUC u otro documento).</summary>
     [JsonPropertyName("documento")]
@@ -114,7 +115,7 @@ public sealed record SilCarrier
 }
 
 /// <summary>Contacto: nombre, un solo correo y celular sin guiones.</summary>
-public sealed record SilContact
+public sealed record Ort06Contact
 {
     /// <summary>Nombre.</summary>
     [JsonPropertyName("nombre")]
@@ -130,7 +131,7 @@ public sealed record SilContact
 }
 
 /// <summary>Una línea de contenedores del booking.</summary>
-public sealed record SilContainerLine
+public sealed record Ort06ContainerLine
 {
     /// <summary>Tipo ISO de tamaño y tipo (<c>20GP</c>, <c>40HC</c>, <c>40RH</c>).</summary>
     [JsonPropertyName("tipoIso")]
@@ -153,7 +154,7 @@ public sealed record SilContainerLine
 /// Códigos de lugar en MDM de los dos tramos que XMS arma siempre: depósito temporal, lugar de llenado y puerto de embarque con
 /// su institución portuaria. SIL no define planes (D-052).
 /// </summary>
-public sealed record SilPlaces
+public sealed record Ort06Places
 {
     /// <summary>
     /// Depósito temporal: recojo del tramo 1. <b>Propuesta a SIL</b> (D-052): sale de los datos adicionales del servicio de
@@ -172,19 +173,19 @@ public sealed record SilPlaces
 }
 
 /// <summary>Las citas de una exportación FCL.</summary>
-public sealed record SilAppointments
+public sealed record Ort06Appointments
 {
     /// <summary>Cita de recojo en el depósito temporal (tramo 1).</summary>
     [JsonPropertyName("retiroVacio")]
-    public SilWindow? DepotPickup { get; init; }
+    public Ort06Window? DepotPickup { get; init; }
 
     /// <summary>Cita de llenado en la planta.</summary>
     [JsonPropertyName("llenado")]
-    public SilWindow? Filling { get; init; }
+    public Ort06Window? Filling { get; init; }
 
     /// <summary>Cita de ingreso a puerto.</summary>
     [JsonPropertyName("ingresoPuerto")]
-    public SilWindow? PortEntry { get; init; }
+    public Ort06Window? PortEntry { get; init; }
 
     /// <summary>Cut-off de carga; el ingreso a puerto no puede pasarlo.</summary>
     [JsonPropertyName("cutOff")]
@@ -193,7 +194,7 @@ public sealed record SilAppointments
 }
 
 /// <summary>Una cita: inicio y, si SIL la tiene, fin; sin fin se aplica la tolerancia configurada.</summary>
-public sealed record SilWindow
+public sealed record Ort06Window
 {
     /// <summary>Inicio (instante con zona obligatoria: <c>Z</c> o <c>±hh:mm</c>).</summary>
     [JsonPropertyName("inicio")]
@@ -207,7 +208,7 @@ public sealed record SilWindow
 }
 
 /// <summary>Datos marítimos (R-10: <c>dato01</c> a <c>dato09</c>, propuesta).</summary>
-public sealed record SilMaritime
+public sealed record Ort06Maritime
 {
     /// <summary>Naviera.</summary>
     [JsonPropertyName("naviera")]
@@ -244,7 +245,7 @@ public sealed record SilMaritime
 }
 
 /// <summary>Condiciones reefer y fitosanitarias (R-10: <c>dato10</c> a <c>dato16</c>, propuesta).</summary>
-public sealed record SilReefer
+public sealed record Ort06Reefer
 {
     /// <summary>Temperatura en °C con signo.</summary>
     [JsonPropertyName("temperatura")]

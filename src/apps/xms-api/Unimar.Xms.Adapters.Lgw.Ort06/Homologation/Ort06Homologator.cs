@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Unimar.Xms.Adapters.Common.Validation;
-using Unimar.Xms.Adapters.Lgw.Ort06.Sil;
+using Unimar.Xms.Adapters.Lgw.Ort06.Input;
 using Unimar.Xms.Adapters.Lgw.Ort06.Validation;
 using Unimar.Xms.Application.Homologation;
 using Unimar.Xms.Application.Orders;
@@ -27,7 +27,7 @@ public sealed class Ort06Homologator(IEquivalenceCatalog catalog, ILocationDirec
             return Result<OrderRequest>.Success(request);
         }
 
-        var data = SilOrderReader.Read(request);
+        var data = Ort06OrderDataReader.Read(request);
         if (data.IsFailure)
         {
             return Result<OrderRequest>.Failure(data.Error);
@@ -44,11 +44,11 @@ public sealed class Ort06Homologator(IEquivalenceCatalog catalog, ILocationDirec
 
         var input = new Ort06Input(request.Receipt.ErpCodigo!.Value, data.Value, options);
         var order = HomologatedOrderBuilder.Build(input, resolved.Value);
-        var json = JsonSerializer.SerializeToElement(order, SilOrderReader.Options);
+        var json = JsonSerializer.SerializeToElement(order, Ort06OrderDataReader.Options);
         return Result<OrderRequest>.Success(request with { Data = json });
     }
 
-    private static List<EquivalenceRequest> Requests(SilOrderData data)
+    private static List<EquivalenceRequest> Requests(Ort06OrderData data)
     {
         var requests = new List<EquivalenceRequest>
         {
@@ -65,9 +65,9 @@ public sealed class Ort06Homologator(IEquivalenceCatalog catalog, ILocationDirec
         return requests;
     }
 
-    private static string[] PlaceCodes(SilOrderData data) => [data.Places!.TemporaryDepot!, data.Places.FillingPlace!, data.Places.Port!];
+    private static string[] PlaceCodes(Ort06OrderData data) => [data.Places!.TemporaryDepot!, data.Places.FillingPlace!, data.Places.Port!];
 
-    private static Result<ResolvedCatalogs> Resolve(SilOrderData data, EquivalenceSet catalogs, IReadOnlyDictionary<string, LocationDetail> places)
+    private static Result<ResolvedCatalogs> Resolve(Ort06OrderData data, EquivalenceSet catalogs, IReadOnlyDictionary<string, LocationDetail> places)
     {
         var missing = new List<Error>();
         var type = Find(missing, catalogs, new EquivalenceRequest(EquivalenceKind.CargoType, data.CargoType!));

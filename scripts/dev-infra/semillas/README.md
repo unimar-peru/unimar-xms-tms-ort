@@ -2,7 +2,7 @@
 
 ## Incremento 1 — semillas del broker
 
-[`sembrar-eco.sh`](./sembrar-eco.sh) publica en `sil.solicitud.evento` **todos los casos** que un adaptador debe resolver, con el adaptador de eco `ECO-TST-00`; [`../e2e-eco.sh`](../e2e-eco.sh) las siembra y verifica el resultado. Son las mismas formas que las semillas de las pruebas (`Seeds.cs` en `Unimar.Xms.Presentation.IntegrationTest`).
+[`sembrar-eco.sh`](./sembrar-eco.sh) publica en `sil.job.event`, como `ServiceOrderSent` de SIL (D-055), **todos los casos** que un adaptador debe resolver, con el adaptador de eco `ECO-TST-00`; [`../e2e-eco.sh`](../e2e-eco.sh) las siembra y verifica el resultado. Son las mismas formas que las semillas de las pruebas (`Seeds.cs` en `Unimar.Xms.Presentation.IntegrationTest`).
 
 | Caso | Qué envía | Desenlace esperado |
 | :--- | :--- | :--- |
@@ -23,7 +23,7 @@ El `transactionId` de las semillas es `TX-2026-SEMBRADA` (el alfabeto de los loc
 ## Incremento 2 — semillas de `LGW-ORT-06` y simulador de LOGAWARE
 
 - [`lgw-ort06-homologacion.sql`](./lgw-ort06-homologacion.sql) carga (idempotente) las equivalencias SIL → LOGAWARE de XMS y la proyección de lugares de MDM, con **datos ficticios**; es la **única fuente** que usan dev-infra y las pruebas de extremo a extremo.
-- [`sembrar-lgw-ort06.sh`](./sembrar-lgw-ort06.sh) carga esas tablas y publica en `sil.solicitud.evento` todos los casos del adaptador; [`../e2e-lgw-ort06.sh`](../e2e-lgw-ort06.sh) levanta todo (infraestructura, esquema, simulador y host), siembra y verifica.
+- [`sembrar-lgw-ort06.sh`](./sembrar-lgw-ort06.sh) carga esas tablas y publica en `sil.job.event` todos los casos del adaptador como `ServiceOrderSent`; con `XMS_SEMILLAS_MAPA` anotan el `ce_id` de cada envío, que es la clave del acuse (D-057); [`../e2e-lgw-ort06.sh`](../e2e-lgw-ort06.sh) levanta todo (infraestructura, esquema, simulador y host), siembra y verifica.
 - [`../simulador-logaware.sh`](../simulador-logaware.sh) levanta el simulador (`up`, `down`, `status`, `reset`, `expirar`). El escenario de cada orden lo elige su `erpCodigo`: `SIM-REJECT-…`, `SIM-PLANNED-…`, `SIM-500-…`, `SIM-500ONCE-…`, `SIM-TIMEOUT-…`, `SIM-LATE-…`, `SIM-NONUM-…`, `SIM-GARBAGE-…`, `SIM-429-…` (429 con `Retry-After` de 1 s la primera vez y acepta después; `Simulator__RetryAfter`, `Simulator__RetryAfterAsDate` y `Simulator__OmitRetryAfter` cambian la cabecera); cualquier otro se acepta.
 
 | Caso | Qué envía | Desenlace esperado |

@@ -63,6 +63,16 @@ internal static class Samples
         return new OrderRequest(receipt, action, data is null ? null : JsonDocument.Parse(data.ToJsonString()).RootElement) { MessageId = Guid.NewGuid() };
     }
 
+    /// <summary>
+    /// La solicitud como llega de SIL: el modelo interno <paramref name="data"/> volcado a la foto de <c>ServiceOrderSent</c> (lo que la foto
+    /// no lleva se pierde y lo completan los valores por omisión, D-056).
+    /// </summary>
+    public static OrderRequest Sent(JsonObject? data = null, OrderAction action = OrderAction.Upsert, string? erp = "SIM-ACC-001")
+    {
+        var photo = Unimar.Xms.TestSupport.SilPhoto.Build(new Unimar.Xms.TestSupport.SilPhotoSpec { OrderId = "ORD-1", Erp = erp, Order = data ?? Data() });
+        return Request(photo, action, erp);
+    }
+
     public static InMemoryCatalog Catalog() => new(
         new Dictionary<(EquivalenceKind, string), Equivalence>
         {

@@ -1,0 +1,105 @@
+# Contrato OpenAPI de la anulación síncrona en el TMS de LOGAWARE por el ACL de XMS (unimar_arch#ADR-0304 D8, `Aceptado`, enmienda v0.2.0).
+# El contrato es de XMS, que expone el endpoint (ADR-0097 D6); SIL lo cita por versión. Origen: lo que SIL ya llama en
+# `HttpTmsOrderCancellation` (`unimar-scm`, sil-api) y su plan de integración §9, que XMS confirma aquí sin cambios de forma (D-058).
+# Lo construye `Unimar.Xms.Presentation/Endpoints/Tms/OrderCancellationEndpoints.cs`.
+#
+# 1.0.0 (2026-12-01): primera versión.
+openapi: 3.1.0
+info:
+  title: XMS — anulación de la orden en el TMS (ACL de LOGAWARE)
+  version: 1.0.0
+  description: >-
+    SIL pide anular en el TMS una orden ya transferida y ACEPTADA. El ACL llama a ORT-06 con el evento de cancelación «C» por el «Número
+    ERP» (el código de la orden de servicio) y responde con el resultado del TMS. Idempotente por `Idempotency-Key` (el `ce_id` del envío,
+    ADR-0304 D8.5): repetir la petición devuelve el resultado guardado sin volver a llamar al TMS. Si el TMS acepta, el ACL publica además el
+    acuse `xms.tms-order.cancelled` (asyncapi-acuse-tms-xms-001.yaml, D8.6). Servicio interno de la suite: no se expone por el borde de
+    usuarios.
+servers:
+  - url: http://xms-api:8080
+    description: Servicio interno en el clúster; la Plataforma fija host y puerto por entorno.
+paths:
+  /api/v1/tms/order-cancellations:
+    post:
+      operationId: cancelTmsOrder
+      summary: Anula en el TMS la orden de un envío aceptado
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'El `ce_id` del envío vigente (formato "D"); debe ser igual a `dispatchId` del cuerpo.'
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancellationRequest' }
+            example:
+              dispatchId: 0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9a01
+              serviceOrderCode: OS-00012-01-01
+              serviceRequestCode: SOL-00012-01
+              action: C
+              requestedBy: 3f0c2a8e-1b7d-4e55-9a10-2c6b8d4e7f31
+      responses:
+        '200':
+          description: El TMS anuló la orden (o ya estaba anulada). También la repetición de una anulación aceptada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CancellationReply' }
+              example: { outcome: ACCEPTED, externalReference: ORT-2026-004821, reasonCode: null, reason: null }
+        '400':
+          description: Petición mal formada (falta la clave, no casa con `dispatchId`, `action` distinta de «C» o cuerpo ilegible).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: >-
+            El envío no es una entrega ACEPTADA que el ACL conozca (ADR-0304 D8.7, propuesta): sin acuse, rechazado, fallido o desconocido.
+            No se llama al TMS; se escala.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422':
+          description: El TMS no permite anularla. El motivo viene saneado, sin datos personales (D2.5). También la repetición de un rechazo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CancellationReply' }
+              example: { outcome: REJECTED, externalReference: null, reasonCode: ORT06_ORDER_LOCKED, reason: La orden ya fue programada en el TMS. }
+        '503':
+          description: >-
+            El TMS no respondió, agotó el plazo o el circuito del adaptador está abierto. No se guarda nada: la petición se puede repetir con la
+            misma clave tras `Retry-After`.
+          headers:
+            Retry-After:
+              description: Segundos hasta volver a intentar (la duración del circuito abierto del adaptador).
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+components:
+  schemas:
+    CancellationRequest:
+      type: object
+      required: [dispatchId, serviceOrderCode, action]
+      properties:
+        dispatchId: { type: string, format: uuid, description: 'El `ce_id` del `ServiceOrderSent` del envío aceptado.' }
+        serviceOrderCode: { type: string, maxLength: 20, description: 'El código de la orden de servicio: el «Número ERP» del alta.' }
+        serviceRequestCode: { type: [string, 'null'], description: 'La solicitud de la orden. Solo traza.' }
+        action: { type: string, const: C, description: 'El evento de cancelación de ORT-06.' }
+        requestedBy: { type: [string, 'null'], description: 'Actor seudónimo (`sub`) de quien anula; nunca un nombre (ADR-0193). Solo traza.' }
+    CancellationReply:
+      type: object
+      required: [outcome]
+      properties:
+        outcome: { type: string, enum: [ACCEPTED, REJECTED] }
+        externalReference: { type: [string, 'null'], maxLength: 60, description: 'La ORT que el ACL conocía, si la hay.' }
+        reasonCode: { type: [string, 'null'], maxLength: 60, description: 'Código de causa estable; presente en REJECTED.' }
+        reason: { type: [string, 'null'], maxLength: 500, description: 'Motivo saneado; presente en REJECTED.' }
+    Problem:
+      type: object
+      description: RFC 9457, con el `traceId` de la petición.
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        traceId: { type: string }

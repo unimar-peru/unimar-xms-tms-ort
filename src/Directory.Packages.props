@@ -48,9 +48,9 @@
 
   <ItemGroup Label="Mensajería (capacidad en incubación 0.1.0; ADR-0254, ADR-0171)">
     <!-- Los tres paquetes de la capacidad a UNA versión exacta. Feed `unimar`. Mismas versiones que unimar-unilog. -->
-    <PackageVersion Include="Unimar.Shells.Net.Messaging" Version="0.1.1" />
-    <PackageVersion Include="Unimar.Shells.Net.Messaging.Kafka" Version="0.1.1" />
-    <PackageVersion Include="Unimar.Shells.Net.Messaging.Outbox.EfCore.SqlServer" Version="0.1.1" />
+    <PackageVersion Include="Unimar.Shells.Net.Messaging" Version="0.2.0" />
+    <PackageVersion Include="Unimar.Shells.Net.Messaging.Kafka" Version="0.2.0" />
+    <PackageVersion Include="Unimar.Shells.Net.Messaging.Outbox.EfCore.SqlServer" Version="0.2.0" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
   </ItemGroup>
 

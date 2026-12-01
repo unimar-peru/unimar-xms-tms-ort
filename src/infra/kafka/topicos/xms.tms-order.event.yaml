@@ -1,0 +1,21 @@
+# Topic de EVENTO de la orden del TMS (ADR-0249 v1.2.0 D4 y D6; ADR-0304 D3; D-057): el acuse de cada entrega de una orden de servicio al
+# TMS de LOGAWARE por el ACL de XMS — `xms.tms-order.accepted`, `.rejected`, `.failed` y `.cancelled` (nombres propuesta de ADR-0304 D3).
+# Lo escribe solo XMS por su outbox y relay; lo consume el emisor (SIL, grupo `sil-xms-dispatch`). Contrato:
+# docs/02-diseno/asyncapi-acuse-tms-xms-001.yaml 1.0.0. El adaptador viaja en las cabeceras (`unimar.adapter.code`, propuesta D-006).
+#
+# Clave = dispatchId (el ce_id del ServiceOrderSent, nunca nula): el alta y la anulación de la misma entrega caen en la misma partición.
+# `delete` con retención de 7 días (evento >= 7 d, ADR-0249 D4). Sin `replicas` (D3) y con el mismo nombre en todo entorno (D12).
+# Particiones: propuesta de 3, la que pidió SIL (valor por medir; cambiarlas después mueve las claves). Sustituye en un solo corte a
+# `xms.entrega-orden-transporte.evento` (D16 §2: sin doble publicación mientras no haya producción).
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: xms.tms-order.event
+  labels:
+    strimzi.io/cluster: unimar-kafka
+spec:
+  topicName: xms.tms-order.event
+  partitions: 3
+  config:
+    cleanup.policy: delete
+    retention.ms: 604800000

@@ -37,13 +37,14 @@ public sealed class OrderIntake(IShortTransaction transaction, OrderReservation 
 /// a la ya resuelta se descarta sin efecto; la misma versión en curso sin resultado (orden huérfana: el proceso cayó durante la
 /// llamada) se retoma.
 /// </summary>
-public sealed class OrderReservation(ICorrelationStore store, TimeProvider time, ILogger<OrderReservation> logger)
+public sealed class OrderReservation(ReservationStores stores, TimeProvider time, ILogger<OrderReservation> logger)
 {
     /// <summary>Aplica la guardia y guarda; <c>false</c> si la versión se descarta por vieja.</summary>
     public async Task<bool> ApplyAsync(OrderRequest request, CancellationToken cancellationToken)
     {
         var receipt = request.Receipt;
         var now = time.GetUtcNow();
+        var store = stores.Correlations;
         var existing = await store.FindAsync(receipt.Adapter, receipt.OrderId, cancellationToken).ConfigureAwait(false);
         if (existing is null)
         {
@@ -69,7 +70,26 @@ public sealed class OrderReservation(ICorrelationStore store, TimeProvider time,
             }
         }
 
+        await RememberDispatchAsync(request, now, cancellationToken).ConfigureAwait(false);
         await store.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
+
+    // D-058: el envío y su foto quedan registrados la primera vez que se procesan; la anulación síncrona los lee.
+    private async Task RememberDispatchAsync(OrderRequest request, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (request.Dispatch is not { } dispatch || request.Data is not { } photo
+            || await stores.Dispatches.FindAsync(dispatch.DispatchId, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            return;
+        }
+
+        stores.Dispatches.Add(DispatchRecord.Receive(
+            (dispatch.DispatchId, request.Receipt, now), (dispatch.TargetSystemCode, dispatch.TargetSystemMdmReferenceId), photo.GetRawText()));
+    }
 }
+
+/// <summary>Los almacenes de la fase 1: la correlación y los envíos recibidos.</summary>
+/// <param name="Correlations">La correlación por orden (y el guardado de la unidad de trabajo).</param>
+/// <param name="Dispatches">Los envíos recibidos (D-058).</param>
+public sealed record ReservationStores(ICorrelationStore Correlations, IDispatchStore Dispatches);

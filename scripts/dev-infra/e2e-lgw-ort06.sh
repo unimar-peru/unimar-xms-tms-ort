@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # E2E LOCAL de LGW-ORT-06 (Incremento 2): dev-infra (Kafka + SQL Server) -> Migrator -> simulador de LOGAWARE -> host de XMS con LGW-ORT-06
-# encendido -> semillas (todos los casos) -> verificación del rastro (acuses, DLQ, correlación y lo que LOGAWARE recibió). Sale con 0 solo si
+# encendido -> semillas (todos los casos, como ServiceOrderSent de SIL) -> verificación del rastro (acuses, DLQ, correlación y lo que LOGAWARE recibió). Sale con 0 solo si
 # TODO coincide. «100 % contra simulador, cierre condicional»: este script no prueba nada contra el sandbox real de LogAware.
 #
 # Uso (desde la raíz): bash scripts/dev-infra/e2e-lgw-ort06.sh [--conservar]    (--conservar deja la infraestructura arriba al terminar)
@@ -9,10 +9,13 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 # shellcheck source=lib-esperas.sh
 source scripts/dev-infra/lib-esperas.sh   # carga también lib-instancia.sh: contenedores y puertos de la instancia (D-054)
+# shellcheck source=lib-acuses.sh
+source scripts/dev-infra/lib-acuses.sh    # acuses de ADR-0304 por el ce_id de cada envío sembrado (D-057) y la anulación HTTP (D-058)
 CONSERVAR=0; [ "${1:-}" = "--conservar" ] && CONSERVAR=1
 PUERTO="$XMS_E2E_PUERTO"   # 5199 en la instancia predeterminada; la segunda réplica usa PUERTO+1
 PREFIJO="L$(date +%H%M%S)"
 LOG="$(mktemp -t xms-e2e-lgw-host.XXXXXX)"
+XMS_SEMILLAS_MAPA="$(mktemp -t xms-e2e-lgw-mapa.XXXXXX)"; export XMS_SEMILLAS_MAPA
 HOST_PID=""
 HOST_B_PID=""
 LOG_B="$(mktemp -t xms-e2e-lgw-host-b.XXXXXX)"
@@ -81,44 +84,51 @@ echo "5/8 Semillas: todos los casos"
 bash scripts/dev-infra/semillas/sembrar-lgw-ort06.sh "$PREFIJO"
 
 echo "6/8 Esperando el testigo $PREFIJO-FIN"
-hay_acuse() { leer_topic xms.entrega-orden-transporte.evento | grep -q "|$1|"; }
+hay_acuse() { ACUSES="$(leer_topic "$TOPIC_ACUSES")"; [ "$(n_acuses "$1")" -ge 1 ]; }
 # Sin testigo no hay verificación válida: vencer el tope FALLA (código 5), no sigue a verificar con datos a medias.
-esperar_hasta "${XMS_ESPERA_TESTIGO_S:-240}" "el acuse del testigo $PREFIJO-FIN" hay_acuse "$PREFIJO-FIN"
+esperar_hasta "${XMS_ESPERA_TESTIGO_S:-240}" "el acuse del testigo $PREFIJO-FIN" hay_acuse FIN
 
 echo "7/8 Verificación"
-ACUSES="$(leer_topic xms.entrega-orden-transporte.evento)"
+# D-058: la anulación síncrona de ANULADA, como la pide SIL; su repetición con la misma clave devuelve lo guardado.
+RESPUESTA_ANULACION="$(mktemp -t xms-e2e-anulacion.XXXXXX)"
+CODIGO_ANULACION="$(anular "$PUERTO" ANULADA "$RESPUESTA_ANULACION")"; CUERPO_ANULACION="$(cat "$RESPUESTA_ANULACION")"
+CODIGO_REPETIDA="$(anular "$PUERTO" ANULADA "$RESPUESTA_ANULACION")"
+sleep 2   # el relay publica el acuse cancelled
+ACUSES="$(leer_topic "$TOPIC_ACUSES")"
 DLQ="$(leer_topic dlq.xms-lgw-ort-06)"
 n() { printf '%s\n' "$1" | grep -c "|$PREFIJO-$2|" || true; }
-motivo() { printf '%s\n' "$ACUSES" | grep "|$PREFIJO-$1|" | grep -c "$2" || true; }
-verificar "NUEVA: un acuse" 1 "$(n "$ACUSES" NUEVA)"
-verificar "DUPLICADA: un solo acuse (inbox)" 1 "$(n "$ACUSES" DUPLICADA)"
-verificar "VERSION: un solo acuse (guardia de versión)" 1 "$(n "$ACUSES" VERSION)"
-verificar "REENVIO: dos acuses" 2 "$(n "$ACUSES" REENVIO)"
-verificar "ANULADA: dos acuses" 2 "$(n "$ACUSES" ANULADA)"
-verificar "RECHAZO: rechazada por LOGAWARE" 1 "$(motivo RECHAZO 'lgw.rejected')"
-verificar "PLANIFICADA: dos acuses, el segundo rechazado" 1 "$(motivo PLANIFICADA 'lgw.ort06.already_planned')"
-verificar "SINNUMERO: un acuse aceptada" 1 "$(motivo SINNUMERO 'aceptada')"
-verificar "UNAVEZ: aceptada tras una falla técnica" 1 "$(motivo UNAVEZ 'aceptada')"
-verificar "TARDIA: aceptada pese a la demora" 1 "$(motivo TARDIA 'aceptada')"
-verificar "LIMITE: aceptada tras el 429 con Retry-After (el limitador pausó)" 1 "$(motivo LIMITE 'aceptada')"
-verificar "CANTIDAD0: rechazada sin llamar" 1 "$(motivo CANTIDAD0 'ort06.cargo.quantity.invalid')"
-verificar "RUCMALO: rechazada sin llamar" 1 "$(motivo RUCMALO 'ort06.customer.ruc.invalid')"
-verificar "RUCNOEXISTE: rechazada por CLI-01" 1 "$(motivo RUCNOEXISTE 'ort06.customer.not_found')"
-verificar "SINEQUIV: rechazada con el código que falta" 1 "$(motivo SINEQUIV 'ort06.homologation.missing')"
-verificar "LUGARBAJA: rechazada" 1 "$(motivo LUGARBAJA 'ort06.location.missing')"
-verificar "VALORLARGO: rechazada, no se trunca" 1 "$(motivo VALORLARGO 'ort06.contract.length')"
-verificar "SECA: aceptada (carga seca, sin transportista ni reefer)" 1 "$(motivo SECA 'aceptada')"
-verificar "BOOKINGLARGO: aceptada (dctoRef se omite, el booking va completo en dctoReferenciaB)" 1 "$(motivo BOOKINGLARGO 'aceptada')"
-verificar "IMPO: rechazada sin llamar, sin plantilla de tramos" 1 "$(motivo IMPO 'ort06.operation.unsupported')"
-verificar "TEMPMALA: rechazada sin llamar" 1 "$(motivo TEMPMALA 'ort06.reefer.temperature.invalid')"
-verificar "AJENO: sin acuse ni DLQ" 0 "$(( $(n "$ACUSES" AJENO) + $(n "$DLQ" AJENO) ))"
-verificar "VENENO: en la DLQ" 1 "$(n "$DLQ" VENENO)"
-verificar "BASURA: en la DLQ tras los reintentos" 1 "$(n "$DLQ" BASURA)"
-verificar "CAIDO: en la DLQ por infraestructura" 1 "$(n "$DLQ" CAIDO)"
-verificar "LENTA: en la DLQ por infraestructura (el tope de la orden cortó la llamada del tercero que no responde)" 1 "$(n "$DLQ" LENTA)"
-verificar "FIN: el testigo tiene acuse" 1 "$(n "$ACUSES" FIN)"
-verificar "Acuses con unimar.adapter.code LGW-ORT-06" "$(printf '%s\n' "$ACUSES" | grep -c "|$PREFIJO-")" "$(printf '%s\n' "$ACUSES" | grep "|$PREFIJO-" | grep -c 'unimar.adapter.code:LGW-ORT-06' || true)"
-verificar "Acuses con el localizador adoptado de la entrada" "$(printf '%s\n' "$ACUSES" | grep -c "|$PREFIJO-")" "$(printf '%s\n' "$ACUSES" | grep "|$PREFIJO-" | grep -c 'unimar.transaction.id:TX-2026-SEMBRADA' || true)"
+ACEPTADA='ce_type:xms.tms-order.accepted'
+verificar "NUEVA: un acuse accepted" 1 "$(acuses_con NUEVA "$ACEPTADA")"
+verificar "DUPLICADA: un solo acuse (inbox)" 1 "$(n_acuses DUPLICADA)"
+verificar "VERSION: un solo acuse (guardia de versión)" 1 "$(n_acuses VERSION)"
+verificar "REENVIO: dos acuses" 2 "$(n_acuses REENVIO)"
+verificar "ANULADA: 200 ACCEPTED y la repetición también 200" "200 200" "$CODIGO_ANULACION $CODIGO_REPETIDA"
+verificar "ANULADA: la respuesta dice ACCEPTED" 1 "$(printf '%s' "$CUERPO_ANULACION" | grep -c '"outcome":"ACCEPTED"' || true)"
+verificar "ANULADA: accepted y luego un solo cancelled (ADR-0304 D8.6)" "1 1" "$(acuses_con ANULADA "$ACEPTADA") $(acuses_con ANULADA 'ce_type:xms.tms-order.cancelled')"
+verificar "RECHAZO: rechazada por LOGAWARE" 1 "$(acuses_con RECHAZO 'lgw.rejected')"
+verificar "PLANIFICADA: dos acuses, el segundo rechazado" 1 "$(acuses_con PLANIFICADA 'lgw.ort06.already_planned')"
+verificar "SINNUMERO: un acuse accepted" 1 "$(acuses_con SINNUMERO "$ACEPTADA")"
+verificar "UNAVEZ: accepted tras una falla técnica" 1 "$(acuses_con UNAVEZ "$ACEPTADA")"
+verificar "TARDIA: accepted pese a la demora" 1 "$(acuses_con TARDIA "$ACEPTADA")"
+verificar "LIMITE: accepted tras el 429 con Retry-After (el limitador pausó)" 1 "$(acuses_con LIMITE "$ACEPTADA")"
+verificar "CANTIDAD0: rechazada sin llamar" 1 "$(acuses_con CANTIDAD0 'ort06.cargo.quantity.invalid')"
+verificar "RUCMALO: rechazada sin llamar" 1 "$(acuses_con RUCMALO 'ort06.customer.ruc.invalid')"
+verificar "RUCNOEXISTE: rechazada por CLI-01" 1 "$(acuses_con RUCNOEXISTE 'ort06.customer.not_found')"
+verificar "SINEQUIV: rechazada con el código que falta" 1 "$(acuses_con SINEQUIV 'ort06.homologation.missing')"
+verificar "LUGARBAJA: rechazada" 1 "$(acuses_con LUGARBAJA 'ort06.location.missing')"
+verificar "VALORLARGO: rechazada, no se trunca" 1 "$(acuses_con VALORLARGO 'ort06.contract.length')"
+verificar "SECA: accepted (carga seca, sin transportista ni reefer)" 1 "$(acuses_con SECA "$ACEPTADA")"
+verificar "BOOKINGLARGO: accepted (dctoRef se omite, el booking va completo en dctoReferenciaB)" 1 "$(acuses_con BOOKINGLARGO "$ACEPTADA")"
+verificar "IMPO: rechazada sin llamar, sin plantilla de tramos" 1 "$(acuses_con IMPO 'ort06.operation.unsupported')"
+verificar "AJENO: sin acuse ni DLQ" 0 "$(( $(n_acuses AJENO) + $(n "$DLQ" AJENO) ))"
+verificar "VENENO: en la DLQ y sin acuse (ilegible)" "1 0" "$(n "$DLQ" VENENO) $(n_acuses VENENO)"
+verificar "BASURA: acuse failed y DLQ tras los reintentos" "1 1" "$(acuses_con BASURA 'ce_type:xms.tms-order.failed') $(n "$DLQ" BASURA)"
+verificar "CAIDO: acuse failed y DLQ por infraestructura" "1 1" "$(acuses_con CAIDO 'ce_type:xms.tms-order.failed') $(n "$DLQ" CAIDO)"
+verificar "LENTA: acuse failed y DLQ por infraestructura (el tope de la orden cortó la llamada del tercero que no responde)" "1 1" "$(acuses_con LENTA 'ce_type:xms.tms-order.failed') $(n "$DLQ" LENTA)"
+verificar "FIN: el testigo tiene acuse" 1 "$(n_acuses FIN)"
+DEL_PREFIJO="$(acuses_del_prefijo)"
+verificar "Acuses con unimar.adapter.code LGW-ORT-06" "$(printf '%s\n' "$DEL_PREFIJO" | grep -c .)" "$(printf '%s\n' "$DEL_PREFIJO" | grep -c 'unimar.adapter.code:LGW-ORT-06' || true)"
+verificar "Acuses del alta con el localizador adoptado de la entrada (el cancelled lleva el suyo)" "$(printf '%s\n' "$DEL_PREFIJO" | grep -vc 'xms.tms-order.cancelled')" "$(printf '%s\n' "$DEL_PREFIJO" | grep -c 'unimar.transaction.id:TX-2026-SEMBRADA' || true)"
 
 # D-035: con el tercero lento la orden termina clasificada por SU tope (OrderTimeout 4 s < CallTimeout 5 s < HandlerTimeout 20 s) y el
 # manejador del consumidor no vence a mitad de orden. El bloque registra «superó el tiempo límite» cuando el manejador vence.
@@ -134,7 +144,7 @@ verificar "LOGAWARE vio 1 inicio de sesión mientras el token vale (sin tormenta
 
 FILAS="$(docker exec "$XMS_CONTENEDOR_SQL" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$PASS" -d unimar_xms -h -1 -W \
   -Q "SET NOCOUNT ON; SELECT COUNT(*) FROM xms_correlation.OrderCorrelations WHERE OrderId LIKE '$PREFIJO-%' AND AdapterCode='LGW-ORT-06' AND AdapterFamily='LGW-ORT' AND AdapterSystem='LGW'" 2>/dev/null | tr -d '[:space:]')"
-verificar "Correlaciones del prefijo con código, familia y sistema (todas menos AJENO y VENENO; BASURA, CAIDO y LENTA quedan «en curso» tras la DLQ, D-027)" 25 "${FILAS:-0}"
+verificar "Correlaciones del prefijo con código, familia y sistema (todas menos AJENO y VENENO; BASURA, CAIDO y LENTA quedan «en curso» tras la DLQ, D-027)" 24 "${FILAS:-0}"
 
 # D-036: dos réplicas. La segunda espera SIN consumir (un solo miembro en el grupo); al morir la líder de golpe (kill -9, sin cerrar nada) SQL Server libera el
 # candado, la segunda lo toma y consume. Tras una muerte brusca el reparto de particiones espera además la sesión del grupo de Kafka (45 s por omisión).
@@ -155,8 +165,10 @@ esperar_hasta "${XMS_ESPERA_RELEVO_S:-90}" "que la segunda réplica tome el cand
 verificar "Al caer la líder la segunda tomó el candado" 1 "$(grep -ci 'tomó el candado de líder' "$LOG_B" || true)"
 PREFIJO_B="${PREFIJO}B"
 bash scripts/dev-infra/semillas/sembrar-lgw-ort06.sh "$PREFIJO_B" >/dev/null
-esperar_hasta "${XMS_ESPERA_TESTIGO_S:-240}" "el acuse de $PREFIJO_B-NUEVA tras el relevo" hay_acuse "$PREFIJO_B-NUEVA"
-verificar "La segunda consumió y acusó una orden nueva tras el relevo" 1 "$(leer_topic xms.entrega-orden-transporte.evento | grep -c "|$PREFIJO_B-NUEVA|" || true)"
+PREFIJO_A="$PREFIJO"; PREFIJO="$PREFIJO_B"
+esperar_hasta "${XMS_ESPERA_TESTIGO_S:-240}" "el acuse de $PREFIJO_B-NUEVA tras el relevo" hay_acuse NUEVA
+verificar "La segunda consumió y acusó una orden nueva tras el relevo" 1 "$(n_acuses NUEVA)"
+PREFIJO="$PREFIJO_A"
 
 echo
 if [ "$FALLOS" -eq 0 ]; then echo "E2E de LGW-ORT-06: TODO en verde (contra el simulador)."; else echo "E2E de LGW-ORT-06: $FALLOS verificación(es) fallida(s). Log del host: $LOG"; exit 1; fi

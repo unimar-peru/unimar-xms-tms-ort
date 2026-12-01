@@ -49,18 +49,27 @@ public static class XmsMessaging
     /// <summary>Techo de reintentos en sitio por orden (D-008).</summary>
     public const int InPlaceRetries = 3;
 
-    /// <summary>Contratos de salida: <c>ce_type</c> = tipo del evento, clave = id de la orden (ADR-0249 D4, D-009).</summary>
+    /// <summary>Clave del acuse: el <c>dispatchId</c> en formato «D» (ADR-0304 D3, D-057).</summary>
+    public static string KeyOf(TmsOrderAcknowledgement acknowledgement)
+    {
+        ArgumentNullException.ThrowIfNull(acknowledgement);
+        return acknowledgement.DispatchId.ToString("D");
+    }
+
+    /// <summary>Contratos de salida: el acuse de ADR-0304 con sus cuatro <c>ce_type</c>, clave = <c>dispatchId</c> (D-057).</summary>
     public static IntegrationMessageRegistry AddXmsContracts(this IntegrationMessageRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
         return registry
-            .AddKafka<OrderDeliveryAccepted>(OrderDeliveryContract.AcceptedType, OrderDeliveryContract.Topic, message => message.OrderId)
-            .AddKafka<OrderDeliveryRejected>(OrderDeliveryContract.RejectedType, OrderDeliveryContract.Topic, message => message.OrderId);
+            .AddKafka<TmsOrderAccepted>(TmsOrderAcknowledgementContract.AcceptedType, TmsOrderAcknowledgementContract.Topic, KeyOf)
+            .AddKafka<TmsOrderRejected>(TmsOrderAcknowledgementContract.RejectedType, TmsOrderAcknowledgementContract.Topic, KeyOf)
+            .AddKafka<TmsOrderFailed>(TmsOrderAcknowledgementContract.FailedType, TmsOrderAcknowledgementContract.Topic, KeyOf)
+            .AddKafka<TmsOrderCancelled>(TmsOrderAcknowledgementContract.CancelledType, TmsOrderAcknowledgementContract.Topic, KeyOf);
     }
 
     /// <summary>
-    /// Suscripciones: un grupo por adaptador ENCENDIDO (<c>xms-&lt;código&gt;</c>) sobre el topic de órdenes de SIL, con orden
-    /// por clave. Falla al construirse si la configuración enciende un código sin módulo (el host exige el registro).
+    /// Suscripciones: un grupo por adaptador ENCENDIDO (<c>xms-&lt;código&gt;</c>) sobre el topic de evento del expediente de SIL
+    /// (<c>ServiceOrderSent</c>, D-055), con orden por clave (el id del expediente). Falla al construirse si la configuración enciende un código sin módulo (el host exige el registro).
     /// </summary>
     public static KafkaSubscriptionRegistry Subscriptions(AdapterRuntime runtime, AdapterSettingsCatalog settings)
     {
@@ -90,9 +99,7 @@ public static class XmsMessaging
     private static void AddSubscriptions(KafkaSubscriptionRegistry registry, AdapterBinding binding)
     {
         var group = AdapterNaming.ConsumerGroup(binding.Registration.Code);
-        registry
-            .AddOrderedConsumer<SilOrderIssued>(group, SilOrderSubscriptions.Topic, SilOrderSubscriptions.IssuedType)
-            .AddOrderedConsumer<SilOrderCancelled>(group, SilOrderSubscriptions.Topic, SilOrderSubscriptions.CancelledType);
+        registry.AddOrderedConsumer<ServiceOrderSent>(group, ServiceOrderSentContract.Topic, ServiceOrderSentContract.EventType);
     }
 
     /// <summary>Registra el bloque de mensajería con los contratos, el clasificador y el consumo por adaptador de XMS.</summary>
@@ -107,8 +114,13 @@ public static class XmsMessaging
         services.TryAddSingleton<IMessagingFeature>(XmsMessagingFeature.Instance);
         services.TryAddSingleton<IMessageFailureClassifier, XmsFailureClassifier>();
         services.TryAddSingleton<ConsumptionGuard>();
-        services.TryAddSingleton<IKafkaRecordProcessor>(sp => new AdapterGroupRecordProcessor(
-            sp.GetRequiredService<KafkaMessageProcessor>(), sp.GetRequiredService<ConsumptionGuard>(), sp.GetRequiredService<IConsumptionScope>()));
+        // D-057: por fuera, el acuse failed antes de la DLQ; por dentro, el adaptador del grupo y el localizador.
+        services.TryAddSingleton<DeadLetterPolicy>();
+        services.TryAddSingleton<DeadLetterAcknowledger>();
+        services.TryAddSingleton<IKafkaRecordProcessor>(sp => new FailureAcknowledgingProcessor(
+            new AdapterGroupRecordProcessor(
+                sp.GetRequiredService<KafkaMessageProcessor>(), sp.GetRequiredService<ConsumptionGuard>(), sp.GetRequiredService<IConsumptionScope>()),
+            sp.GetRequiredService<DeadLetterAcknowledger>()));
         services.AddScoped<IResultPublisher, OutboxResultPublisher>();
         services.AddSingleton<IReadinessProbe, KafkaReadinessProbe>();
 

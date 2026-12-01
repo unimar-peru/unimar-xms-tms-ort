@@ -107,7 +107,7 @@ public class BrokerEnvironment : IAsyncLifetime
     public XmsHostFactory? Host { get; private set; }
 
     /// <summary>Los topics que se declaran en el bróker (sin autocreación, ADR-0249).</summary>
-    protected virtual string[] TopicsToCreate => [SilOrderSubscriptions.Topic, OrderDeliveryContract.Topic, DeadLetterTopic];
+    protected virtual string[] TopicsToCreate => [ServiceOrderSentContract.Topic, TmsOrderAcknowledgementContract.Topic, DeadLetterTopic];
 
     /// <summary>El host de XMS que prueba esta colección.</summary>
     protected virtual XmsHostFactory CreateHost() => new EcoHostFactory(BootstrapServers, ConnectionString);
@@ -203,9 +203,10 @@ public class BrokerEnvironment : IAsyncLifetime
     public async Task<Guid> PublishAsync(SilEvent sil)
     {
         ArgumentNullException.ThrowIfNull(sil);
+        Remember(sil);
         var (id, message) = Build(sil);
         using var producer = NewProducer();
-        await producer.ProduceAsync(SilOrderSubscriptions.Topic, message);
+        await producer.ProduceAsync(ServiceOrderSentContract.Topic, message);
         return id;
     }
 
@@ -214,16 +215,33 @@ public class BrokerEnvironment : IAsyncLifetime
     {
         ArgumentNullException.ThrowIfNull(events);
         using var producer = NewProducer();
-        var deliveries = events.Select(sil => producer.ProduceAsync(SilOrderSubscriptions.Topic, Build(sil).Message)).ToList();
+        var deliveries = events.Select(sil =>
+        {
+            Remember(sil);
+            return producer.ProduceAsync(ServiceOrderSentContract.Topic, Build(sil).Message);
+        }).ToList();
         await Task.WhenAll(deliveries);
     }
+
+    // El acuse (ADR-0304, D-057) va con clave = dispatchId y la entrada y su DLQ con clave = id del expediente: para leer por la orden, se recuerda de qué orden es cada clave.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _orderOfDispatch = new(StringComparer.Ordinal);
+
+    private void Remember(SilEvent sil)
+    {
+        _orderOfDispatch[sil.MessageId.ToString("D")] = sil.Order;
+        _orderOfDispatch[sil.Key] = sil.Order;
+    }
+
+    /// <summary>Si el registro es de la orden <paramref name="key"/>: por su clave o, en el acuse, por el envío que lo originó.</summary>
+    private bool IsOf(ConsumeResult<string, byte[]> record, string key) =>
+        record.Message.Key == key || (_orderOfDispatch.TryGetValue(record.Message.Key ?? string.Empty, out var order) && order == key);
 
     private IProducer<string, byte[]> NewProducer() =>
         new ProducerBuilder<string, byte[]>(new ProducerConfig { BootstrapServers = BootstrapServers, Acks = Acks.All }).Build();
 
     private static (Guid Id, Message<string, byte[]> Message) Build(SilEvent sil)
     {
-        var id = sil.MessageId ?? Guid.NewGuid();
+        var id = sil.MessageId;
         var headers = new Headers
         {
             { "ce_specversion", "1.0"u8.ToArray() },
@@ -259,7 +277,7 @@ public class BrokerEnvironment : IAsyncLifetime
                 break;
             }
 
-            if (record is not null && record.Message.Key == key)
+            if (record is not null && IsOf(record, key))
             {
                 read.Add(record);
             }
@@ -277,7 +295,7 @@ public class BrokerEnvironment : IAsyncLifetime
         var deadline = DateTime.UtcNow + Patience;
         while (DateTime.UtcNow < deadline && read.Count < expected)
         {
-            if (consumer.Consume(TimeSpan.FromMilliseconds(250)) is { IsPartitionEOF: false } record && record.Message.Key == key)
+            if (consumer.Consume(TimeSpan.FromMilliseconds(250)) is { IsPartitionEOF: false } record && IsOf(record, key))
             {
                 read.Add(record);
             }

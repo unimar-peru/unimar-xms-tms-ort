@@ -1,5 +1,5 @@
 using Unimar.Xms.Adapters.Common.Validation;
-using Unimar.Xms.Adapters.Lgw.Ort06.Sil;
+using Unimar.Xms.Adapters.Lgw.Ort06.Input;
 using Unimar.Xms.Domain.Common;
 
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Validation;
@@ -26,7 +26,7 @@ public static class OrderScheduleSpecifications
         return errors;
     });
 
-    private static void Require(List<Error> errors, SilWindow? window, string field)
+    private static void Require(List<Error> errors, Ort06Window? window, string field)
     {
         if (window?.Start is null)
         {
@@ -34,7 +34,7 @@ public static class OrderScheduleSpecifications
         }
     }
 
-    private static bool IsOrdered(SilAppointments citas)
+    private static bool IsOrdered(Ort06Appointments citas)
     {
         var retiro = citas.DepotPickup!.Start!.Value;
         var llenado = citas.Filling!.Start!.Value;

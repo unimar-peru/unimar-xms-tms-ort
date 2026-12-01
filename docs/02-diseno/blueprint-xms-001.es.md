@@ -488,6 +488,9 @@ erDiagram
 
 ### 6.5 Contratos a nivel de diseño
 
+> **Nota (2026-12-01):** la integración con SIL se cortó a sus contratos reales ([D-055](../../DECISIONS.md#decisiones-locales) a [D-058](../../DECISIONS.md#decisiones-locales)): la entrada es `ServiceOrderSent` en `sil.job.event`, la salida el acuse de ADR-0304 en `xms.tms-order.event` ([AsyncAPI](./asyncapi-acuse-tms-xms-001.yaml)) y la anulación es síncrona ([OpenAPI](./openapi-anulacion-tms-xms-001.yaml)). Las menciones a `sil.solicitud.evento` y `xms.entrega-orden-transporte.evento` de este documento quedan como historia del diseño.
+
+
 Esta sección fija **qué lleva** cada contrato y **qué falta por validar**. Los contratos formales (AsyncAPI de los mensajes y la especificación campo a campo hacia ORT-06) son entregables pendientes (§6.5.4). [ADR-0212](https://github.com/unimar-peru/unimar_arch/blob/main/reference/architecture/adrs/core/0212-el-contrato-de-integracion-vive-en-el-repositorio-de-su-emisor.es.md) (`Borrador`, no vincula) recomienda que el contrato viva en el repositorio del emisor: el de entrada, en el de SIL; el de salida, en este.
 
 #### 6.5.1 Evento de entrada: EV-06 de SIL

@@ -41,6 +41,8 @@ public static class DependencyInjection
             services.AddScoped<IStaleOrderReader, UnconfiguredStaleOrderReader>();
             services.AddScoped<IResultPublisher, UnconfiguredResultPublisher>();
             services.AddScoped<IShortTransaction, UnconfiguredShortTransaction>();
+            services.AddScoped<IDispatchStore, UnconfiguredDispatchStore>();
+            services.AddScoped<ICancellationStore, UnconfiguredCancellationStore>();
             services.AddSingleton<IEquivalenceCatalog, UnconfiguredEquivalenceCatalog>();
             services.AddSingleton<ILocationDirectory, UnconfiguredLocationDirectory>();
             return services;
@@ -49,6 +51,10 @@ public static class DependencyInjection
         services.AddDbContext<XmsDbContext>(options => options.UseSqlServer(connectionString, XmsDbContext.ConfigureSqlServer));
         services.AddScoped<ICorrelationStore, EfCorrelationStore>();
         services.AddScoped<IStaleOrderReader, EfStaleOrderReader>();
+        services.AddScoped<IDispatchStore, EfDispatchStore>();
+        services.AddScoped<ICancellationStore, EfCancellationStore>();
+        services.AddScoped<IRetentionPurge, EfRetentionPurge>();
+        services.AddHostedService<RetentionSweeper>();
         services.AddSingleton<IReadinessProbe, SqlReadinessProbe>();
         services.AddHostedService<StaleOrderWatchdog>();
         services.AddSingleton<IEquivalenceCatalog, EfEquivalenceCatalog>();

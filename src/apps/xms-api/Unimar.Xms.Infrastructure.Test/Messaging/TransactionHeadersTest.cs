@@ -1,3 +1,4 @@
+using Unimar.Xms.Application.Pipeline;
 using System.Text;
 using Confluent.Kafka;
 using FluentAssertions;
@@ -53,19 +54,12 @@ public sealed class TransactionHeadersTest
     [Fact]
     public void El_mensaje_de_salida_lleva_baggage_y_atributos_del_adaptador_y_conserva_el_resto()
     {
-        var result = new OrderDeliveryAccepted("ORD-1", 2, "TX-2026-ABCDEFGH")
-        {
-            AdapterCode = "ECO-TST-00",
-            AdapterFamily = "ECO-TST",
-            AdapterSystem = "ECO",
-            OccurredAt = DateTimeOffset.UnixEpoch,
-            OrtNumber = "ORT-1",
-        };
-        var original = CloudEventEnvelope.Serialize(new Dictionary<string, string> { ["ce_type"] = "xms.entrega-orden-transporte.aceptada" });
+        var trace = new AcknowledgementTrace(Domain.Adapters.AdapterCode.Parse("ECO-TST-00"), Domain.Common.TransactionId.Create("TX-2026-ABCDEFGH").Value);
+        var original = CloudEventEnvelope.Serialize(new Dictionary<string, string> { ["ce_type"] = "xms.tms-order.accepted" });
 
-        var written = CloudEventEnvelope.Deserialize(TransactionHeaders.Write(original, result));
+        var written = CloudEventEnvelope.Deserialize(TransactionHeaders.Write(original, trace));
 
-        written["ce_type"].Should().Be("xms.entrega-orden-transporte.aceptada");
+        written["ce_type"].Should().Be("xms.tms-order.accepted");
         written["baggage"].Should().Be("unimar.transaction.id=TX-2026-ABCDEFGH,unimar.adapter.code=ECO-TST-00");
         written["unimar.transaction.id"].Should().Be("TX-2026-ABCDEFGH");
         written["unimar.adapter.code"].Should().Be("ECO-TST-00");
@@ -76,11 +70,7 @@ public sealed class TransactionHeadersTest
     [Fact]
     public void Lo_que_se_escribe_se_puede_leer_de_vuelta()
     {
-        var result = new OrderDeliveryRejected("ORD-1", 2, "TX-2026-ABCDEFGH")
-        {
-            AdapterCode = "ECO-TST-00", AdapterFamily = "ECO-TST", AdapterSystem = "ECO", OccurredAt = DateTimeOffset.UnixEpoch, ReasonCode = "x", Reason = "y", Origin = "provider", Errors = [new DeliveryError("x", null, "y")],
-        };
-        var kafkaHeaders = CloudEventEnvelope.ToKafkaHeaders(CloudEventEnvelope.Deserialize(TransactionHeaders.Write(null, result)));
+        var kafkaHeaders = CloudEventEnvelope.ToKafkaHeaders(CloudEventEnvelope.Deserialize(TransactionHeaders.Write(null, new AcknowledgementTrace(Domain.Adapters.AdapterCode.Parse("ECO-TST-00"), Domain.Common.TransactionId.Create("TX-2026-ABCDEFGH").Value))));
 
         TransactionHeaders.Read(kafkaHeaders)!.Value.Should().Be("TX-2026-ABCDEFGH");
     }

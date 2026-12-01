@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 using Unimar.Shells.Net.Factory.Impl;
 using Unimar.Shells.Net.Factory.Interfaces;
 using Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
-using Unimar.Xms.Adapters.Lgw.Ort06.Sil;
+using Unimar.Xms.Adapters.Lgw.Ort06.Input;
 using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Application.Pipeline;
 using Unimar.Xms.Domain.Common;
@@ -62,7 +62,7 @@ public sealed class CancelTranslation : IActionTranslation
     public Result<Ort06Envelope> Translate(OrderRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var data = SilOrderReader.Read(request);
+        var data = Ort06OrderDataReader.Read(request);
         if (data.IsFailure)
         {
             return Result<Ort06Envelope>.Failure(data.Error);

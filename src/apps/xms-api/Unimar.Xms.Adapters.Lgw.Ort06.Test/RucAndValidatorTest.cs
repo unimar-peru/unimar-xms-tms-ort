@@ -27,7 +27,7 @@ public sealed class RucAndValidatorTest
     [Fact]
     public void Una_orden_completa_pasa_todas_las_reglas()
     {
-        Validator.Validate(Samples.Request(Samples.Data())).IsSuccess.Should().BeTrue();
+        Validator.ValidateModel(Samples.Request(Samples.Data())).IsSuccess.Should().BeTrue();
     }
 
     public static TheoryData<string, string, Action<JsonObject>> Faults => new()
@@ -72,7 +72,7 @@ public sealed class RucAndValidatorTest
     [MemberData(nameof(Faults))]
     public void Cada_falta_rechaza_con_su_codigo_sin_llamar_a_nadie(string caso, string code, Action<JsonObject> change)
     {
-        var result = Validator.Validate(Samples.Request(Samples.Mutate(change)));
+        var result = Validator.ValidateModel(Samples.Request(Samples.Mutate(change)));
 
         result.IsFailure.Should().BeTrue(caso);
         result.Error.Code.Should().Be(code, caso);
@@ -88,7 +88,7 @@ public sealed class RucAndValidatorTest
             d["contenedores"]![0]!["cantidad"] = 0;
         });
 
-        var error = Validator.Validate(Samples.Request(data)).Error;
+        var error = Validator.ValidateModel(Samples.Request(data)).Error;
 
         error.Code.Should().Be("ort06.customer.ruc.invalid");
         error.Message.Should().Contain("RUC").And.Contain("centroCosto").And.Contain("contenedores[1]");
@@ -100,19 +100,19 @@ public sealed class RucAndValidatorTest
     [Fact]
     public void Sin_erpCodigo_o_con_uno_de_mas_de_20_caracteres_se_rechaza()
     {
-        Validator.Validate(Samples.Request(Samples.Data(), erp: null)).Error.Code.Should().Be("ort06.erp.missing");
-        Validator.Validate(Samples.Request(Samples.Data(), erp: new string('E', 21))).Error.Code.Should().Be("ort06.erp.length");
-        Validator.Validate(Samples.Request(Samples.Data(), erp: new string('E', 20))).IsSuccess.Should().BeTrue();
+        Validator.ValidateModel(Samples.Request(Samples.Data(), erp: null)).Error.Code.Should().Be("ort06.erp.missing");
+        Validator.ValidateModel(Samples.Request(Samples.Data(), erp: new string('E', 21))).Error.Code.Should().Be("ort06.erp.length");
+        Validator.ValidateModel(Samples.Request(Samples.Data(), erp: new string('E', 20))).IsSuccess.Should().BeTrue();
     }
 
     [Fact]
     public void Una_orden_sin_data_o_con_data_que_no_es_un_objeto_se_rechaza_como_ilegible()
     {
-        Validator.Validate(Samples.Request(data: null)).Error.Code.Should().Be("ort06.data.unreadable");
+        Validator.ValidateModel(Samples.Request(data: null)).Error.Code.Should().Be("ort06.data.unreadable");
         var notObject = Samples.Request() with { Data = System.Text.Json.JsonDocument.Parse("[1]").RootElement };
-        Validator.Validate(notObject).Error.Code.Should().Be("ort06.data.unreadable");
+        Validator.ValidateModel(notObject).Error.Code.Should().Be("ort06.data.unreadable");
         var wrongShape = Samples.Request() with { Data = System.Text.Json.JsonDocument.Parse("""{"contenedores":"no"}""").RootElement };
-        Validator.Validate(wrongShape).Error.Code.Should().Be("ort06.data.unreadable");
+        Validator.ValidateModel(wrongShape).Error.Code.Should().Be("ort06.data.unreadable");
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class RucAndValidatorTest
     {
         var data = Samples.Mutate(d => d["contenedores"] = new JsonArray(new JsonObject { ["tipoIso"] = "40RH", ["cantidad"] = 3 }));
 
-        Validator.Validate(Samples.Request(data)).IsSuccess.Should().BeTrue();
+        Validator.ValidateModel(Samples.Request(data)).IsSuccess.Should().BeTrue();
     }
 
     [Fact]
@@ -128,9 +128,9 @@ public sealed class RucAndValidatorTest
     {
         var cancel = Samples.Request(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" }, ["motivoAnulacion"] = "cliente cancela" }, OrderAction.Cancel);
 
-        Validator.Validate(cancel).IsSuccess.Should().BeTrue();
-        Validator.Validate(Samples.Request(new JsonObject(), OrderAction.Cancel)).Error.Code.Should().Be("ort06.customer.ruc.invalid");
-        Validator.Validate(Samples.Request(cancel.Data is null ? new JsonObject() : JsonNode.Parse(cancel.Data.Value.GetRawText())!.AsObject(), OrderAction.Cancel, erp: null)).Error.Code.Should().Be("ort06.erp.missing");
+        Validator.ValidateModel(cancel).IsSuccess.Should().BeTrue();
+        Validator.ValidateModel(Samples.Request(new JsonObject(), OrderAction.Cancel)).Error.Code.Should().Be("ort06.customer.ruc.invalid");
+        Validator.ValidateModel(Samples.Request(cancel.Data is null ? new JsonObject() : JsonNode.Parse(cancel.Data.Value.GetRawText())!.AsObject(), OrderAction.Cancel, erp: null)).Error.Code.Should().Be("ort06.erp.missing");
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class RucAndValidatorTest
     {
         var cancel = Samples.Request(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" }, ["motivoAnulacion"] = new string('m', 501) }, OrderAction.Cancel);
 
-        Validator.Validate(cancel).Error.Code.Should().Be("ort06.cancel.reason.length");
+        Validator.ValidateModel(cancel).Error.Code.Should().Be("ort06.cancel.reason.length");
     }
 
     [Fact]

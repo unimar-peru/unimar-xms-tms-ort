@@ -43,14 +43,16 @@
           "Modality": "L",
           "Priority": "BAJA",
           "CargoValue": 1,
-          "DeliveryInOneTrip": false
+          "DeliveryInOneTrip": false,
+          "EmptyPickupLead": "04:00:00",
+          "PortEntryLead": "06:00:00"
         },
         "ContainerSpecs": {
-          "20GP": { "NominalVolumeM3": 33.2 },
-          "40GP": { "NominalVolumeM3": 67.7 },
-          "40HC": { "NominalVolumeM3": 76.3 },
-          "20RH": { "NominalVolumeM3": 28.3 },
-          "40RH": { "NominalVolumeM3": 67.3 }
+          "20GP": { "NominalVolumeM3": 33.2, "EstimatedWeightKg": 18000 },
+          "40GP": { "NominalVolumeM3": 67.7, "EstimatedWeightKg": 22000 },
+          "40HC": { "NominalVolumeM3": 76.3, "EstimatedWeightKg": 22000 },
+          "20RH": { "NominalVolumeM3": 28.3, "EstimatedWeightKg": 18000 },
+          "40RH": { "NominalVolumeM3": 67.3, "EstimatedWeightKg": 22000 }
         }
       }
     }

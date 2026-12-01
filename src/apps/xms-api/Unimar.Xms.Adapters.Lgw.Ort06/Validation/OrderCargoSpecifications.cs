@@ -1,5 +1,5 @@
 using Unimar.Xms.Adapters.Common.Validation;
-using Unimar.Xms.Adapters.Lgw.Ort06.Sil;
+using Unimar.Xms.Adapters.Lgw.Ort06.Input;
 using Unimar.Xms.Domain.Common;
 
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Validation;
@@ -19,7 +19,7 @@ public static class OrderCargoSpecifications
         return [.. lines.SelectMany((line, index) => CheckLine(line, index + 1, candidate.Options))];
     });
 
-    private static IEnumerable<Error> CheckLine(SilContainerLine line, int number, Ort06Options options)
+    private static IEnumerable<Error> CheckLine(Ort06ContainerLine line, int number, Ort06Options options)
     {
         var where = $"contenedores[{number}]";
         if (string.IsNullOrWhiteSpace(line.IsoType))
@@ -39,7 +39,7 @@ public static class OrderCargoSpecifications
         }
     }
 
-    private static IEnumerable<Error> CheckWeight(SilContainerLine line, string where, ContainerSpec? spec)
+    private static IEnumerable<Error> CheckWeight(Ort06ContainerLine line, string where, ContainerSpec? spec)
     {
         if (line.WeightKg is { } declared)
         {
@@ -58,7 +58,7 @@ public static class OrderCargoSpecifications
         }
     }
 
-    private static IEnumerable<Error> CheckVolume(SilContainerLine line, string where, ContainerSpec? spec)
+    private static IEnumerable<Error> CheckVolume(Ort06ContainerLine line, string where, ContainerSpec? spec)
     {
         if (line.VolumeM3 is { } declared)
         {

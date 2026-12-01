@@ -2,7 +2,7 @@ using System.Globalization;
 using Confluent.Kafka;
 using Unimar.Shells.Net.Messaging.Kafka;
 using Unimar.Xms.Application.Observability;
-using Unimar.Xms.Application.Orders;
+using Unimar.Xms.Application.Pipeline;
 using Unimar.Xms.Domain.Common;
 
 namespace Unimar.Xms.Infrastructure.Messaging;
@@ -26,18 +26,19 @@ internal static class TransactionHeaders
     }
 
     /// <summary>Añade a las cabeceras del mensaje de salida el baggage y los atributos del adaptador.</summary>
-    public static string Write(string? headersJson, OrderDeliveryEvent result)
+    public static string Write(string? headersJson, AcknowledgementTrace trace)
     {
-        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(trace);
+        var (transaction, adapter) = (trace.Transaction.Value, trace.Adapter.ToString());
         var headers = new Dictionary<string, string>(CloudEventEnvelope.Deserialize(headersJson), StringComparer.Ordinal)
         {
             [BaggageHeader] = string.Create(
                 CultureInfo.InvariantCulture,
-                $"{AdapterAttributes.TransactionId}={Uri.EscapeDataString(result.TransactionId)},{AdapterAttributes.Code}={Uri.EscapeDataString(result.AdapterCode)}"),
-            [AdapterAttributes.TransactionId] = result.TransactionId,
-            [AdapterAttributes.Code] = result.AdapterCode,
-            [AdapterAttributes.Family] = result.AdapterFamily,
-            [AdapterAttributes.System] = result.AdapterSystem,
+                $"{AdapterAttributes.TransactionId}={Uri.EscapeDataString(transaction)},{AdapterAttributes.Code}={Uri.EscapeDataString(adapter)}"),
+            [AdapterAttributes.TransactionId] = transaction,
+            [AdapterAttributes.Code] = adapter,
+            [AdapterAttributes.Family] = trace.Adapter.FamilyGroup,
+            [AdapterAttributes.System] = trace.Adapter.System,
         };
         return CloudEventEnvelope.Serialize(headers);
     }

@@ -18,6 +18,12 @@ public static class AdapterCatalog
     /// </summary>
     public static readonly AdapterCode EchoTest = AdapterCode.Parse("ECO-TST-00");
 
+    /// <summary>Código del TMS de LOGAWARE en el registro de sistemas de MDM (<c>dispatch.targetSystem.code</c>).</summary>
+    public const string LogawareTms = "LOGAWARE_TMS";
+
+    /// <summary>Sistema destino ficticio del adaptador de eco: solo lo usan las pruebas.</summary>
+    public const string EchoTestSystem = "ECO_TEST";
+
     /// <summary>Las filas del registro.</summary>
     public static IReadOnlyList<AdapterRegistration> Registrations { get; } =
     [
@@ -27,13 +33,23 @@ public static class AdapterCatalog
             AdapterDirection.Outbound,
             AdapterMode.ByEvent,
             AdapterStatus.InConstruction,
-            "PRD-XMS-001"),
+            "PRD-XMS-001")
+        {
+            TargetSystem = LogawareTms,
+        },
         new AdapterRegistration(
             EchoTest,
             "ECO-TST-00: eco de pruebas, sin tercero",
             AdapterDirection.Outbound,
             AdapterMode.ByEvent,
             AdapterStatus.InConstruction,
-            "PRD-XMS-001"),
+            "PRD-XMS-001")
+        {
+            TargetSystem = EchoTestSystem,
+        },
     ];
+
+    /// <summary>El sistema destino que atiende <paramref name="code"/>, o <c>null</c> si no está en el registro (D-055).</summary>
+    public static string? TargetSystemOf(AdapterCode code) =>
+        Registrations.FirstOrDefault(registration => registration.Code == code)?.TargetSystem;
 }

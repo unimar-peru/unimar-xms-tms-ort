@@ -18,4 +18,8 @@
     <ProjectReference Include="../Unimar.Xms.Simulators.Logaware/Unimar.Xms.Simulators.Logaware.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../TestSupport/SilPhoto.cs" Link="Support/SilPhoto.cs" />
+    <None Include="Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

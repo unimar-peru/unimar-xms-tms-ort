@@ -24,6 +24,9 @@ USING (VALUES
     ('LGW-ORT-06', 'CargoCategory', 'LARGA',       'CAT-LARGA',  'Categoria con un nombre de mas de veinte caracteres', 1),
     ('LGW-ORT-06', 'ServiceType',   'EXPO',        'TS-EXPO',    N'Exportación FCL',  1),
     ('LGW-ORT-06', 'Unit',          'CONTENEDOR',  'UND-CNT',    'Contenedor',        1),
+    -- D-056: códigos de la foto de ServiceOrderSent de SIL (ejemplo del AsyncAPI 0.8.0): categoría = productType, unidad = unitCode.
+    ('LGW-ORT-06', 'CargoCategory', 'FRUTA',       'CAT-AGRO',   'Agroindustrial',    1),
+    ('LGW-ORT-06', 'Unit',          'CNT',         'UND-CNT',    'Contenedor',        1),
     ('LGW-ORT-06', 'CostCenter',    'CALLAO',      'CC-CALLAO',  'CC Callao',         1),
     ('LGW-ORT-06', 'CostCenter',    'PAITA',       'CC-PAITA',   'CC Paita',          1)
 ) AS source (AdapterCode, Kind, SilCode, TargetCode, TargetName, Active)
@@ -42,6 +45,10 @@ USING (VALUES
     ('DEP-PAITA-01',  'DEPOSITO TEMPORAL PAITA',      N'Zona industrial de prueba s/n, Paita',        '200501', '-5.0901',  '-81.1101', 'DEP02', 1),
     ('PLA-PIURA-01',  'PLANTA PIURA NORTE',         N'Carretera de prueba km 5, Piura',             '200101', '-5.1801',  '-80.6301', NULL,    1),
     ('TER-PAITA-01',  'TERMINAL PAITA',             N'Muelle de prueba s/n, Paita',                 '200501', '-5.0801',  '-81.1201', 'TER02', 1),
+    -- D-056: los lugares del ejemplo del AsyncAPI 0.8.0 de SIL (dirección del depósito, lugar de llenado e institución portuaria).
+    ('DEP-000012-01', 'DEPOSITO VENTANILLA',        N'Av. Néstor Gambetta 1265, Ventanilla',        '070106', '-11.9501', '-77.1301', 'DEP03', 1),
+    ('LL-0007',       'PLANTA CHICLAYO',            N'Carretera de prueba km 7, Chiclayo',          '140101', '-6.7714',  '-79.8409', NULL,    1),
+    ('PECLL-DPWORLD', 'DP WORLD CALLAO',            N'Av. Manco Cápac s/n, Callao',                 '070101', '-12.0451', '-77.1451', 'TER03', 1),
     ('DEP-BAJA-01',   'DEPOSITO DADO DE BAJA',      N'Calle de prueba 1, Callao',                   '070101', '0',        '0',        NULL,    0)
 ) AS source (PlaceCode, Name, Address, Ubigeo, Latitude, Longitude, ErpCode, Active)
 ON target.PlaceCode = source.PlaceCode

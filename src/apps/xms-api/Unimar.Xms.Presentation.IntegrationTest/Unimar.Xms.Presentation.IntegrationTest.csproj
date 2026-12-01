@@ -24,4 +24,7 @@
     <ProjectReference Include="../Unimar.Xms.Tools.DlqReplay/Unimar.Xms.Tools.DlqReplay.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../TestSupport/SilPhoto.cs" Link="Support/SilPhoto.cs" />
+  </ItemGroup>
 </Project>

@@ -56,13 +56,13 @@ public sealed class ReplayRunnerTest
 
         summary.Executed.Should().BeTrue();
         summary.Replayed.Should().Be(3);
-        publisher.Published.Select(p => p.Topic).Should().OnlyContain(t => t == "sil.solicitud.evento");
+        publisher.Published.Select(p => p.Topic).Should().OnlyContain(t => t == "sil.job.event");
         publisher.Published.Select(p => Encoding.UTF8.GetString(p.Message.Key)).Should().Equal("ORD-1", "ORD-2", "ORD-1");
         publisher.Published.Select(p => Encoding.UTF8.GetString(p.Message.Value!)).Should().Equal(
             Letters.Body("ORD-1", 1), Letters.Body("ORD-2", 1), Letters.Body("ORD-1", 2));
         publisher.Published.Should().OnlyContain(p => p.Message.Headers.Any(h => h.Name == "xms-replay"));
         log.Entries.Should().HaveCount(3).And.OnlyContain(e => e.Mode == "republicado" && e.Destination != null);
-        log.Entries[0].Should().BeEquivalentTo(new ReplayEntry("republicado", "ORD-1", "ERP-1", "TX-2026-AAAA0001", new DeliveryRecord("dlq.xms-lgw-ort-06", 0, 0), new DeliveryRecord("sil.solicitud.evento", 2, 101)));
+        log.Entries[0].Should().BeEquivalentTo(new ReplayEntry("republicado", "ORD-1", "ERP-1", "TX-2026-AAAA0001", new DeliveryRecord("dlq.xms-lgw-ort-06", 0, 0), new DeliveryRecord("sil.job.event", 2, 101)));
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class ReplayRunnerTest
         var evil = "ERP\r\nFORJADO-" + new string('x', 200);
         var letter = Letters.Valid("ORD-1") with
         {
-            Value = Letters.Bytes(System.Text.Json.JsonSerializer.Serialize(new { orderId = "ORD-1", version = 1, erpCodigo = evil })),
+            Value = Letters.Bytes(System.Text.Json.JsonSerializer.Serialize(new { job = new { id = "ORD-1" }, sentRequest = new { version = 1 }, sentOrder = new { id = "ORD-1", code = evil } })),
         };
 
         var (_, _, log, _) = await RunAsync(Options(true), null, letter);

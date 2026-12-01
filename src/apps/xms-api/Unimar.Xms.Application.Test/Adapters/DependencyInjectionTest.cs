@@ -31,14 +31,17 @@ public sealed class DependencyInjectionTest
         services.AddSingleton<IShortTransaction>(new InMemoryShortTransaction());
         services.AddSingleton<IResultPublisher>(new RecordingPublisher());
         services.AddSingleton<IStaleOrderReader>(new NoStaleOrders());
+        services.AddSingleton<IDispatchStore>(new InMemoryDispatchStore());
+        services.AddSingleton<ICancellationStore>(new InMemoryCancellationStore());
         services.AddSingleton<IAdapterModule>(new TestModule(Samples.Eco, Samples.Components()));
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         using var scope = provider.CreateScope();
 
         scope.ServiceProvider.GetRequiredService<OrderProcessor>().Should().NotBeNull();
         scope.ServiceProvider.GetRequiredService<StaleOrderSweeper>().Should().NotBeNull();
-        scope.ServiceProvider.GetRequiredService<IIntegrationEventHandler<SilOrderIssued>>().Should().BeOfType<SilOrderIssuedHandler>();
-        scope.ServiceProvider.GetRequiredService<IIntegrationEventHandler<SilOrderCancelled>>().Should().BeOfType<SilOrderCancelledHandler>();
+        scope.ServiceProvider.GetRequiredService<OrderCancellation>().Should().NotBeNull();
+        scope.ServiceProvider.GetRequiredService<DeliveryFailures>().Should().NotBeNull();
+        scope.ServiceProvider.GetRequiredService<IIntegrationEventHandler<ServiceOrderSent>>().Should().BeOfType<ServiceOrderSentHandler>();
         provider.GetRequiredService<AdapterRuntime>().Codes.Should().ContainSingle();
     }
 

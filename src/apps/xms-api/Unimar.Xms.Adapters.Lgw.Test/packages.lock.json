@@ -271,7 +271,7 @@
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.13, )",
           "Unimar.Shells.Net.Aop.Aspects": "[1.1.1, )",
           "Unimar.Shells.Net.Aop.DI": "[1.1.1, )",
-          "Unimar.Shells.Net.Messaging": "[0.1.1, )",
+          "Unimar.Shells.Net.Messaging": "[0.2.0, )",
           "Unimar.Shells.Net.Resilience": "[0.1.0, )",
           "Unimar.Xms.Domain": "[1.0.0, )"
         }
@@ -333,12 +333,12 @@
       },
       "Unimar.Shells.Net.Messaging": {
         "type": "CentralTransitive",
-        "requested": "[0.1.1, )",
-        "resolved": "0.1.1",
-        "contentHash": "OOtkrG9o5ztRzp42DRxFrVS0krlUdsOP+pPUUXc2rMD40WVdtChESlIBFanj6j8+Ra2WHEGCl+5/h4lG7E7ABA==",
+        "requested": "[0.2.0, )",
+        "resolved": "0.2.0",
+        "contentHash": "IAP1PXMsJ2d0LGA9M+SJZvM6szyELNhd6SXYrC5P/2brGP/2hijpXHMl8Ln824onVbKqZ/OIBLLg5iD0lGA4sg==",
         "dependencies": {
-          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.10",
-          "Microsoft.Extensions.Logging.Abstractions": "10.0.10"
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.12",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.12"
         }
       },
       "Unimar.Shells.Net.Resilience": {

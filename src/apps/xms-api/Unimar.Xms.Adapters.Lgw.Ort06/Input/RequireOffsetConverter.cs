@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Unimar.Xms.Adapters.Lgw.Ort06.Sil;
+namespace Unimar.Xms.Adapters.Lgw.Ort06.Input;
 
 /// <summary>
 /// Lee una cita como instante <b>con zona</b> (RFC 3339: <c>Z</c> o <c>±hh:mm</c>). Un texto sin offset o solo con fecha se

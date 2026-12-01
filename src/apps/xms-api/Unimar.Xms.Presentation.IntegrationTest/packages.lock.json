@@ -923,7 +923,7 @@
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.13, )",
           "Unimar.Shells.Net.Aop.Aspects": "[1.1.1, )",
           "Unimar.Shells.Net.Aop.DI": "[1.1.1, )",
-          "Unimar.Shells.Net.Messaging": "[0.1.1, )",
+          "Unimar.Shells.Net.Messaging": "[0.2.0, )",
           "Unimar.Shells.Net.Resilience": "[0.1.0, )",
           "Unimar.Xms.Domain": "[1.0.0, )"
         }
@@ -943,9 +943,9 @@
           "Unimar.Shells.Net.Aop.Aspects.Logger.Serilog": "[1.1.1, )",
           "Unimar.Shells.Net.Leadership": "[0.1.1, )",
           "Unimar.Shells.Net.Leadership.SqlServer": "[0.1.1, )",
-          "Unimar.Shells.Net.Messaging": "[0.1.1, )",
-          "Unimar.Shells.Net.Messaging.Kafka": "[0.1.1, )",
-          "Unimar.Shells.Net.Messaging.Outbox.EfCore.SqlServer": "[0.1.1, )",
+          "Unimar.Shells.Net.Messaging": "[0.2.0, )",
+          "Unimar.Shells.Net.Messaging.Kafka": "[0.2.0, )",
+          "Unimar.Shells.Net.Messaging.Outbox.EfCore.SqlServer": "[0.2.0, )",
           "Unimar.Xms.Application": "[1.0.0, )"
         }
       },
@@ -1251,42 +1251,42 @@
       },
       "Unimar.Shells.Net.Messaging": {
         "type": "CentralTransitive",
-        "requested": "[0.1.1, )",
-        "resolved": "0.1.1",
-        "contentHash": "OOtkrG9o5ztRzp42DRxFrVS0krlUdsOP+pPUUXc2rMD40WVdtChESlIBFanj6j8+Ra2WHEGCl+5/h4lG7E7ABA==",
+        "requested": "[0.2.0, )",
+        "resolved": "0.2.0",
+        "contentHash": "IAP1PXMsJ2d0LGA9M+SJZvM6szyELNhd6SXYrC5P/2brGP/2hijpXHMl8Ln824onVbKqZ/OIBLLg5iD0lGA4sg==",
         "dependencies": {
-          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.10",
-          "Microsoft.Extensions.Logging.Abstractions": "10.0.10"
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.12",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.12"
         }
       },
       "Unimar.Shells.Net.Messaging.Kafka": {
         "type": "CentralTransitive",
-        "requested": "[0.1.1, )",
-        "resolved": "0.1.1",
-        "contentHash": "gsM1hdkbhEgUPHvf+Q2DhHa6yMUzBF0nNV4hmilpG17HORGCRSC9bYge13r8xu8o1+cIAFdwwKv5FTEttozV5w==",
+        "requested": "[0.2.0, )",
+        "resolved": "0.2.0",
+        "contentHash": "5bgDWKuePmsa4t6SLfgPG2BzkSXK+ALeARUzkwl87tNJIHMDoYbxEnySJ62Scsu1zzNsh7vlh3nWURBF9PWlSw==",
         "dependencies": {
           "Confluent.Kafka": "2.16.0",
-          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.10",
-          "Microsoft.Extensions.Hosting.Abstractions": "10.0.10",
-          "Microsoft.Extensions.Logging.Abstractions": "10.0.10",
-          "Microsoft.Extensions.Options": "10.0.10",
-          "Microsoft.Extensions.Options.ConfigurationExtensions": "10.0.10",
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.12",
+          "Microsoft.Extensions.Hosting.Abstractions": "10.0.12",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.12",
+          "Microsoft.Extensions.Options": "10.0.12",
+          "Microsoft.Extensions.Options.ConfigurationExtensions": "10.0.12",
           "Polly.Core": "8.7.0",
-          "Unimar.Shells.Net.Messaging": "0.1.1"
+          "Unimar.Shells.Net.Messaging": "0.2.0"
         }
       },
       "Unimar.Shells.Net.Messaging.Outbox.EfCore.SqlServer": {
         "type": "CentralTransitive",
-        "requested": "[0.1.1, )",
-        "resolved": "0.1.1",
-        "contentHash": "FlvmDhITIAjODGz8rbwsvdgMwm3Es7meRkYGpz+afjTRlClO/Hn5hdF5ST8e5AcqUyK+YrHSNVMRClne9i2fsQ==",
+        "requested": "[0.2.0, )",
+        "resolved": "0.2.0",
+        "contentHash": "cPKnJjLuBMEo4xrV1jjPNP4//vH4NGyNSrNbMZ5N4yGJLnn+gl8NoZFswRSaSr6VAN2R+InyzDQiiJGRsYp9hw==",
         "dependencies": {
           "Microsoft.EntityFrameworkCore.SqlServer": "10.0.7",
-          "Microsoft.Extensions.Hosting.Abstractions": "10.0.10",
-          "Microsoft.Extensions.Logging.Abstractions": "10.0.10",
-          "Microsoft.Extensions.Options.ConfigurationExtensions": "10.0.10",
+          "Microsoft.Extensions.Hosting.Abstractions": "10.0.12",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.12",
+          "Microsoft.Extensions.Options.ConfigurationExtensions": "10.0.12",
           "System.Security.Cryptography.Pkcs": "10.0.13",
-          "Unimar.Shells.Net.Messaging": "0.1.1"
+          "Unimar.Shells.Net.Messaging": "0.2.0"
         }
       },
       "Unimar.Shells.Net.Resilience": {

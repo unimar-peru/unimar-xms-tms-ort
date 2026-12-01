@@ -7,44 +7,6 @@ using Unimar.Xms.Domain.Orders;
 
 namespace Unimar.Xms.Application.Orders;
 
-/// <summary>
-/// Contrato de entrada: lo que XMS consume de SIL. El topic y los <c>ce_type</c> son <b>propuesta a SIL</b> (D-009, SP-XMS-01);
-/// SIL los fija como emisor. XMS filtra por <c>ce_type</c> exacto e ignora y confirma el resto (ADR-0249 D6).
-/// </summary>
-public static class SilOrderSubscriptions
-{
-    /// <summary>Topic de eventos de solicitud de SIL (propuesta).</summary>
-    public const string Topic = "sil.solicitud.evento";
-
-    /// <summary><c>ce_type</c> de una orden de transporte emitida o modificada (propuesta).</summary>
-    public const string IssuedType = "sil.solicitud.orden-transporte-emitida";
-
-    /// <summary><c>ce_type</c> de una orden de transporte anulada (propuesta).</summary>
-    public const string CancelledType = "sil.solicitud.orden-transporte-anulada";
-}
-
-/// <summary>Cuerpo común de los eventos de orden de SIL (lector tolerante: solo lo que XMS usa).</summary>
-/// <param name="OrderId">Id de la orden: es también la clave del mensaje.</param>
-/// <param name="Version">Versión comparable de la orden.</param>
-public abstract record SilOrderEvent(string OrderId, long Version) : IIntegrationEvent
-{
-    /// <summary>Código en el ERP del tercero, si SIL lo conoce.</summary>
-    public string? ErpCodigo { get; init; }
-
-    /// <summary>Datos de la orden que el adaptador traduce; XMS no los interpreta.</summary>
-    public JsonElement? Data { get; init; }
-}
-
-/// <summary>Orden de transporte emitida o modificada.</summary>
-/// <param name="OrderId">Id de la orden.</param>
-/// <param name="Version">Versión de la orden.</param>
-public sealed record SilOrderIssued(string OrderId, long Version) : SilOrderEvent(OrderId, Version);
-
-/// <summary>Orden de transporte anulada.</summary>
-/// <param name="OrderId">Id de la orden.</param>
-/// <param name="Version">Versión de la orden.</param>
-public sealed record SilOrderCancelled(string OrderId, long Version) : SilOrderEvent(OrderId, Version);
-
 /// <summary>Qué pide el mensaje: crear o cambiar la orden, o anularla.</summary>
 public enum OrderAction
 {
@@ -64,9 +26,22 @@ public sealed record OrderRequest(OrderReceipt Receipt, OrderAction Action, Json
     /// <summary>Identificador del mensaje de SIL (<c>ce_id</c>): la clave del inbox.</summary>
     public required Guid MessageId { get; init; }
 
+    /// <summary>
+    /// El envío de SIL que origina la solicitud (ADR-0304 D2): con él se arma el acuse. Nulo solo en las solicitudes que no salen de un
+    /// <c>ServiceOrderSent</c> (pruebas del núcleo).
+    /// </summary>
+    public DispatchReference? Dispatch { get; init; }
+
     /// <summary>Adaptador que procesa la orden.</summary>
     public AdapterCode Adapter => Receipt.Adapter;
 }
+
+/// <summary>El envío al que responde el acuse (ADR-0304 D2): su <c>ce_id</c>, el sistema destino y el «Número ERP» de la orden.</summary>
+/// <param name="DispatchId">El <c>ce_id</c> del <c>ServiceOrderSent</c>: el id del envío en SIL y la clave del acuse.</param>
+/// <param name="TargetSystemCode">Código del sistema destino (<c>LOGAWARE_TMS</c>).</param>
+/// <param name="TargetSystemMdmReferenceId">Id del sistema destino en el registro de sistemas de MDM.</param>
+/// <param name="ServiceOrderCode">Código de la orden de servicio (el «Número ERP»); solo traza.</param>
+public sealed record DispatchReference(Guid DispatchId, string TargetSystemCode, Guid TargetSystemMdmReferenceId, string? ServiceOrderCode);
 
 /// <summary>Resultado de procesar una orden en el adaptador.</summary>
 public interface IOrderOutcome
@@ -104,30 +79,61 @@ public sealed record OrderRejected(string Code, string Reason, RejectionOrigin O
     public string Label => "rejected";
 }
 
-/// <summary>Fallos de traducción de un mensaje de SIL al dominio de XMS.</summary>
+/// <summary>Traducción de un <see cref="ServiceOrderSent"/> de SIL a una solicitud del dominio de XMS (D-055).</summary>
 public static class OrderRequestFactory
 {
-    /// <summary>Convierte el mensaje en una solicitud; un mensaje inválido devuelve el primer error.</summary>
-    public static Result<OrderRequest> Create(SilOrderEvent message, OrderAction action, OrderReceiptContext context)
+    /// <summary>Error de un mensaje sin la orden enviada, su solicitud o su envío.</summary>
+    public static readonly Error Incomplete = new(
+        "service-order-sent.incomplete", "El ServiceOrderSent no trae sentOrder.id, sentRequest.version o dispatch con su sistema destino.");
+
+    /// <summary>Error de una versión del cuerpo que XMS no lee.</summary>
+    public static readonly Error UnsupportedSchema = new(
+        "service-order-sent.schema", $"XMS solo lee la versión {ServiceOrderSentContract.SupportedSchemaVersion} del cuerpo de ServiceOrderSent.");
+
+    /// <summary>Error de un número de envío fuera de rango.</summary>
+    public static readonly Error DispatchSequenceOutOfRange = new(
+        "service-order-sent.dispatch.sequence", $"dispatch.sequence debe estar entre 1 y {ServiceOrderSentContract.DispatchSequenceSpan - 1}.");
+
+    /// <summary>
+    /// Convierte el mensaje en una solicitud de alta o reenvío; un mensaje inválido devuelve el primer error. La versión comparable es
+    /// <c>sentRequest.version × 1 000 000 + dispatch.sequence</c> (D-055) y el «Número ERP», <c>sentOrder.code</c>.
+    /// </summary>
+    public static Result<OrderRequest> Create(ServiceOrderSent message, OrderReceiptContext context)
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(context);
-        var orderId = Domain.Orders.OrderId.Create(message.OrderId);
+        if (message.SchemaVersion != ServiceOrderSentContract.SupportedSchemaVersion)
+        {
+            return Result<OrderRequest>.Failure(UnsupportedSchema);
+        }
+
+        var parts = Parts.Of(message);
+        if (parts is null)
+        {
+            return Result<OrderRequest>.Failure(Incomplete);
+        }
+
+        if ((long)parts.Sequence is < 1 or >= ServiceOrderSentContract.DispatchSequenceSpan)
+        {
+            return Result<OrderRequest>.Failure(DispatchSequenceOutOfRange);
+        }
+
+        var orderId = Domain.Orders.OrderId.Create(parts.OrderId);
         if (orderId.IsFailure)
         {
             return Result<OrderRequest>.Failure(orderId.Error);
         }
 
-        var version = Domain.Orders.OrderVersion.Create(message.Version);
+        var version = Domain.Orders.OrderVersion.Create(checked((parts.RequestVersion * ServiceOrderSentContract.DispatchSequenceSpan) + parts.Sequence));
         if (version.IsFailure)
         {
             return Result<OrderRequest>.Failure(version.Error);
         }
 
         Domain.Orders.ErpCodigo? erp = null;
-        if (message.ErpCodigo is not null)
+        if (parts.OrderCode is not null)
         {
-            var parsed = Domain.Orders.ErpCodigo.Create(message.ErpCodigo);
+            var parsed = Domain.Orders.ErpCodigo.Create(parts.OrderCode);
             if (parsed.IsFailure)
             {
                 return Result<OrderRequest>.Failure(parsed.Error);
@@ -137,7 +143,41 @@ public static class OrderRequestFactory
         }
 
         var receipt = new OrderReceipt(context.Adapter, orderId.Value, version.Value, context.Transaction, erp);
-        return Result<OrderRequest>.Success(new OrderRequest(receipt, action, message.Data) { MessageId = context.MessageId });
+        var dispatch = new DispatchReference(context.MessageId, parts.TargetCode, parts.TargetMdmId, parts.OrderCode);
+        return Result<OrderRequest>.Success(new OrderRequest(receipt, OrderAction.Upsert, message.Photo())
+        {
+            MessageId = context.MessageId,
+            Dispatch = dispatch,
+        });
+    }
+
+    /// <summary>
+    /// El envío de un mensaje que va a la DLQ, para su acuse <c>failed</c>: con su <c>ce_id</c> y su sistema destino, aunque la orden no sea
+    /// válida. <c>null</c> si el mensaje no trae <c>dispatch.targetSystem</c>.
+    /// </summary>
+    public static DispatchReference? DispatchOf(ServiceOrderSent message, Guid messageId)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        var target = message.Dispatch?.TargetSystem;
+        return string.IsNullOrWhiteSpace(target?.Code)
+            ? null
+            : new DispatchReference(messageId, target.Code, target.MdmReferenceId, ServiceOrderSentPhoto.Text(message.SentOrder, "code"));
+    }
+
+    private sealed record Parts(string OrderId, string? OrderCode, long RequestVersion, int Sequence, string TargetCode, Guid TargetMdmId)
+    {
+        public static Parts? Of(ServiceOrderSent message)
+        {
+            var orderId = ServiceOrderSentPhoto.Text(message.SentOrder, "id");
+            var version = ServiceOrderSentPhoto.Number(message.SentRequest, "version");
+            var target = message.Dispatch?.TargetSystem;
+            if (orderId is null || version is null || message.Dispatch is null || string.IsNullOrWhiteSpace(target?.Code))
+            {
+                return null;
+            }
+
+            return new Parts(orderId, ServiceOrderSentPhoto.Text(message.SentOrder, "code"), version.Value, message.Dispatch.Sequence, target.Code, target.MdmReferenceId);
+        }
     }
 }
 

@@ -49,16 +49,33 @@ public sealed class ModeloTest
     }
 
     [Fact]
-    public void Las_migraciones_existen_en_orden_la_inicial_la_de_homologacion_y_la_del_indice_de_ordenes_en_curso()
+    public void Las_migraciones_existen_en_orden_la_inicial_la_de_homologacion_la_del_indice_y_la_de_envios_y_anulaciones()
     {
         var context = TestHost.Context();
 
         var migrations = context.Database.GetMigrations().ToList();
 
-        migrations.Should().HaveCount(3);
+        migrations.Should().HaveCount(4);
         migrations[0].Should().EndWith("InicialCorrelacionYMensajeria");
         migrations[1].Should().EndWith("AgregarHomologacion");
         migrations[2].Should().EndWith("AgregarIndiceOrdenesEnCurso");
+        migrations[3].Should().EndWith("AgregarEnviosYAnulaciones");
+    }
+
+    [Fact]
+    public void Los_envios_y_las_anulaciones_viven_en_el_esquema_de_correlacion_sin_claves_foraneas()
+    {
+        var context = TestHost.Context();
+
+        foreach (var type in new[] { typeof(Domain.Correlation.DispatchRecord), typeof(Domain.Correlation.CancellationRecord) })
+        {
+            var entity = context.Model.FindEntityType(type)!;
+            entity.GetSchema().Should().Be(XmsSchemas.Correlation);
+            entity.GetForeignKeys().Should().BeEmpty("UMS-087: dato propio de XMS, sin FK a otros contextos");
+        }
+
+        context.Model.FindEntityType(typeof(Domain.Correlation.DispatchRecord))!.FindPrimaryKey()!.Properties.Single().Name.Should().Be("DispatchId");
+        context.Model.FindEntityType(typeof(Domain.Correlation.CancellationRecord))!.FindPrimaryKey()!.Properties.Single().Name.Should().Be("IdempotencyKey");
     }
 
     [Fact]

@@ -7,11 +7,11 @@ using Unimar.Xms.Tools.DlqReplay.Kafka;
 
 namespace Unimar.Xms.Tools.DlqReplay.IntegrationTest;
 
-/// <summary>UN Kafka REAL por colección, con el topic de solicitudes de SIL (3 particiones) y una cola de errores por adaptador de prueba. Sin Docker no falla: cada prueba se salta con el motivo.</summary>
+/// <summary>UN Kafka REAL por colección, con el topic de evento del expediente de SIL (3 particiones) y una cola de errores por adaptador de prueba. Sin Docker no falla: cada prueba se salta con el motivo.</summary>
 public sealed class KafkaEnvironment : IAsyncLifetime
 {
     public const string KafkaImage = "apache/kafka:4.3.1";
-    public const string OriginTopic = "sil.solicitud.evento";
+    public const string OriginTopic = "sil.job.event";
 
     private KafkaContainer? _kafka;
 

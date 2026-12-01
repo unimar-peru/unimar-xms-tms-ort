@@ -2,6 +2,7 @@ using Serilog;
 using Unimar.Xms.Presentation.Bootstrapping;
 using Unimar.Xms.Presentation.Configuration;
 using Unimar.Xms.Presentation.Endpoints.Health;
+using Unimar.Xms.Presentation.Endpoints.Tms;
 using Unimar.Xms.Presentation.Observability;
 
 // ADR-0193 / S-34: logger de arranque con el saneador de PII, desde la primera línea. UseSerilog (abajo) conserva este
@@ -41,6 +42,8 @@ try
     app.UseStatusCodePages();
 
     app.MapHealthEndpoints();
+    // D-058: la anulación síncrona que pide SIL (ADR-0304 D8). Servicio interno: no se expone por el borde de usuarios (G-035).
+    app.MapOrderCancellationEndpoints();
 
     await app.RunAsync();
 }

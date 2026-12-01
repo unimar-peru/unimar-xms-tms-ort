@@ -45,7 +45,7 @@ internal sealed class UnconfiguredShortTransaction : IShortTransaction
 /// <inheritdoc cref="UnconfiguredCorrelationStore"/>
 internal sealed class UnconfiguredResultPublisher : IResultPublisher
 {
-    public void Stage(OrderDeliveryEvent result) =>
+    public void Stage(TmsOrderAcknowledgement acknowledgement, AcknowledgementTrace trace) =>
         throw new InvalidOperationException("El outbox de XMS no está configurado (ConnectionStrings:Xms): no hay dónde dejar el resultado.");
 }
 
@@ -61,4 +61,24 @@ internal sealed class UnconfiguredLocationDirectory : ILocationDirectory
 {
     public Task<IReadOnlyDictionary<string, LocationDetail>> ResolveAsync(IReadOnlyCollection<string> placeCodes, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("La base de XMS no está configurada (ConnectionStrings:Xms): no hay proyección de lugares que consultar.");
+}
+
+/// <summary>Sin base no hay envíos que registrar ni consultar.</summary>
+internal sealed class UnconfiguredDispatchStore : IDispatchStore
+{
+    private const string Reason = "La base de XMS no está configurada (ConnectionStrings:Xms): no hay envíos que consultar ni guardar.";
+
+    public Task<DispatchRecord?> FindAsync(Guid dispatchId, CancellationToken cancellationToken) => throw new InvalidOperationException(Reason);
+
+    public void Add(DispatchRecord dispatch) => throw new InvalidOperationException(Reason);
+}
+
+/// <summary>Sin base no hay anulaciones que guardar ni consultar.</summary>
+internal sealed class UnconfiguredCancellationStore : ICancellationStore
+{
+    private const string Reason = "La base de XMS no está configurada (ConnectionStrings:Xms): no hay anulaciones que consultar ni guardar.";
+
+    public Task<CancellationRecord?> FindAsync(string idempotencyKey, CancellationToken cancellationToken) => throw new InvalidOperationException(Reason);
+
+    public void Add(CancellationRecord cancellation) => throw new InvalidOperationException(Reason);
 }

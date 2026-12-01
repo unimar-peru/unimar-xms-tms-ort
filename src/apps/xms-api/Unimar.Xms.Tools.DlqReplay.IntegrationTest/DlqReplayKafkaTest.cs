@@ -20,14 +20,16 @@ public sealed class DlqReplayKafkaTest(KafkaEnvironment kafka)
 
     private static string NewOrder() => $"ORD-{Guid.NewGuid():N}";
 
-    private static string Body(string order, long version, string erp) => $$"""{"orderId":"{{order}}","version":{{version}},"erpCodigo":"{{erp}}"}""";
+    // Un ServiceOrderSent mínimo (D-055): el expediente (la clave) y la orden comparten id en estas pruebas.
+    private static string Body(string order, long version, string erp) =>
+        $$$"""{"job":{"id":"{{{order}}}"},"sentRequest":{"version":{{{version}}}},"sentOrder":{"id":"{{{order}}}","code":"{{{erp}}}"}}""";
 
     private static Headers DeadLetterHeaders(string version) => new()
     {
         { "ce_specversion", "1.0"u8.ToArray() },
         { "ce_id", Encoding.UTF8.GetBytes(Guid.NewGuid().ToString("D")) },
         { "ce_source", "sil"u8.ToArray() },
-        { "ce_type", "sil.solicitud.orden-transporte-emitida"u8.ToArray() },
+        { "ce_type", "sil.job.service-order-sent"u8.ToArray() },
         { "ce_time", "2026-11-18T12:00:00Z"u8.ToArray() },
         { "content-type", "application/json"u8.ToArray() },
         { "traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"u8.ToArray() },

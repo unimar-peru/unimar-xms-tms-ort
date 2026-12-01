@@ -26,7 +26,7 @@ public enum SkipReason
     /// <summary>La cola de errores no dice de qué topic vino (falta <c>unimar.dlq.source-topic</c>).</summary>
     NoSourceTopic,
 
-    /// <summary>El topic de origen no es el de solicitudes de SIL: no es una orden de este flujo.</summary>
+    /// <summary>El topic de origen no es el de evento del expediente de SIL: no es una orden de este flujo.</summary>
     UnexpectedSourceTopic,
 }
 
@@ -82,11 +82,6 @@ public static class ReplayPlanner
             return ReplayDecision.Skip(SkipReason.NoKey);
         }
 
-        if (filter.Orders.Count > 0 && !filter.Orders.Contains(letter.KeyText!))
-        {
-            return ReplayDecision.Skip(SkipReason.OutsideFilter);
-        }
-
         return DecideByBody(letter, filter);
     }
 
@@ -99,9 +94,14 @@ public static class ReplayPlanner
         }
 
         var order = body.Order!;
-        if (!string.Equals(order.OrderId, letter.KeyText, StringComparison.Ordinal))
+        if (!string.Equals(order.JobId, letter.KeyText, StringComparison.Ordinal))
         {
             return ReplayDecision.Skip(SkipReason.KeyMismatch);
+        }
+
+        if (filter.Orders.Count > 0 && !filter.Orders.Contains(order.OrderId!))
+        {
+            return ReplayDecision.Skip(SkipReason.OutsideFilter);
         }
 
         if (filter.ErpCodes.Count > 0 && (order.ErpCode is null || !filter.ErpCodes.Contains(order.ErpCode)))
@@ -112,6 +112,9 @@ public static class ReplayPlanner
         return DecideBySource(letter, order);
     }
 
+    /// <summary>Topic de origen de las órdenes que se repiten: el de evento del expediente de SIL (D-055).</summary>
+    public const string OriginTopic = Application.Orders.ServiceOrderSentContract.Topic;
+
     private static ReplayDecision DecideBySource(DeadLetter letter, OrderBody order)
     {
         var source = letter.HeaderText(SourceTopicHeader);
@@ -120,7 +123,7 @@ public static class ReplayPlanner
             return ReplayDecision.Skip(SkipReason.NoSourceTopic);
         }
 
-        return string.Equals(source, Application.Orders.SilOrderSubscriptions.Topic, StringComparison.Ordinal)
+        return string.Equals(source, OriginTopic, StringComparison.Ordinal)
             ? new ReplayDecision(null, source, order.OrderId, order.ErpCode)
             : ReplayDecision.Skip(SkipReason.UnexpectedSourceTopic);
     }
@@ -150,11 +153,15 @@ public static class ReplayPlanner
     private sealed record BodyReading(SkipReason? Skip, OrderBody? Order);
 }
 
-/// <summary>Lo que la herramienta lee del cuerpo de una orden de SIL: solo <c>orderId</c>, <c>version</c> y <c>erpCodigo</c>; nada más se interpreta.</summary>
-internal sealed record OrderBody(string? OrderId, long Version, string? ErpCode)
+/// <summary>
+/// Lo que la herramienta lee del <c>ServiceOrderSent</c> de SIL (D-055): el expediente (<c>job.id</c>, la clave del registro), la orden
+/// (<c>sentOrder.id</c>), la versión de su solicitud (<c>sentRequest.version</c>) y el «Número ERP» (<c>sentOrder.code</c>); nada más se
+/// interpreta.
+/// </summary>
+internal sealed record OrderBody(string? JobId, string? OrderId, long Version, string? ErpCode)
 {
-    /// <summary>Hay id de orden y versión positiva.</summary>
-    public bool IsValid => !string.IsNullOrWhiteSpace(OrderId) && Version > 0;
+    /// <summary>Hay expediente, orden y versión positiva.</summary>
+    public bool IsValid => !string.IsNullOrWhiteSpace(JobId) && !string.IsNullOrWhiteSpace(OrderId) && Version > 0;
 
     /// <summary>Lee el cuerpo; <c>null</c> si no es un objeto JSON.</summary>
     public static OrderBody? TryRead(byte[] value)
@@ -164,7 +171,7 @@ internal sealed record OrderBody(string? OrderId, long Version, string? ErpCode)
             using var document = JsonDocument.Parse(value);
             var root = document.RootElement;
             return root.ValueKind == JsonValueKind.Object
-                ? new OrderBody(Text(root, "orderId"), Number(root, "version"), Text(root, "erpCodigo"))
+                ? new OrderBody(Text(root, "job", "id"), Text(root, "sentOrder", "id"), Number(root, "sentRequest", "version"), Text(root, "sentOrder", "code"))
                 : null;
         }
         catch (JsonException)
@@ -173,9 +180,12 @@ internal sealed record OrderBody(string? OrderId, long Version, string? ErpCode)
         }
     }
 
-    private static string? Text(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    private static JsonElement? Child(JsonElement root, string node, string name) =>
+        root.TryGetProperty(node, out var parent) && parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? value : null;
 
-    private static long Number(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) ? number : 0;
+    private static string? Text(JsonElement root, string node, string name) =>
+        Child(root, node, name) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+
+    private static long Number(JsonElement root, string node, string name) =>
+        Child(root, node, name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var number) ? number : 0;
 }

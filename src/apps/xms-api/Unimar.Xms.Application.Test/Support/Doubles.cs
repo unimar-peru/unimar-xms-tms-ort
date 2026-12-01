@@ -25,6 +25,9 @@ internal sealed class FixedTime(DateTimeOffset now) : TimeProvider
 
 internal sealed class InMemoryCorrelationStore : ICorrelationStore
 {
+    /// <summary>Los envíos registrados en la fase 1 (D-058), en la misma «unidad de trabajo».</summary>
+    public InMemoryDispatchStore Dispatches { get; } = new();
+
     private readonly List<OrderCorrelation> _rows = [];
 
     public int Saves { get; private set; }
@@ -91,7 +94,7 @@ internal static class OrderProcessors
         InMemoryShortTransaction transaction,
         (IResultPublisher Publisher, OrderPipeline Pipeline, TimeProvider Time) parts) =>
         new(
-            new OrderIntake(transaction, new OrderReservation(store, parts.Time, NullLogger<OrderReservation>.Instance)),
+            new OrderIntake(transaction, new OrderReservation(new ReservationStores(store, store.Dispatches), parts.Time, NullLogger<OrderReservation>.Instance)),
             parts.Pipeline,
             new OrderCompletion(transaction, new OutcomeRecorder(store, parts.Publisher, parts.Time)));
 }
@@ -104,9 +107,15 @@ internal sealed class NoStaleOrders : IStaleOrderReader
 
 internal sealed class RecordingPublisher : IResultPublisher
 {
-    public List<OrderDeliveryEvent> Staged { get; } = [];
+    public List<TmsOrderAcknowledgement> Staged { get; } = [];
 
-    public void Stage(OrderDeliveryEvent result) => Staged.Add(result);
+    public List<AcknowledgementTrace> Traces { get; } = [];
+
+    public void Stage(TmsOrderAcknowledgement acknowledgement, AcknowledgementTrace trace)
+    {
+        Staged.Add(acknowledgement);
+        Traces.Add(trace);
+    }
 }
 
 /// <summary>Un freno que cuenta las llamadas y las deja pasar (o falla como un circuito abierto).</summary>
@@ -221,7 +230,11 @@ internal static class Samples
             JsonDocument.Parse("{}").RootElement)
         {
             MessageId = Guid.NewGuid(),
+            Dispatch = new DispatchReference(DispatchId, "ECO_TEST", Guid.Parse("0193b500-7c2e-7a10-8b3c-4d5e6f708501"), erp),
         };
+
+    /// <summary>El <c>ce_id</c> del envío de las solicitudes de ejemplo.</summary>
+    public static readonly Guid DispatchId = Guid.Parse("0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9a01");
 }
 
 /// <summary>
@@ -248,4 +261,24 @@ internal static class ProxiedSteps
         public void OnExit(IJoinPoint joinPoint, string requestId) { }
         public void OnException(IJoinPoint joinPoint, string requestId, Exception ex) { }
     }
+}
+
+internal sealed class InMemoryDispatchStore : IDispatchStore
+{
+    public List<DispatchRecord> Rows { get; } = [];
+
+    public Task<DispatchRecord?> FindAsync(Guid dispatchId, CancellationToken cancellationToken) =>
+        Task.FromResult(Rows.SingleOrDefault(d => d.DispatchId == dispatchId));
+
+    public void Add(DispatchRecord dispatch) => Rows.Add(dispatch);
+}
+
+internal sealed class InMemoryCancellationStore : ICancellationStore
+{
+    public List<CancellationRecord> Rows { get; } = [];
+
+    public Task<CancellationRecord?> FindAsync(string idempotencyKey, CancellationToken cancellationToken) =>
+        Task.FromResult(Rows.SingleOrDefault(c => c.IdempotencyKey == idempotencyKey));
+
+    public void Add(CancellationRecord cancellation) => Rows.Add(cancellation);
 }

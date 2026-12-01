@@ -90,9 +90,17 @@ public interface IErrorClassifier
     ErrorClass Classify(Exception error);
 }
 
-/// <summary>Puerto «publicar resultado»: deja el resultado en el outbox, en la misma transacción que el efecto.</summary>
+/// <summary>
+/// Deja el acuse de ADR-0304 (D-057) en el outbox como parte del cambio en curso; NO guarda ni publica: lo confirma el
+/// <c>SaveChanges</c> de la transacción corta y lo publica el relay.
+/// </summary>
 public interface IResultPublisher
 {
-    /// <summary>Marca el resultado para publicarlo; no guarda ni publica (lo hace el relay tras el commit).</summary>
-    void Stage(OrderDeliveryEvent result);
+    /// <summary>Añade el acuse al cambio en curso con los atributos del adaptador y el localizador en las cabeceras.</summary>
+    void Stage(TmsOrderAcknowledgement acknowledgement, AcknowledgementTrace trace);
 }
+
+/// <summary>Lo que el acuse lleva en las cabeceras para la traza (nunca en el cuerpo): el adaptador y el localizador.</summary>
+/// <param name="Adapter">Adaptador que procesó la entrega.</param>
+/// <param name="Transaction">Localizador de la transacción.</param>
+public sealed record AcknowledgementTrace(Domain.Adapters.AdapterCode Adapter, Domain.Common.TransactionId Transaction);
