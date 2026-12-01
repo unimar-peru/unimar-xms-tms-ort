@@ -90,8 +90,9 @@ esperar_hasta "${XMS_ESPERA_TESTIGO_S:-240}" "el acuse del testigo $PREFIJO-FIN"
 
 echo "7/8 Verificación"
 # D-058: la anulación síncrona de ANULADA, como la pide SIL; su repetición con la misma clave devuelve lo guardado.
-CODIGO_ANULACION="$(anular "$PUERTO" ANULADA)"; CUERPO_ANULACION="$(cat "$ULTIMA_RESPUESTA")"
-CODIGO_REPETIDA="$(anular "$PUERTO" ANULADA)"
+RESPUESTA_ANULACION="$(mktemp -t xms-e2e-anulacion.XXXXXX)"
+CODIGO_ANULACION="$(anular "$PUERTO" ANULADA "$RESPUESTA_ANULACION")"; CUERPO_ANULACION="$(cat "$RESPUESTA_ANULACION")"
+CODIGO_REPETIDA="$(anular "$PUERTO" ANULADA "$RESPUESTA_ANULACION")"
 sleep 2   # el relay publica el acuse cancelled
 ACUSES="$(leer_topic "$TOPIC_ACUSES")"
 DLQ="$(leer_topic dlq.xms-lgw-ort-06)"

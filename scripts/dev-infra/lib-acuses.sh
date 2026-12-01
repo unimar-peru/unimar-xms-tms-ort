@@ -35,12 +35,11 @@ acuses_del_prefijo() { # todas las líneas de ACUSES de los envíos sembrados co
   printf '%s\n' "$ACUSES" | grep -F -f <(printf '%s\n' "$claves") || true
 }
 
-anular() { # anular <puerto> <caso> -> código HTTP de la anulación síncrona del primer envío del caso (D-058), cuerpo en ULTIMA_RESPUESTA
+anular() { # anular <puerto> <caso> <archivo> -> código HTTP de la anulación síncrona del primer envío del caso (D-058); el cuerpo queda en <archivo>
   local id erp
   id="$(ids_de "$2" | head -n1)"
   erp="$(erp_de "$2")"
-  ULTIMA_RESPUESTA="$(mktemp -t xms-e2e-anulacion.XXXXXX)"
-  curl -s -o "$ULTIMA_RESPUESTA" -w '%{http_code}' -X POST "http://127.0.0.1:$1/api/v1/tms/order-cancellations" \
+  curl -s -o "$3" -w '%{http_code}' -X POST "http://127.0.0.1:$1/api/v1/tms/order-cancellations" \
     -H "Idempotency-Key: $id" -H 'Content-Type: application/json' \
     -d "{\"dispatchId\":\"$id\",\"serviceOrderCode\":\"$erp\",\"serviceRequestCode\":\"SOL-1\",\"action\":\"C\",\"requestedBy\":\"e2e\"}"
 }
