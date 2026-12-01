@@ -41,22 +41,24 @@ public sealed class DispatchRecord
     /// <summary>Momento de la primera recepción.</summary>
     public DateTimeOffset ReceivedAt { get; private set; }
 
-    /// <summary>Registra un envío.</summary>
-    public static DispatchRecord Receive(DispatchFacts facts, string photo, DateTimeOffset now)
+    /// <summary>Registra un envío: su <c>ce_id</c>, la recepción de la orden y el instante; el sistema destino; y la foto.</summary>
+    public static DispatchRecord Receive(
+        (Guid DispatchId, OrderReceipt Receipt, DateTimeOffset At) delivery, (string Code, Guid MdmReferenceId) target, string photo)
     {
-        ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(delivery.Receipt);
+        ArgumentException.ThrowIfNullOrWhiteSpace(target.Code);
         ArgumentException.ThrowIfNullOrWhiteSpace(photo);
         return new DispatchRecord
         {
-            DispatchId = facts.DispatchId,
-            Adapter = facts.Receipt.Adapter,
-            OrderId = facts.Receipt.OrderId,
-            Version = facts.Receipt.Version,
-            ErpCodigo = facts.Receipt.ErpCodigo,
-            TargetSystemCode = facts.TargetSystemCode,
-            TargetSystemMdmReferenceId = facts.TargetSystemMdmReferenceId,
+            DispatchId = delivery.DispatchId,
+            Adapter = delivery.Receipt.Adapter,
+            OrderId = delivery.Receipt.OrderId,
+            Version = delivery.Receipt.Version,
+            ErpCodigo = delivery.Receipt.ErpCodigo,
+            TargetSystemCode = target.Code,
+            TargetSystemMdmReferenceId = target.MdmReferenceId,
             Photo = photo,
-            ReceivedAt = now,
+            ReceivedAt = delivery.At,
         };
     }
 
@@ -64,10 +66,3 @@ public sealed class DispatchRecord
     public bool IsAcceptedIn(OrderCorrelation? correlation) =>
         correlation is not null && correlation.Status == CorrelationStatus.Accepted && correlation.LastVersion == Version;
 }
-
-/// <summary>Lo que identifica un envío al registrarlo.</summary>
-/// <param name="DispatchId">El <c>ce_id</c>.</param>
-/// <param name="Receipt">La recepción de la orden.</param>
-/// <param name="TargetSystemCode">Código del sistema destino.</param>
-/// <param name="TargetSystemMdmReferenceId">Id del sistema destino en MDM.</param>
-public sealed record DispatchFacts(Guid DispatchId, OrderReceipt Receipt, string TargetSystemCode, Guid TargetSystemMdmReferenceId);

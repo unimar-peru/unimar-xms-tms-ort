@@ -28,7 +28,7 @@ public sealed class MigracionTest(SqlServerFixture fixture)
         var tables = await QueryAsync("SELECT CONCAT(s.name, '.', t.name) AS Value FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id");
 
         tables.Should().BeEquivalentTo(
-            "xms_correlation.OrderCorrelations", "xms_messaging.InboxMessages", "xms_messaging.OutboxMessages", "xms_messaging.__EFMigrationsHistory",
+            "xms_correlation.OrderCorrelations", "xms_correlation.Dispatches", "xms_correlation.Cancellations", "xms_messaging.InboxMessages", "xms_messaging.OutboxMessages", "xms_messaging.__EFMigrationsHistory",
             "xms_homologation.Equivalences", "xms_homologation.Locations");
     }
 

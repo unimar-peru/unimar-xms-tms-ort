@@ -118,7 +118,7 @@ public sealed class CancellationRecording(IShortTransaction transaction, Cancell
     {
         ArgumentNullException.ThrowIfNull(attempt);
         var dispatch = attempt.Dispatch;
-        var of = new CancellationOf(attempt.Command.IdempotencyKey, dispatch.DispatchId);
+        var of = (attempt.Command.IdempotencyKey, dispatch.DispatchId);
         var now = outbox.Now();
         var (record, answer) = attempt.Outcome switch
         {
@@ -143,10 +143,10 @@ public sealed class CancellationRecording(IShortTransaction transaction, Cancell
         return answer;
     }
 
-    private static (CancellationRecord, CancellationResult) Accepted(CancellationOf of, string? ort, DateTimeOffset now) =>
+    private static (CancellationRecord, CancellationResult) Accepted((string IdempotencyKey, Guid DispatchId) of, string? ort, DateTimeOffset now) =>
         (CancellationRecord.AcceptedBy(of, ort, now), new CancellationResult.Accepted(ort));
 
-    private static (CancellationRecord, CancellationResult) Rejected(CancellationOf of, OrderRejected rejected, DateTimeOffset now)
+    private static (CancellationRecord, CancellationResult) Rejected((string IdempotencyKey, Guid DispatchId) of, OrderRejected rejected, DateTimeOffset now)
     {
         var reason = TmsOrderAcknowledgementFactory.Sanitized(rejected.Reason) ?? rejected.Code;
         return (CancellationRecord.RejectedBy(of, (rejected.Code, reason), now), new CancellationResult.Rejected(rejected.Code, reason));

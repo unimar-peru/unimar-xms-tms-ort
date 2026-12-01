@@ -84,8 +84,8 @@ public sealed class OrderReservation(ReservationStores stores, TimeProvider time
             return;
         }
 
-        var facts = new DispatchFacts(dispatch.DispatchId, request.Receipt, dispatch.TargetSystemCode, dispatch.TargetSystemMdmReferenceId);
-        stores.Dispatches.Add(DispatchRecord.Receive(facts, photo.GetRawText(), now));
+        stores.Dispatches.Add(DispatchRecord.Receive(
+            (dispatch.DispatchId, request.Receipt, now), (dispatch.TargetSystemCode, dispatch.TargetSystemMdmReferenceId), photo.GetRawText()));
     }
 }
 

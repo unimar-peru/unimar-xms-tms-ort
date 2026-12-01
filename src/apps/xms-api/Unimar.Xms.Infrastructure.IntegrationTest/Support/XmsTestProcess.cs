@@ -60,13 +60,19 @@ internal static class XmsTestProcess
         return services.BuildServiceProvider();
     }
 
-    public static OrderRequest Request(string order, string erp, long version) => new(
-        new OrderReceipt(Eco, OrderId.Create(order).Value, OrderVersion.Create(version).Value, Tx, ErpCodigo.Create(erp).Value),
-        OrderAction.Upsert,
-        JsonDocument.Parse("{}").RootElement)
+    public static OrderRequest Request(string order, string erp, long version)
     {
-        MessageId = Guid.NewGuid(),
-    };
+        var id = Guid.NewGuid();
+        return new OrderRequest(
+            new OrderReceipt(Eco, OrderId.Create(order).Value, OrderVersion.Create(version).Value, Tx, ErpCodigo.Create(erp).Value),
+            OrderAction.Upsert,
+            JsonDocument.Parse("{}").RootElement)
+        {
+            MessageId = id,
+            // El acuse va con clave = dispatchId (D-057); para contar los de una orden, la traza del acuse lleva la orden.
+            Dispatch = new DispatchReference(id, "ECO_TEST", Guid.Parse("0193b500-7c2e-7a10-8b3c-4d5e6f708501"), order),
+        };
+    }
 
     private sealed class ThirdPartyModule(FakeThirdParty gateway) : IAdapterModule
     {

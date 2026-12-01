@@ -169,9 +169,9 @@ public sealed class OrderCancellationTest
     [Fact]
     public void El_registro_de_anulacion_exige_una_clave_acotada()
     {
-        FluentActions.Invoking(() => CancellationRecord.AcceptedBy(new CancellationOf(new string('k', 65), Guid.NewGuid()), null, DateTimeOffset.UnixEpoch))
+        FluentActions.Invoking(() => CancellationRecord.AcceptedBy((new string('k', 65), Guid.NewGuid()), null, DateTimeOffset.UnixEpoch))
             .Should().Throw<ArgumentOutOfRangeException>();
-        FluentActions.Invoking(() => CancellationRecord.AcceptedBy(new CancellationOf(" ", Guid.NewGuid()), null, DateTimeOffset.UnixEpoch))
+        FluentActions.Invoking(() => CancellationRecord.AcceptedBy((" ", Guid.NewGuid()), null, DateTimeOffset.UnixEpoch))
             .Should().Throw<ArgumentException>();
     }
 }

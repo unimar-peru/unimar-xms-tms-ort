@@ -36,11 +36,11 @@ public sealed class CancellationRecord
     public DateTimeOffset CreatedAt { get; private set; }
 
     /// <summary>Una anulación aceptada por el tercero.</summary>
-    public static CancellationRecord AcceptedBy(CancellationOf of, string? externalReference, DateTimeOffset now) =>
+    public static CancellationRecord AcceptedBy((string IdempotencyKey, Guid DispatchId) of, string? externalReference, DateTimeOffset now) =>
         new() { IdempotencyKey = Key(of.IdempotencyKey), DispatchId = of.DispatchId, Accepted = true, ExternalReference = externalReference, CreatedAt = now };
 
     /// <summary>Una anulación rechazada por el tercero, con su causa saneada.</summary>
-    public static CancellationRecord RejectedBy(CancellationOf of, (string Code, string Reason) cause, DateTimeOffset now) =>
+    public static CancellationRecord RejectedBy((string IdempotencyKey, Guid DispatchId) of, (string Code, string Reason) cause, DateTimeOffset now) =>
         new() { IdempotencyKey = Key(of.IdempotencyKey), DispatchId = of.DispatchId, ReasonCode = cause.Code, Reason = cause.Reason, CreatedAt = now };
 
     private static string Key(string key)
@@ -49,8 +49,3 @@ public sealed class CancellationRecord
         return key.Length <= KeyMaxLength ? key : throw new ArgumentOutOfRangeException(nameof(key), "La clave de idempotencia excede 64 caracteres.");
     }
 }
-
-/// <summary>De qué anulación se trata: su clave de idempotencia y el envío.</summary>
-/// <param name="IdempotencyKey">La clave.</param>
-/// <param name="DispatchId">El envío anulado.</param>
-public readonly record struct CancellationOf(string IdempotencyKey, Guid DispatchId);
