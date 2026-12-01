@@ -14,20 +14,31 @@ namespace Unimar.Xms.Infrastructure.Test.Messaging;
 
 public sealed class XmsMessagingTest
 {
-    [Fact]
-    public void Los_contratos_de_salida_van_al_topic_del_agregado_con_el_tipo_como_ce_type_y_la_orden_como_clave()
+    [Theory]
+    [InlineData("xms.tms-order.accepted")]
+    [InlineData("xms.tms-order.rejected")]
+    [InlineData("xms.tms-order.failed")]
+    [InlineData("xms.tms-order.cancelled")]
+    public void El_acuse_va_a_xms_tms_order_event_con_su_ce_type_y_el_dispatchId_como_clave(string type)
     {
         var registry = new IntegrationMessageRegistry().AddXmsContracts();
 
-        registry.TryGet(OrderDeliveryContract.AcceptedType, out var accepted).Should().BeTrue();
-        registry.TryGet(OrderDeliveryContract.RejectedType, out var rejected).Should().BeTrue();
-        accepted.Topic.Should().Be("xms.entrega-orden-transporte.evento");
-        rejected.Topic.Should().Be("xms.entrega-orden-transporte.evento");
-        var message = new OrderDeliveryAccepted("ORD-77", 1, "TX-2026-ABCDEFGH")
+        registry.TryGet(type, out var contract).Should().BeTrue();
+        contract.Topic.Should().Be("xms.tms-order.event");
+        contract.KeyFor(AckOf(type)).Should().Be("0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9a02");
+        registry.Registrations.Should().HaveCount(4);
+    }
+
+    private static TmsOrderAcknowledgement AckOf(string type)
+    {
+        var (id, target) = (Guid.Parse("0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9a02"), new TmsOrderTarget("LOGAWARE_TMS", Guid.NewGuid()));
+        return type switch
         {
-            AdapterCode = "ECO-TST-00", AdapterFamily = "ECO-TST", AdapterSystem = "ECO", OccurredAt = DateTimeOffset.UnixEpoch, OrtNumber = "O",
+            "xms.tms-order.accepted" => new TmsOrderAccepted { DispatchId = id, TargetSystem = target, OccurredAt = DateTimeOffset.UnixEpoch },
+            "xms.tms-order.rejected" => new TmsOrderRejected { DispatchId = id, TargetSystem = target, OccurredAt = DateTimeOffset.UnixEpoch },
+            "xms.tms-order.failed" => new TmsOrderFailed { DispatchId = id, TargetSystem = target, OccurredAt = DateTimeOffset.UnixEpoch },
+            _ => new TmsOrderCancelled { DispatchId = id, TargetSystem = target, OccurredAt = DateTimeOffset.UnixEpoch },
         };
-        accepted.KeyFor(message).Should().Be("ORD-77");
     }
 
     [Fact]
@@ -70,9 +81,9 @@ public sealed class XmsMessagingTest
         using var scope = provider.CreateScope();
 
         provider.GetRequiredService<IMessageFailureClassifier>().Should().BeOfType<XmsFailureClassifier>();
-        provider.GetRequiredService<IKafkaRecordProcessor>().Should().BeOfType<AdapterGroupRecordProcessor>();
+        provider.GetRequiredService<IKafkaRecordProcessor>().Should().BeOfType<FailureAcknowledgingProcessor>();
         provider.GetRequiredService<KafkaSubscriptionRegistry>().Subscriptions.Should().ContainSingle();
-        provider.GetRequiredService<IntegrationMessageRegistry>().Registrations.Should().HaveCount(2);
+        provider.GetRequiredService<IntegrationMessageRegistry>().Registrations.Should().HaveCount(4);
         scope.ServiceProvider.GetRequiredService<IResultPublisher>().Should().BeOfType<OutboxResultPublisher>();
         scope.ServiceProvider.GetRequiredService<OutboxWriter>().Should().NotBeNull();
         scope.ServiceProvider.GetRequiredService<XmsDbContext>().Should().NotBeNull();
@@ -100,58 +111,31 @@ public sealed class XmsMessagingTest
     }
 
     [Fact]
-    public void El_resultado_va_al_outbox_con_clave_topic_y_cabeceras_de_adaptador()
+    public void El_acuse_va_al_outbox_con_clave_topic_cabeceras_de_adaptador_y_el_cuerpo_de_ADR_0304_sin_omitir_nulos()
     {
         using var provider = TestHost.Services(TestHost.Config(withDatabase: true, ecoEnabled: true)).BuildServiceProvider();
         using var scope = provider.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<XmsDbContext>();
 
-        scope.ServiceProvider.GetRequiredService<IResultPublisher>().Stage(
-            new OrderDeliveryRejected("ORD-5", 3, "TX-2026-ABCDEFGH")
+        scope.ServiceProvider.GetRequiredService<IResultPublisher>().Stage(new TmsOrderRejected
             {
-                AdapterCode = "ECO-TST-00", AdapterFamily = "ECO-TST", AdapterSystem = "ECO", OccurredAt = DateTimeOffset.UnixEpoch, ReasonCode = "x", Reason = "y", Origin = "provider", Errors = [new DeliveryError("x", null, "y")],
-            });
+                DispatchId = Guid.Parse("0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9a02"), TargetSystem = new TmsOrderTarget("LOGAWARE_TMS", Guid.Parse("0193b500-7c2e-7a10-8b3c-4d5e6f708501")),
+                ServiceOrderCode = "OS-00012-01-02", ReasonCode = "a.1", Reason = "a.1: Uno; a.2: Dos", OccurredAt = DateTimeOffset.UnixEpoch,
+            }, new AcknowledgementTrace(Domain.Adapters.AdapterCode.Parse("ECO-TST-00"), Domain.Common.TransactionId.Create("TX-2026-ABCDEFGH").Value));
 
         var row = context.ChangeTracker.Entries<OutboxMessageRecord>().Should().ContainSingle().Subject.Entity;
-        row.Topic.Should().Be("xms.entrega-orden-transporte.evento");
-        row.MessageKey.Should().Be("ORD-5");
-        row.MessageType.Should().Be("xms.entrega-orden-transporte.rechazada");
-        row.Payload.Should().Contain("\"adapterCode\":\"ECO-TST-00\"");
+        row.Topic.Should().Be("xms.tms-order.event");
+        row.MessageKey.Should().Be("0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9a02");
+        row.MessageType.Should().Be("xms.tms-order.rejected");
         row.Headers.Should().Contain("unimar.adapter.code").And.Contain("baggage").And.Contain("ce_source");
         row.Status.Should().Be("Pending");
-    }
-
-    [Fact]
-    public void El_rechazo_se_serializa_con_origen_errores_y_los_campos_de_siempre()
-    {
-        using var provider = TestHost.Services(TestHost.Config(withDatabase: true, ecoEnabled: true)).BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<XmsDbContext>();
-
-        scope.ServiceProvider.GetRequiredService<IResultPublisher>().Stage(
-            new OrderDeliveryRejected("ORD-5", 3, "TX-2026-ABCDEFGH")
-            {
-                AdapterCode = "ECO-TST-00", AdapterFamily = "ECO-TST", AdapterSystem = "ECO", ErpCodigo = "ERP-1",
-                OccurredAt = DateTimeOffset.UnixEpoch, ReasonCode = "a.1", Reason = "Uno; Dos", Origin = "xms-validation",
-                Errors = [new DeliveryError("a.1", "campoUno", "Uno"), new DeliveryError("a.2", null, "Dos")],
-            });
-
-        var row = context.ChangeTracker.Entries<OutboxMessageRecord>().Should().ContainSingle().Subject.Entity;
         using var document = System.Text.Json.JsonDocument.Parse(row.Payload);
         var body = document.RootElement;
-        body.GetProperty("reasonCode").GetString().Should().Be("a.1", "compatibilidad hacia atrás");
-        body.GetProperty("reason").GetString().Should().Be("Uno; Dos", "compatibilidad hacia atrás");
-        body.GetProperty("orderId").GetString().Should().Be("ORD-5");
-        body.GetProperty("version").GetInt64().Should().Be(3);
-        body.GetProperty("transactionId").GetString().Should().Be("TX-2026-ABCDEFGH");
-        body.GetProperty("erpCodigo").GetString().Should().Be("ERP-1");
-        body.TryGetProperty("occurredAt", out _).Should().BeTrue();
-        body.GetProperty("origin").GetString().Should().Be("xms-validation");
-        var errors = body.GetProperty("errors").EnumerateArray().ToList();
-        errors.Should().HaveCount(2);
-        errors[0].GetProperty("code").GetString().Should().Be("a.1");
-        errors[0].GetProperty("field").GetString().Should().Be("campoUno");
-        errors[0].GetProperty("message").GetString().Should().Be("Uno");
-        errors[1].TryGetProperty("field", out _).Should().BeFalse("un campo ausente se omite");
+        body.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
+            "schemaVersion", "dispatchId", "result", "targetSystem", "serviceOrderCode", "externalReference", "reasonCode", "reason", "occurredAt");
+        body.GetProperty("result").GetString().Should().Be("REJECTED");
+        body.GetProperty("externalReference").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null, "los nulos viajan: SIL lee el cuerpo completo");
+        body.GetProperty("targetSystem").GetProperty("code").GetString().Should().Be("LOGAWARE_TMS");
+        body.TryGetProperty("adapterCode", out _).Should().BeFalse("el adaptador va en las cabeceras, no en el cuerpo del contrato");
     }
 }

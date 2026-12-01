@@ -151,6 +151,19 @@ public static class OrderRequestFactory
         });
     }
 
+    /// <summary>
+    /// El envío de un mensaje que va a la DLQ, para su acuse <c>failed</c>: con su <c>ce_id</c> y su sistema destino, aunque la orden no sea
+    /// válida. <c>null</c> si el mensaje no trae <c>dispatch.targetSystem</c>.
+    /// </summary>
+    public static DispatchReference? DispatchOf(ServiceOrderSent message, Guid messageId)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        var target = message.Dispatch?.TargetSystem;
+        return string.IsNullOrWhiteSpace(target?.Code)
+            ? null
+            : new DispatchReference(messageId, target.Code, target.MdmReferenceId, ServiceOrderSentPhoto.Text(message.SentOrder, "code"));
+    }
+
     private sealed record Parts(string OrderId, string? OrderCode, long RequestVersion, int Sequence, string TargetCode, Guid TargetMdmId)
     {
         public static Parts? Of(ServiceOrderSent message)

@@ -49,13 +49,22 @@ public static class XmsMessaging
     /// <summary>Techo de reintentos en sitio por orden (D-008).</summary>
     public const int InPlaceRetries = 3;
 
-    /// <summary>Contratos de salida: <c>ce_type</c> = tipo del evento, clave = id de la orden (ADR-0249 D4, D-009).</summary>
+    /// <summary>Clave del acuse: el <c>dispatchId</c> en formato «D» (ADR-0304 D3, D-057).</summary>
+    public static string KeyOf(TmsOrderAcknowledgement acknowledgement)
+    {
+        ArgumentNullException.ThrowIfNull(acknowledgement);
+        return acknowledgement.DispatchId.ToString("D");
+    }
+
+    /// <summary>Contratos de salida: el acuse de ADR-0304 con sus cuatro <c>ce_type</c>, clave = <c>dispatchId</c> (D-057).</summary>
     public static IntegrationMessageRegistry AddXmsContracts(this IntegrationMessageRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
         return registry
-            .AddKafka<OrderDeliveryAccepted>(OrderDeliveryContract.AcceptedType, OrderDeliveryContract.Topic, message => message.OrderId)
-            .AddKafka<OrderDeliveryRejected>(OrderDeliveryContract.RejectedType, OrderDeliveryContract.Topic, message => message.OrderId);
+            .AddKafka<TmsOrderAccepted>(TmsOrderAcknowledgementContract.AcceptedType, TmsOrderAcknowledgementContract.Topic, KeyOf)
+            .AddKafka<TmsOrderRejected>(TmsOrderAcknowledgementContract.RejectedType, TmsOrderAcknowledgementContract.Topic, KeyOf)
+            .AddKafka<TmsOrderFailed>(TmsOrderAcknowledgementContract.FailedType, TmsOrderAcknowledgementContract.Topic, KeyOf)
+            .AddKafka<TmsOrderCancelled>(TmsOrderAcknowledgementContract.CancelledType, TmsOrderAcknowledgementContract.Topic, KeyOf);
     }
 
     /// <summary>
@@ -105,8 +114,13 @@ public static class XmsMessaging
         services.TryAddSingleton<IMessagingFeature>(XmsMessagingFeature.Instance);
         services.TryAddSingleton<IMessageFailureClassifier, XmsFailureClassifier>();
         services.TryAddSingleton<ConsumptionGuard>();
-        services.TryAddSingleton<IKafkaRecordProcessor>(sp => new AdapterGroupRecordProcessor(
-            sp.GetRequiredService<KafkaMessageProcessor>(), sp.GetRequiredService<ConsumptionGuard>(), sp.GetRequiredService<IConsumptionScope>()));
+        // D-057: por fuera, el acuse failed antes de la DLQ; por dentro, el adaptador del grupo y el localizador.
+        services.TryAddSingleton<DeadLetterPolicy>();
+        services.TryAddSingleton<DeadLetterAcknowledger>();
+        services.TryAddSingleton<IKafkaRecordProcessor>(sp => new FailureAcknowledgingProcessor(
+            new AdapterGroupRecordProcessor(
+                sp.GetRequiredService<KafkaMessageProcessor>(), sp.GetRequiredService<ConsumptionGuard>(), sp.GetRequiredService<IConsumptionScope>()),
+            sp.GetRequiredService<DeadLetterAcknowledger>()));
         services.AddScoped<IResultPublisher, OutboxResultPublisher>();
         services.AddSingleton<IReadinessProbe, KafkaReadinessProbe>();
 

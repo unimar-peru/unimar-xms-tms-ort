@@ -44,7 +44,7 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
     {
         var sentinel = Seeds.NewOrderId();
         await broker.PublishAsync(Seeds.Issued(sentinel, 1));
-        (await broker.ReadAsync(OrderDeliveryContract.Topic, sentinel, 1)).Should().HaveCount(1, "el testigo cierra la tanda");
+        (await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, sentinel, 1)).Should().HaveCount(1, "el testigo cierra la tanda");
     }
 
     [Fact]
@@ -66,10 +66,10 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         var order = Seeds.NewOrderId();
         await broker.PublishAsync(Seeds.Issued(order, 1) with { TransactionId = "TX-2026-E2EE2E01" });
 
-        var acks = await broker.ReadAsync(OrderDeliveryContract.Topic, order, 1);
+        var acks = await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 1);
 
         var ack = acks.Should().ContainSingle().Subject;
-        Header(ack, "ce_type").Should().Be(OrderDeliveryContract.AcceptedType);
+        Header(ack, "ce_type").Should().Be(TmsOrderAcknowledgementContract.AcceptedType);
         Header(ack, "ce_source").Should().Be("xms");
         Header(ack, "unimar.adapter.code").Should().Be("ECO-TST-00");
         Header(ack, "unimar.adapter.family").Should().Be("ECO-TST");
@@ -78,9 +78,10 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         Header(ack, "baggage").Should().Contain("unimar.transaction.id=TX-2026-E2EE2E01");
         Header(ack, "traceparent").Should().NotBeNullOrEmpty();
         var body = Body(ack);
-        body.GetProperty("ortNumber").GetString().Should().Be($"ECO-{order}-{Seeds.Version(1)}");
-        body.GetProperty("adapterCode").GetString().Should().Be("ECO-TST-00");
-        body.GetProperty("transactionId").GetString().Should().Be("TX-2026-E2EE2E01");
+        body.GetProperty("externalReference").GetString().Should().Be($"ECO-{order}-{Seeds.Version(1)}");
+        body.GetProperty("result").GetString().Should().Be("ACCEPTED");
+        body.GetProperty("dispatchId").GetGuid().ToString("D").Should().Be(ack.Message.Key, "ADR-0304 D2.1: el acuse se correlaciona por el ce_id del envío");
+        body.GetProperty("targetSystem").GetProperty("code").GetString().Should().Be("ECO_TEST");
 
         var row = await CorrelationAsync(order);
         row.Status.Should().Be(CorrelationStatus.Accepted);
@@ -97,7 +98,7 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         var order = Seeds.NewOrderId();
         await broker.PublishAsync(Seeds.Issued(order, 1));
 
-        var ack = (await broker.ReadAsync(OrderDeliveryContract.Topic, order, 1)).Should().ContainSingle().Subject;
+        var ack = (await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 1)).Should().ContainSingle().Subject;
 
         Header(ack, "unimar.transaction.id").Should().MatchRegex("^TX-[0-9]{4}-[0-9A-Z]{8}$");
         (await CorrelationAsync(order)).TransactionId.Value.Should().Be(Header(ack, "unimar.transaction.id"));
@@ -109,12 +110,12 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         Require();
         var order = Seeds.NewOrderId();
         var first = await broker.PublishAsync(Seeds.Issued(order, 1));
-        await broker.ReadAsync(OrderDeliveryContract.Topic, order, 1);
+        await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 1);
 
         await broker.PublishAsync(Seeds.Issued(order, 1) with { MessageId = first });
         await DrainAsync();
 
-        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order).Should().HaveCount(1, "el inbox deduplica por ce_id");
+        broker.ReadUntilEnd(TmsOrderAcknowledgementContract.Topic, order).Should().HaveCount(1, "el inbox deduplica por ce_id");
     }
 
     [Theory]
@@ -125,12 +126,12 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         Require();
         var order = Seeds.NewOrderId();
         await broker.PublishAsync(Seeds.Issued(order, 2));
-        await broker.ReadAsync(OrderDeliveryContract.Topic, order, 1);
+        await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 1);
 
         await broker.PublishAsync(Seeds.Issued(order, version));
         await DrainAsync();
 
-        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order).Should().HaveCount(1);
+        broker.ReadUntilEnd(TmsOrderAcknowledgementContract.Topic, order).Should().HaveCount(1);
         (await CorrelationAsync(order)).LastVersion.Value.Should().Be(Seeds.Version(2));
     }
 
@@ -140,13 +141,13 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         Require();
         var order = Seeds.NewOrderId();
         await broker.PublishAsync(Seeds.Issued(order, 1));
-        await broker.ReadAsync(OrderDeliveryContract.Topic, order, 1);
+        await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 1);
 
         await broker.PublishAsync(Seeds.Issued(order, 2));
 
-        var acks = await broker.ReadAsync(OrderDeliveryContract.Topic, order, 2);
+        var acks = await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 2);
         acks.Should().HaveCount(2);
-        Body(acks[1]).GetProperty("version").GetInt64().Should().Be(Seeds.Version(2));
+        Body(acks[1]).GetProperty("externalReference").GetString().Should().EndWith($"-{Seeds.Version(2)}");
         (await CorrelationAsync(order)).LastVersion.Value.Should().Be(Seeds.Version(2));
     }
 
@@ -159,12 +160,11 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         var order = Seeds.NewOrderId();
         await broker.PublishAsync(Seeds.Issued(order, 1, mode));
 
-        var ack = (await broker.ReadAsync(OrderDeliveryContract.Topic, order, 1)).Should().ContainSingle().Subject;
+        var ack = (await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 1)).Should().ContainSingle().Subject;
 
-        Header(ack, "ce_type").Should().Be(OrderDeliveryContract.RejectedType);
+        Header(ack, "ce_type").Should().Be(TmsOrderAcknowledgementContract.RejectedType);
         Body(ack).GetProperty("reasonCode").GetString().Should().Be(reasonCode);
-        Body(ack).GetProperty("origin").GetString().Should().Be(origin, "el eco sigue funcionando y declara quién rechazó");
-        Body(ack).GetProperty("errors").EnumerateArray().Should().ContainSingle().Which.GetProperty("code").GetString().Should().Be(reasonCode);
+        Body(ack).GetProperty("result").GetString().Should().Be("REJECTED", $"rechaza {origin}");
         Body(ack).GetProperty("reason").GetString().Should().NotBeNullOrWhiteSpace();
         var row = await CorrelationAsync(order);
         row.Status.Should().Be(CorrelationStatus.Rejected);
@@ -180,7 +180,7 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         await DrainAsync();
 
         broker.ReadUntilEnd(BrokerEnvironment.DeadLetterTopic, order).Should().BeEmpty();
-        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order).Should().BeEmpty();
+        broker.ReadUntilEnd(TmsOrderAcknowledgementContract.Topic, order).Should().BeEmpty();
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         var dead = (await broker.ReadAsync(BrokerEnvironment.DeadLetterTopic, order, 1)).Should().ContainSingle().Subject;
 
         Header(dead, "unimar.dlq.attempts").Should().Be("4", "la ejecución inicial y tres reintentos en sitio (D-008)");
-        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order).Should().BeEmpty();
+        await FailedAckAsync(order, "xms.delivery.exhausted");
     }
 
     [Fact]
@@ -224,6 +224,17 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         var dead = (await broker.ReadAsync(BrokerEnvironment.DeadLetterTopic, order, 1)).Should().ContainSingle().Subject;
 
         Header(dead, "unimar.dlq.attempts").Should().Be("1");
+        await FailedAckAsync(order, "xms.delivery.permanent");
+    }
+
+    /// <summary>D-057: antes de la DLQ sale un único acuse failed con su causa.</summary>
+    private async Task FailedAckAsync(string order, string reasonCode)
+    {
+        var ack = (await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 1)).Should().ContainSingle().Subject;
+        Header(ack, "ce_type").Should().Be(TmsOrderAcknowledgementContract.FailedType);
+        Body(ack).GetProperty("result").GetString().Should().Be("FAILED");
+        Body(ack).GetProperty("reasonCode").GetString().Should().Be(reasonCode);
+        broker.ReadUntilEnd(TmsOrderAcknowledgementContract.Topic, order).Should().ContainSingle("un solo acuse terminal por envío (ADR-0304 D2)");
     }
 
     [Fact]
@@ -254,6 +265,7 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
 
         Header(dead, "unimar.dlq.error-type").Should().Contain("InfrastructureFailureLimitExceeded");
         opened.Should().BeGreaterThan(0, "el circuit breaker del adaptador se abrió (unimar.resilience.circuit.opened)");
+        await FailedAckAsync(order, "xms.delivery.exhausted");
     }
 
     [Fact]
@@ -263,7 +275,7 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         broker.Host!.Sink.Clear();
         var order = Seeds.NewOrderId();
         await broker.PublishAsync(Seeds.Issued(order, 1));
-        await broker.ReadAsync(OrderDeliveryContract.Topic, order, 1);
+        await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 1);
 
         var events = broker.Host.Sink.Events.Where(e => e.RenderMessage().Contains(order, StringComparison.Ordinal)).ToList();
 

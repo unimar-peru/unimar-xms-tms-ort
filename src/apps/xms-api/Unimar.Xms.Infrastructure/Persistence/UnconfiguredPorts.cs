@@ -45,7 +45,7 @@ internal sealed class UnconfiguredShortTransaction : IShortTransaction
 /// <inheritdoc cref="UnconfiguredCorrelationStore"/>
 internal sealed class UnconfiguredResultPublisher : IResultPublisher
 {
-    public void Stage(OrderDeliveryEvent result) =>
+    public void Stage(TmsOrderAcknowledgement acknowledgement, AcknowledgementTrace trace) =>
         throw new InvalidOperationException("El outbox de XMS no está configurado (ConnectionStrings:Xms): no hay dónde dejar el resultado.");
 }
 

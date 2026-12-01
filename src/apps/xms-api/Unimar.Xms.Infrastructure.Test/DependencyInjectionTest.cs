@@ -19,7 +19,7 @@ public sealed class DependencyInjectionTest
         provider.GetRequiredService<IKeyedCircuitBreaker>().Should().BeOfType<PollyKeyedCircuitBreaker>("el breaker es el de la shell Resilience (D-045)");
         FluentActions.Invoking(() => scope.ServiceProvider.GetRequiredService<ICorrelationStore>().Add(null!))
             .Should().Throw<InvalidOperationException>().WithMessage("*ConnectionStrings:Xms*");
-        FluentActions.Invoking(() => scope.ServiceProvider.GetRequiredService<IResultPublisher>().Stage(null!))
+        FluentActions.Invoking(() => scope.ServiceProvider.GetRequiredService<IResultPublisher>().Stage(null!, null!))
             .Should().Throw<InvalidOperationException>().WithMessage("*ConnectionStrings:Xms*");
     }
 

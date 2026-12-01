@@ -29,7 +29,7 @@ public sealed class ReproceseDeLaColaDeErroresDeExtremoAExtremoTest(LogawareBrok
     {
         var sentinel = LogawareSeeds.NewOrderId();
         await broker.PublishAsync(LogawareSeeds.Issued(sentinel, LogawareSeeds.Erp("ACC"), 1));
-        (await broker.ReadAsync(OrderDeliveryContract.Topic, sentinel, 1)).Should().HaveCount(1, "el testigo cierra la tanda");
+        (await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, sentinel, 1)).Should().HaveCount(1, "el testigo cierra la tanda");
     }
 
     private async Task<(int Code, string Output)> ReplayAsync(string erp)
@@ -69,7 +69,8 @@ public sealed class ReproceseDeLaColaDeErroresDeExtremoAExtremoTest(LogawareBrok
     {
         Require();
         var (order, erp) = await OrderInTheDeadLetterQueueAsync(1);
-        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order).Should().BeEmpty("mientras LOGAWARE cae no hay resultado falso");
+        Header(broker.ReadUntilEnd(TmsOrderAcknowledgementContract.Topic, order).Should().ContainSingle("mientras LOGAWARE cae solo sale el acuse failed (D-057)").Subject, "ce_type")
+            .Should().Be(TmsOrderAcknowledgementContract.FailedType);
         broker.Simulator.State.Find(erp).Should().BeNull();
         broker.Simulator.State.Recover(erp);
         await Task.Delay(TimeSpan.FromMilliseconds(1500), Cancel);
@@ -78,8 +79,10 @@ public sealed class ReproceseDeLaColaDeErroresDeExtremoAExtremoTest(LogawareBrok
 
         code.Should().Be(0, output);
         output.Should().Contain($"republicado: orden={order} erpCodigo={erp} transactionId=TX-2026-0E0E0001").And.Contain("Republicados=1");
-        var ack = (await broker.ReadAsync(OrderDeliveryContract.Topic, order, 1)).Should().ContainSingle().Subject;
-        Header(ack, "ce_type").Should().Be(OrderDeliveryContract.AcceptedType);
+        var acks = await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 2);
+        acks.Should().HaveCount(2, "el failed de antes de la DLQ y el accepted del reproceso, tardío para SIL (ADR-0304 D4)");
+        var ack = acks[1];
+        Header(ack, "ce_type").Should().Be(TmsOrderAcknowledgementContract.AcceptedType);
         Header(ack, "unimar.transaction.id").Should().Be("TX-2026-0E0E0001", "el localizador viajó en las cabeceras repetidas");
         broker.Simulator.State.Find(erp)!.Submissions.Should().Be(1, "la orden se aplicó una sola vez en el tercero");
         await using (var db = broker.CreateContext())
@@ -94,7 +97,7 @@ public sealed class ReproceseDeLaColaDeErroresDeExtremoAExtremoTest(LogawareBrok
 
         again.Should().Be(0);
         await DrainAsync();
-        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order).Should().ContainSingle("ya aplicada: la repetición no vuelve a publicar un resultado");
+        broker.ReadUntilEnd(TmsOrderAcknowledgementContract.Topic, order).Should().HaveCount(2, "ya aplicada: la repetición no vuelve a publicar un resultado");
         broker.Simulator.State.Find(erp)!.Submissions.Should().Be(1, "ni vuelve a llamar al tercero");
     }
 
@@ -106,14 +109,14 @@ public sealed class ReproceseDeLaColaDeErroresDeExtremoAExtremoTest(LogawareBrok
         broker.Simulator.State.Recover(erp);
         await Task.Delay(TimeSpan.FromMilliseconds(1500), Cancel);
         await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 2));
-        (await broker.ReadAsync(OrderDeliveryContract.Topic, order, 1)).Should().ContainSingle("la versión 2 llegó después y se aplicó");
+        (await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 2)).Should().HaveCount(2, "el failed de la versión 1 y el accepted de la 2");
         var calls = broker.Simulator.State.CallsOf(erp);
 
         var (code, output) = await ReplayAsync(erp);
 
         code.Should().Be(0, output);
         await DrainAsync();
-        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order).Should().ContainSingle("la versión 1 repetida es menor que la 2 y se descarta sin acuse");
+        broker.ReadUntilEnd(TmsOrderAcknowledgementContract.Topic, order).Should().HaveCount(2, "la versión 1 repetida es menor que la 2 y se descarta sin acuse");
         broker.Simulator.State.CallsOf(erp).Should().Be(calls, "no hay llamada nueva a LOGAWARE");
     }
 }

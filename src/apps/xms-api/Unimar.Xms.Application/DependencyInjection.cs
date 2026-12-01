@@ -53,6 +53,8 @@ public static class DependencyInjection
         services.TryAddSingleton<StaleOrderMonitor>();
         services.TryAddScoped<StaleOrderSweeper>();
         services.TryAddSingleton<DispatchRouting>();
+        services.TryAddScoped<AcknowledgementOutbox>();
+        services.TryAddScoped<DeliveryFailures>();
         services.TryAddScoped<IIntegrationEventHandler<ServiceOrderSent>, ServiceOrderSentHandler>();
         return services;
     }

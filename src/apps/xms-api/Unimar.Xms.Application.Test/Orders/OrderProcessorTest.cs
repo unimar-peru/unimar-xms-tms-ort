@@ -56,7 +56,7 @@ public sealed class OrderProcessorTest
         row.TransactionId.Should().Be(Samples.Tx);
         harness.Store.Saves.Should().Be(2, "una al reservar y otra al registrar el resultado");
         harness.Transaction.Runs.Should().Be(2, "dos transacciones cortas: reservar y cerrar");
-        harness.Publisher.Staged.Should().ContainSingle().Which.Should().BeOfType<OrderDeliveryAccepted>();
+        harness.Publisher.Staged.Should().ContainSingle().Which.Should().BeOfType<TmsOrderAccepted>();
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class OrderProcessorTest
 
         harness.Store.Rows.Single().Status.Should().Be(CorrelationStatus.Rejected);
         harness.Store.Rows.Single().RejectionCode.Should().Be("catalog.missing");
-        harness.Publisher.Staged.Single().Should().BeOfType<OrderDeliveryRejected>().Which.ReasonCode.Should().Be("catalog.missing");
+        harness.Publisher.Staged.Single().Should().BeOfType<TmsOrderRejected>().Which.ReasonCode.Should().Be("catalog.missing");
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class OrderProcessorTest
         var row = harness.Store.Rows.Should().ContainSingle().Subject;
         row.Status.Should().Be(CorrelationStatus.Accepted);
         row.OrtNumber.Should().BeNull();
-        harness.Publisher.Staged.Should().ContainSingle().Which.Should().BeOfType<OrderDeliveryAccepted>().Which.OrtNumber.Should().BeNull();
+        harness.Publisher.Staged.Should().ContainSingle().Which.Should().BeOfType<TmsOrderAccepted>().Which.ExternalReference.Should().BeNull();
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class OrderProcessorTest
 
         gateway.Sent.Should().Be(1, "se repite la llamada, idempotente por erpCodigo en el tercero");
         restarted.Store.Rows.Single().Status.Should().Be(CorrelationStatus.Accepted);
-        restarted.Publisher.Staged.Should().ContainSingle("un solo resultado publicado").Which.Should().BeOfType<OrderDeliveryAccepted>();
+        restarted.Publisher.Staged.Should().ContainSingle("un solo resultado publicado").Which.Should().BeOfType<TmsOrderAccepted>();
         restarted.Transaction.Inbox.Should().ContainSingle();
     }
 
@@ -247,7 +247,7 @@ public sealed class OrderProcessorTest
         var row = store.Rows.Single();
         row.LastVersion.Value.Should().Be(2);
         row.OrtNumber.Should().Be("ORT-NEW");
-        publisher.Staged.Should().ContainSingle().Which.Version.Should().Be(2);
+        publisher.Staged.Should().ContainSingle().Which.ExternalReference.Should().Be("ORT-NEW", "solo sale el acuse de la versión 2");
     }
 
     [Fact]

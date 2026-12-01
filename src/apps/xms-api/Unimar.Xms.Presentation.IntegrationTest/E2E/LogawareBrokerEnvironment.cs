@@ -91,7 +91,7 @@ public class LogawareBrokerEnvironment : BrokerEnvironment
         _openTransactionsWhenCalled[erpCodigo] = open;
     }
 
-    protected override string[] TopicsToCreate => [ServiceOrderSentContract.Topic, OrderDeliveryContract.Topic, LogawareDeadLetterTopic];
+    protected override string[] TopicsToCreate => [ServiceOrderSentContract.Topic, TmsOrderAcknowledgementContract.Topic, LogawareDeadLetterTopic];
 
     public override async ValueTask InitializeAsync()
     {

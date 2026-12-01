@@ -87,7 +87,7 @@ public sealed class DosReplicasDeExtremoAExtremoTest(DosReplicasBrokerEnvironmen
         IsLeader(second).Should().BeFalse("la segunda espera SIN consumir");
         var order1 = Seeds.NewOrderId();
         await broker.PublishAsync(Seeds.Issued(order1, 1));
-        (await broker.ReadAsync(OrderDeliveryContract.Topic, order1, 1)).Should().HaveCount(1);
+        (await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order1, 1)).Should().HaveCount(1);
         (await MembersAsync()).Should().Be(1, "un solo consumidor en el grupo del adaptador aunque haya dos réplicas");
 
         await KillLeaderSessionAsync();
@@ -96,9 +96,9 @@ public sealed class DosReplicasDeExtremoAExtremoTest(DosReplicasBrokerEnvironmen
         IsLeader(first).Should().BeFalse("la primera notó la pérdida y dejó de consumir");
         var order2 = Seeds.NewOrderId();
         await broker.PublishAsync(Seeds.Issued(order2, 1));
-        (await broker.ReadAsync(OrderDeliveryContract.Topic, order2, 1)).Should().HaveCount(1, "la nueva líder consume la orden");
+        (await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order2, 1)).Should().HaveCount(1, "la nueva líder consume la orden");
         (await MembersAsync()).Should().Be(1, "la anterior cerró su consumidor antes de que la nueva arrancara el suyo");
-        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order1).Should().HaveCount(1);
-        broker.ReadUntilEnd(OrderDeliveryContract.Topic, order2).Should().HaveCount(1);
+        broker.ReadUntilEnd(TmsOrderAcknowledgementContract.Topic, order1).Should().HaveCount(1);
+        broker.ReadUntilEnd(TmsOrderAcknowledgementContract.Topic, order2).Should().HaveCount(1);
     }
 }

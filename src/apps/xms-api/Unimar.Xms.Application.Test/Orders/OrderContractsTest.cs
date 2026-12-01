@@ -81,9 +81,11 @@ public sealed class OrderContractsTest
     {
         ServiceOrderSentContract.Topic.Should().Be("sil.job.event");
         ServiceOrderSentContract.EventType.Should().Be("sil.job.service-order-sent");
-        OrderDeliveryContract.Topic.Should().Be("xms.entrega-orden-transporte.evento");
-        OrderDeliveryContract.AcceptedType.Should().Be("xms.entrega-orden-transporte.aceptada");
-        OrderDeliveryContract.RejectedType.Should().Be("xms.entrega-orden-transporte.rechazada");
+        TmsOrderAcknowledgementContract.Topic.Should().Be("xms.tms-order.event");
+        TmsOrderAcknowledgementContract.AcceptedType.Should().Be("xms.tms-order.accepted");
+        TmsOrderAcknowledgementContract.RejectedType.Should().Be("xms.tms-order.rejected");
+        TmsOrderAcknowledgementContract.FailedType.Should().Be("xms.tms-order.failed");
+        TmsOrderAcknowledgementContract.CancelledType.Should().Be("xms.tms-order.cancelled");
     }
 
     [Fact]
@@ -98,46 +100,73 @@ public sealed class OrderContractsTest
         photo.GetProperty("dispatch").GetProperty("targetSystem").GetProperty("code").GetString().Should().Be("ECO_TEST");
     }
 
+    private static DispatchReference Dispatch => Samples.Request().Dispatch!;
+
     [Fact]
-    public void El_acuse_lleva_el_codigo_la_familia_y_el_sistema_del_adaptador()
+    public void El_acuse_aceptado_lleva_el_envio_el_sistema_destino_el_numero_ERP_y_la_ORT()
     {
         var now = new DateTimeOffset(2026, 11, 17, 10, 0, 0, TimeSpan.Zero);
 
-        var delivery = OrderDeliveryFactory.From(Samples.Request(), new OrderAccepted("ORT-5"), now);
+        var ack = TmsOrderAcknowledgementFactory.From(Dispatch, new OrderAccepted("ORT-5"), now);
 
-        var accepted = delivery.Should().BeOfType<OrderDeliveryAccepted>().Subject;
-        accepted.OrtNumber.Should().Be("ORT-5");
-        accepted.AdapterCode.Should().Be("ECO-TST-00");
-        accepted.AdapterFamily.Should().Be("ECO-TST");
-        accepted.AdapterSystem.Should().Be("ECO");
-        accepted.TransactionId.Should().Be(Samples.Tx.Value);
-        accepted.ErpCodigo.Should().Be("ERP-1");
+        var accepted = ack.Should().BeOfType<TmsOrderAccepted>().Subject;
+        accepted.SchemaVersion.Should().Be(1);
+        accepted.Result.Should().Be("ACCEPTED");
+        accepted.DispatchId.Should().Be(Samples.DispatchId);
+        accepted.TargetSystem.Should().Be(new TmsOrderTarget("ECO_TEST", Guid.Parse("0193b500-7c2e-7a10-8b3c-4d5e6f708501")));
+        accepted.ServiceOrderCode.Should().Be("ERP-1");
+        accepted.ExternalReference.Should().Be("ORT-5");
+        accepted.ReasonCode.Should().BeNull();
+        accepted.Reason.Should().BeNull();
         accepted.OccurredAt.Should().Be(now);
     }
 
     [Fact]
-    public void El_rechazo_lleva_el_motivo()
+    public void El_rechazo_lleva_el_codigo_del_primer_error_y_un_motivo_que_reune_todos_en_una_linea()
     {
-        var delivery = OrderDeliveryFactory.From(Samples.Request(erp: null), new OrderRejected("x.y", "motivo", RejectionOrigin.XmsValidation), DateTimeOffset.UnixEpoch);
+        var summary = new Error("a.1", "Uno; Dos", "campoUno") { Findings = [new Error("a.1", "Uno", "campoUno"), new Error("a.2", "Dos\nsalto")] };
 
-        var rejected = delivery.Should().BeOfType<OrderDeliveryRejected>().Subject;
-        rejected.ReasonCode.Should().Be("x.y");
-        rejected.Reason.Should().Be("motivo");
-        rejected.ErpCodigo.Should().BeNull();
+        var ack = TmsOrderAcknowledgementFactory.From(Dispatch, OrderRejected.From(summary, RejectionOrigin.XmsHomologation), DateTimeOffset.UnixEpoch);
+
+        var rejected = ack.Should().BeOfType<TmsOrderRejected>().Subject;
+        rejected.Result.Should().Be("REJECTED");
+        rejected.ReasonCode.Should().Be("a.1");
+        rejected.Reason.Should().Be("a.1: Uno (campoUno); a.2: Dos salto");
+        rejected.ExternalReference.Should().BeNull();
     }
 
     [Fact]
-    public void El_rechazo_lleva_el_origen_y_todos_los_errores_y_conserva_codigo_y_motivo()
+    public void Un_rechazo_simple_lleva_su_motivo_y_todo_se_acota_a_los_largos_del_contrato()
     {
-        var summary = new Error("a.1", "Uno; Dos", "campoUno") { Findings = [new Error("a.1", "Uno", "campoUno"), new Error("a.2", "Dos")] };
+        var ack = TmsOrderAcknowledgementFactory.From(Dispatch, new OrderRejected(new string('c', 80), new string('m', 900), RejectionOrigin.Provider), DateTimeOffset.UnixEpoch);
 
-        var delivery = OrderDeliveryFactory.From(Samples.Request(), OrderRejected.From(summary, RejectionOrigin.XmsHomologation), DateTimeOffset.UnixEpoch);
+        ack.ReasonCode.Should().HaveLength(60);
+        ack.Reason.Should().HaveLength(500);
+        TmsOrderAcknowledgementFactory.From(Dispatch, new OrderAccepted(new string('o', 70)), DateTimeOffset.UnixEpoch).ExternalReference.Should().HaveLength(60);
+        TmsOrderAcknowledgementFactory.Sanitized("  ").Should().BeNull();
+    }
 
-        var rejected = delivery.Should().BeOfType<OrderDeliveryRejected>().Subject;
-        rejected.Origin.Should().Be("xms-homologation");
-        rejected.Errors.Should().Equal(new DeliveryError("a.1", "campoUno", "Uno"), new DeliveryError("a.2", null, "Dos"));
-        rejected.ReasonCode.Should().Be("a.1");
-        rejected.Reason.Should().Be("Uno; Dos");
+    [Theory]
+    [InlineData(true, "xms.delivery.permanent")]
+    [InlineData(false, "xms.delivery.exhausted")]
+    public void El_acuse_failed_dice_si_la_entrega_es_permanente_o_agoto_los_reintentos(bool permanent, string code)
+    {
+        var failed = TmsOrderAcknowledgementFactory.Failed(Dispatch, permanent, DateTimeOffset.UnixEpoch);
+
+        failed.Result.Should().Be("FAILED");
+        failed.ReasonCode.Should().Be(code);
+        failed.Reason.Should().NotBeNullOrWhiteSpace();
+        failed.ExternalReference.Should().BeNull();
+    }
+
+    [Fact]
+    public void El_acuse_cancelled_lleva_la_ORT_y_ningun_motivo()
+    {
+        var cancelled = TmsOrderAcknowledgementFactory.Cancelled(Dispatch, "ORT-9", DateTimeOffset.UnixEpoch);
+
+        cancelled.Result.Should().Be("CANCELLED");
+        cancelled.ExternalReference.Should().Be("ORT-9");
+        cancelled.ReasonCode.Should().BeNull();
     }
 
     [Fact]
@@ -146,14 +175,23 @@ public sealed class OrderContractsTest
         var rejected = new OrderRejected("x.y", "motivo", RejectionOrigin.Provider);
 
         rejected.Errors.Should().ContainSingle().Which.Should().Be(new Error("x.y", "motivo"));
-        OrderDeliveryFactory.From(Samples.Request(), rejected, DateTimeOffset.UnixEpoch)
-            .Should().BeOfType<OrderDeliveryRejected>().Which.Origin.Should().Be("provider");
+        TmsOrderAcknowledgementFactory.From(Dispatch, rejected, DateTimeOffset.UnixEpoch).Reason.Should().Be("motivo");
+    }
+
+    [Fact]
+    public void El_envio_de_un_mensaje_para_su_acuse_failed_sale_aunque_la_orden_no_sea_valida()
+    {
+        var id = Guid.NewGuid();
+
+        OrderRequestFactory.DispatchOf(SentMessages.Sent(new() { OrderId = string.Empty, Code = "OS-1" }), id)
+            .Should().Be(new DispatchReference(id, "ECO_TEST", SentMessages.TargetMdmId, "OS-1"));
+        OrderRequestFactory.DispatchOf(SentMessages.Sent(new() { Target = null }), id).Should().BeNull();
     }
 
     [Fact]
     public void Un_desenlace_desconocido_no_se_traduce()
     {
-        FluentActions.Invoking(() => OrderDeliveryFactory.From(Samples.Request(), new UnknownOutcome(), DateTimeOffset.UnixEpoch))
+        FluentActions.Invoking(() => TmsOrderAcknowledgementFactory.From(Dispatch, new UnknownOutcome(), DateTimeOffset.UnixEpoch))
             .Should().Throw<ArgumentOutOfRangeException>();
     }
 

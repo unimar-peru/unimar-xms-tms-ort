@@ -42,8 +42,8 @@ public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecord
 }
 
 /// <summary>
-/// Cuerpo de la fase 3, que corre dentro de la transacción corta: anota el desenlace en la correlación y deja el resultado en el
-/// outbox, SOLO si la versión sigue «en curso». Si una versión posterior la reemplazó mientras se llamaba al tercero, o ya tiene
+/// Cuerpo de la fase 3, que corre dentro de la transacción corta: anota el desenlace en la correlación y deja el acuse de ADR-0304
+/// en el outbox, SOLO si la versión sigue «en curso». Si una versión posterior la reemplazó mientras se llamaba al tercero, o ya tiene
 /// resultado, no se anota ni se publica nada: el resultado de una versión sale una sola vez aunque la llamada se haya repetido.
 /// </summary>
 public sealed class OutcomeRecorder(ICorrelationStore store, IResultPublisher publisher, TimeProvider time)
@@ -60,7 +60,9 @@ public sealed class OutcomeRecorder(ICorrelationStore store, IResultPublisher pu
 
         var now = time.GetUtcNow();
         Apply(correlation, outcome, now);
-        publisher.Stage(OrderDeliveryFactory.From(request, outcome, now));
+        var dispatch = request.Dispatch
+            ?? throw new InvalidOperationException("La solicitud no trae el envío de SIL: sin él no hay acuse (ADR-0304 D2).");
+        publisher.Stage(TmsOrderAcknowledgementFactory.From(dispatch, outcome, now), new AcknowledgementTrace(receipt.Adapter, receipt.TransactionId));
         await store.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }

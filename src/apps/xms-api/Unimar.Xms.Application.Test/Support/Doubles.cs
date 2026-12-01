@@ -104,9 +104,15 @@ internal sealed class NoStaleOrders : IStaleOrderReader
 
 internal sealed class RecordingPublisher : IResultPublisher
 {
-    public List<OrderDeliveryEvent> Staged { get; } = [];
+    public List<TmsOrderAcknowledgement> Staged { get; } = [];
 
-    public void Stage(OrderDeliveryEvent result) => Staged.Add(result);
+    public List<AcknowledgementTrace> Traces { get; } = [];
+
+    public void Stage(TmsOrderAcknowledgement acknowledgement, AcknowledgementTrace trace)
+    {
+        Staged.Add(acknowledgement);
+        Traces.Add(trace);
+    }
 }
 
 /// <summary>Un freno que cuenta las llamadas y las deja pasar (o falla como un circuito abierto).</summary>
@@ -221,7 +227,11 @@ internal static class Samples
             JsonDocument.Parse("{}").RootElement)
         {
             MessageId = Guid.NewGuid(),
+            Dispatch = new DispatchReference(DispatchId, "ECO_TEST", Guid.Parse("0193b500-7c2e-7a10-8b3c-4d5e6f708501"), erp),
         };
+
+    /// <summary>El <c>ce_id</c> del envío de las solicitudes de ejemplo.</summary>
+    public static readonly Guid DispatchId = Guid.Parse("0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9a01");
 }
 
 /// <summary>

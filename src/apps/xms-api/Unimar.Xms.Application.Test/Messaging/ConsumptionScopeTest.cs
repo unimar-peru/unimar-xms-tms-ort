@@ -93,7 +93,8 @@ public sealed class ServiceOrderSentHandlerTest
         await handler.HandleAsync(SentMessages.Sent(), Context, CancellationToken.None);
 
         store.Rows.Single().TransactionId.Should().Be(Samples.Tx);
-        publisher.Staged.Single().AdapterCode.Should().Be("ECO-TST-00");
+        publisher.Traces.Single().Adapter.ToString().Should().Be("ECO-TST-00");
+        publisher.Staged.Single().TargetSystem.Code.Should().Be("ECO_TEST");
     }
 
     [Fact]
