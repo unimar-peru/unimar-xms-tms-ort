@@ -13,39 +13,64 @@ public sealed class OrderContractsTest
     private static readonly OrderReceiptContext Context = new(Samples.Eco, Samples.Tx, Guid.Parse("11111111-1111-1111-1111-111111111111"));
 
     [Fact]
-    public void Un_mensaje_valido_se_convierte_en_solicitud_con_el_adaptador_y_el_localizador_del_consumo()
+    public void Un_mensaje_valido_se_convierte_en_solicitud_con_el_adaptador_el_localizador_y_el_envio()
     {
-        var message = new SilOrderIssued("ORD-7", 3) { ErpCodigo = "ERP-7" };
+        var message = SentMessages.Sent(new() { OrderId = "ORD-7", RequestVersion = 3, Sequence = 2, Code = "OS-00012-01-03" });
 
-        var request = OrderRequestFactory.Create(message, OrderAction.Upsert, Context);
+        var request = OrderRequestFactory.Create(message, Context);
 
         request.IsSuccess.Should().BeTrue();
         request.Value.Adapter.Should().Be(Samples.Eco);
         request.Value.Receipt.OrderId.Value.Should().Be("ORD-7");
-        request.Value.Receipt.Version.Value.Should().Be(3);
-        request.Value.Receipt.ErpCodigo!.Value.Should().Be("ERP-7");
+        request.Value.Receipt.Version.Value.Should().Be(3_000_002);
+        request.Value.Receipt.ErpCodigo!.Value.Should().Be("OS-00012-01-03");
         request.Value.Receipt.TransactionId.Should().Be(Samples.Tx);
         request.Value.Action.Should().Be(OrderAction.Upsert);
+        request.Value.MessageId.Should().Be(Context.MessageId);
+        request.Value.Dispatch.Should().Be(new DispatchReference(Context.MessageId, "ECO_TEST", SentMessages.TargetMdmId, "OS-00012-01-03"));
     }
 
     [Fact]
-    public void El_erpCodigo_es_opcional()
+    public void A_igual_version_de_la_solicitud_manda_el_envio_posterior_y_la_version_de_la_solicitud_manda_sobre_el_envio()
     {
-        OrderRequestFactory.Create(new SilOrderCancelled("ORD-7", 2), OrderAction.Cancel, Context).Value.Receipt.ErpCodigo.Should().BeNull();
+        static long Version(int request, int sequence) =>
+            OrderRequestFactory.Create(SentMessages.Sent(new() { RequestVersion = request, Sequence = sequence }), Context).Value.Receipt.Version.Value;
+
+        Version(4, 2).Should().BeGreaterThan(Version(4, 1));
+        Version(5, 1).Should().BeGreaterThan(Version(4, 999_999));
     }
 
-    public static TheoryData<SilOrderIssued, string> InvalidMessages => new()
+    [Fact]
+    public void El_numero_ERP_es_opcional_en_el_nucleo()
     {
-        { new SilOrderIssued(string.Empty, 1), "order.id.invalid" },
-        { new SilOrderIssued("ORD-1", 0), "order.version.invalid" },
-        { new SilOrderIssued("ORD-1", 1) { ErpCodigo = " " }, "erp.codigo.invalid" },
+        OrderRequestFactory.Create(SentMessages.Sent(new() { Code = null }), Context).Value.Receipt.ErpCodigo.Should().BeNull();
+    }
+
+    public static TheoryData<string, string> InvalidMessages => new()
+    {
+        { "orden-vacia", "order.id.invalid" },
+        { "version-cero", "order.version.invalid" },
+        { "erp-en-blanco", "erp.codigo.invalid" },
+        { "sin-envio", "service-order-sent.incomplete" },
+        { "envio-fuera-de-rango", "service-order-sent.dispatch.sequence" },
+        { "otra-version-del-cuerpo", "service-order-sent.schema" },
     };
 
     [Theory]
     [MemberData(nameof(InvalidMessages))]
-    public void Un_mensaje_invalido_devuelve_el_primer_error(SilOrderIssued message, string code)
+    public void Un_mensaje_invalido_devuelve_el_primer_error(string caso, string code)
     {
-        var request = OrderRequestFactory.Create(message, OrderAction.Upsert, Context);
+        var message = caso switch
+        {
+            "orden-vacia" => SentMessages.Sent(new() { OrderId = string.Empty }),
+            "version-cero" => SentMessages.Sent(new() { RequestVersion = -1, Sequence = 1 }),
+            "erp-en-blanco" => SentMessages.Sent(new() { Code = " " }),
+            "sin-envio" => SentMessages.Sent(new() { Target = null }),
+            "envio-fuera-de-rango" => SentMessages.Sent(new() { Sequence = 1_000_000 }),
+            _ => SentMessages.Sent() with { SchemaVersion = 2 },
+        };
+
+        var request = OrderRequestFactory.Create(message, Context);
 
         request.IsFailure.Should().BeTrue();
         request.Error.Code.Should().Be(code);
@@ -54,24 +79,23 @@ public sealed class OrderContractsTest
     [Fact]
     public void Los_ce_type_de_entrada_y_de_salida_siguen_la_convencion_de_ADR_0249()
     {
-        SilOrderSubscriptions.Topic.Should().Be("sil.solicitud.evento");
-        SilOrderSubscriptions.IssuedType.Should().Be("sil.solicitud.orden-transporte-emitida");
-        SilOrderSubscriptions.CancelledType.Should().Be("sil.solicitud.orden-transporte-anulada");
+        ServiceOrderSentContract.Topic.Should().Be("sil.job.event");
+        ServiceOrderSentContract.EventType.Should().Be("sil.job.service-order-sent");
         OrderDeliveryContract.Topic.Should().Be("xms.entrega-orden-transporte.evento");
         OrderDeliveryContract.AcceptedType.Should().Be("xms.entrega-orden-transporte.aceptada");
         OrderDeliveryContract.RejectedType.Should().Be("xms.entrega-orden-transporte.rechazada");
     }
 
     [Fact]
-    public void El_evento_de_SIL_se_lee_como_lector_tolerante_y_conserva_los_datos()
+    public void El_evento_de_SIL_se_lee_como_lector_tolerante_y_la_foto_conserva_todo_lo_que_trae()
     {
-        const string json = """{"orderId":"ORD-1","version":2,"erpCodigo":"E1","data":{"echo":{"mode":"reject"}},"campoNuevo":true}""";
+        var message = SentMessages.Sent(new() { Extra = ",\"campoNuevo\":{\"echo\":{\"mode\":\"reject\"}}" });
 
-        var message = JsonSerializer.Deserialize<SilOrderIssued>(json, IntegrationMessageRegistry.SerializerOptions)!;
+        var photo = message.Photo();
 
-        message.OrderId.Should().Be("ORD-1");
-        message.Version.Should().Be(2);
-        message.Data!.Value.GetProperty("echo").GetProperty("mode").GetString().Should().Be("reject");
+        photo.GetProperty("job").GetProperty("campoNuevo").GetProperty("echo").GetProperty("mode").GetString().Should().Be("reject");
+        photo.GetProperty("sentOrder").GetProperty("code").GetString().Should().Be("ERP-1");
+        photo.GetProperty("dispatch").GetProperty("targetSystem").GetProperty("code").GetString().Should().Be("ECO_TEST");
     }
 
     [Fact]

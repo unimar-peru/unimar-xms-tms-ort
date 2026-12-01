@@ -81,11 +81,11 @@ public sealed class EchoAdapterTest
     [Theory]
     [InlineData(null, "Accept")]
     [InlineData("""{"otra":1}""", "Accept")]
-    [InlineData("""{"echo":{}}""", "Accept")]
-    [InlineData("""{"echo":{"mode":"reject"}}""", "Reject")]
-    [InlineData("""{"echo":{"mode":"FAIL"}}""", "Fail")]
-    [InlineData("""{"echo":{"mode":"unavailable"}}""", "Unavailable")]
-    [InlineData("""{"echo":{"mode":"permanent"}}""", "Permanent")]
+    [InlineData("""{"sentOrder":{"echo":{}}}""", "Accept")]
+    [InlineData("""{"sentOrder":{"echo":{"mode":"reject"}}}""", "Reject")]
+    [InlineData("""{"sentOrder":{"echo":{"mode":"FAIL"}}}""", "Fail")]
+    [InlineData("""{"sentOrder":{"echo":{"mode":"unavailable"}}}""", "Unavailable")]
+    [InlineData("""{"sentOrder":{"echo":{"mode":"permanent"}}}""", "Permanent")]
     public void El_traductor_lee_el_modo_pedido(string? data, string mode)
     {
         var call = new EchoTranslator().Translate(Request(data));
@@ -96,9 +96,9 @@ public sealed class EchoAdapterTest
     }
 
     [Theory]
-    [InlineData("""{"echo":{"mode":"nope"}}""")]
-    [InlineData("""{"echo":{"mode":7}}""")]
-    [InlineData("""{"echo":{"mode":"99"}}""")]
+    [InlineData("""{"sentOrder":{"echo":{"mode":"nope"}}}""")]
+    [InlineData("""{"sentOrder":{"echo":{"mode":7}}}""")]
+    [InlineData("""{"sentOrder":{"echo":{"mode":"99"}}}""")]
     public void Un_modo_desconocido_se_rechaza_en_la_traduccion(string data)
     {
         new EchoTranslator().Translate(Request(data)).Error.Should().Be(EchoTranslator.UnknownMode);
@@ -133,7 +133,7 @@ public sealed class EchoAdapterTest
     [InlineData("fail", typeof(InvalidOperationException), ErrorClass.Unclassified)]
     public async Task Cada_modo_falla_con_su_excepcion_y_el_clasificador_la_reconoce(string mode, Type exception, ErrorClass kind)
     {
-        var call = new EchoTranslator().Translate(Request($$$"""{"echo":{"mode":"{{{mode}}}"}}""")).Value;
+        var call = new EchoTranslator().Translate(Request($$$$"""{"sentOrder":{"echo":{"mode":"{{{{mode}}}}"}}}""")).Value;
 
         var thrown = await Record.ExceptionAsync(() => new EchoGateway().SendAsync(call, ProviderSession.None, CancellationToken.None));
 

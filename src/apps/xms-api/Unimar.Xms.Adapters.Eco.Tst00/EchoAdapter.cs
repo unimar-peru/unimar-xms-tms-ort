@@ -8,7 +8,7 @@ using Unimar.Xms.Domain.Common;
 
 namespace Unimar.Xms.Adapters.Eco.Tst00;
 
-/// <summary>Cómo responde el eco; se pide en <c>data.echo.mode</c> del evento. Sin modo, acepta.</summary>
+/// <summary>Cómo responde el eco; se pide en <c>sentOrder.echo.mode</c> del <c>ServiceOrderSent</c>. Sin modo, acepta.</summary>
 public enum EchoMode
 {
     /// <summary>Acepta y devuelve un n.° de ORT de prueba.</summary>
@@ -110,7 +110,9 @@ public sealed class EchoTranslator : IOrderTranslator
     private static EchoMode? ModeOf(JsonElement? data)
     {
         if (data is not { ValueKind: JsonValueKind.Object } root
-            || !root.TryGetProperty("echo", out var echo)
+            || !root.TryGetProperty("sentOrder", out var order)
+            || order.ValueKind != JsonValueKind.Object
+            || !order.TryGetProperty("echo", out var echo)
             || echo.ValueKind != JsonValueKind.Object
             || !echo.TryGetProperty("mode", out var mode))
         {

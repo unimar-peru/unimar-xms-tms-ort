@@ -40,8 +40,7 @@ public sealed class XmsMessagingTest
 
         registry.Subscriptions.Select(s => (s.Group, s.Topic, s.Contract)).Should().BeEquivalentTo(
         [
-            ("xms-eco-tst-00", "sil.solicitud.evento", "sil.solicitud.orden-transporte-emitida"),
-            ("xms-eco-tst-00", "sil.solicitud.evento", "sil.solicitud.orden-transporte-anulada"),
+            ("xms-eco-tst-00", "sil.job.event", "sil.job.service-order-sent"),
         ]);
         KafkaNaming.IsGroup("xms-eco-tst-00").Should().BeTrue();
         KafkaNaming.DeadLetterTopic("xms-eco-tst-00").Should().Be("dlq.xms-eco-tst-00");
@@ -72,7 +71,7 @@ public sealed class XmsMessagingTest
 
         provider.GetRequiredService<IMessageFailureClassifier>().Should().BeOfType<XmsFailureClassifier>();
         provider.GetRequiredService<IKafkaRecordProcessor>().Should().BeOfType<AdapterGroupRecordProcessor>();
-        provider.GetRequiredService<KafkaSubscriptionRegistry>().Subscriptions.Should().HaveCount(2);
+        provider.GetRequiredService<KafkaSubscriptionRegistry>().Subscriptions.Should().ContainSingle();
         provider.GetRequiredService<IntegrationMessageRegistry>().Registrations.Should().HaveCount(2);
         scope.ServiceProvider.GetRequiredService<IResultPublisher>().Should().BeOfType<OutboxResultPublisher>();
         scope.ServiceProvider.GetRequiredService<OutboxWriter>().Should().NotBeNull();

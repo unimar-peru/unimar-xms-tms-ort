@@ -1,3 +1,4 @@
+using Unimar.Xms.Application.Adapters;
 using System.Diagnostics.Metrics;
 using System.Text;
 using System.Text.Json;
@@ -76,13 +77,13 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         Header(ack, "baggage").Should().Contain("unimar.transaction.id=TX-2026-E2EE2E01");
         Header(ack, "traceparent").Should().NotBeNullOrEmpty();
         var body = Body(ack);
-        body.GetProperty("ortNumber").GetString().Should().Be($"ECO-{order}-1");
+        body.GetProperty("ortNumber").GetString().Should().Be($"ECO-{order}-{Seeds.Version(1)}");
         body.GetProperty("adapterCode").GetString().Should().Be("ECO-TST-00");
         body.GetProperty("transactionId").GetString().Should().Be("TX-2026-E2EE2E01");
 
         var row = await CorrelationAsync(order);
         row.Status.Should().Be(CorrelationStatus.Accepted);
-        row.OrtNumber.Should().Be($"ECO-{order}-1");
+        row.OrtNumber.Should().Be($"ECO-{order}-{Seeds.Version(1)}");
         row.TransactionId.Value.Should().Be("TX-2026-E2EE2E01");
         row.Adapter.ToString().Should().Be("ECO-TST-00");
         row.ErpCodigo!.Value.Should().Be("ERP-" + order[^8..]);
@@ -129,7 +130,7 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
         await DrainAsync();
 
         broker.ReadUntilEnd(OrderDeliveryContract.Topic, order).Should().HaveCount(1);
-        (await CorrelationAsync(order)).LastVersion.Value.Should().Be(2);
+        (await CorrelationAsync(order)).LastVersion.Value.Should().Be(Seeds.Version(2));
     }
 
     [Fact]
@@ -144,22 +145,8 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
 
         var acks = await broker.ReadAsync(OrderDeliveryContract.Topic, order, 2);
         acks.Should().HaveCount(2);
-        Body(acks[1]).GetProperty("version").GetInt64().Should().Be(2);
-        (await CorrelationAsync(order)).LastVersion.Value.Should().Be(2);
-    }
-
-    [Fact]
-    public async Task La_anulacion_se_procesa_como_otra_version_de_la_orden()
-    {
-        Require();
-        var order = Seeds.NewOrderId();
-        await broker.PublishAsync(Seeds.Issued(order, 1));
-        await broker.PublishAsync(Seeds.Cancelled(order, 2));
-
-        var acks = await broker.ReadAsync(OrderDeliveryContract.Topic, order, 2);
-
-        acks.Should().HaveCount(2);
-        (await CorrelationAsync(order)).LastVersion.Value.Should().Be(2);
+        Body(acks[1]).GetProperty("version").GetInt64().Should().Be(Seeds.Version(2));
+        (await CorrelationAsync(order)).LastVersion.Value.Should().Be(Seeds.Version(2));
     }
 
     [Theory]
@@ -207,7 +194,7 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
 
         Header(dead, "unimar.dlq.group").Should().Be("xms-eco-tst-00");
         Header(dead, "unimar.dlq.error").Should().NotBeNullOrEmpty();
-        Header(dead, "unimar.dlq.source-topic").Should().Be(SilOrderSubscriptions.Topic);
+        Header(dead, "unimar.dlq.source-topic").Should().Be(ServiceOrderSentContract.Topic);
     }
 
     [Fact]
@@ -229,7 +216,7 @@ public sealed class EcoDeExtremoAExtremoTest(BrokerEnvironment broker)
     {
         Require();
         var order = Seeds.NewOrderId();
-        var invalid = Seeds.Issued(order, 1) with { Body = """{"orderId":"X","version":0}""" };
+        var invalid = Seeds.Issued(order, 1) with { Body = SilPhoto.Json(SilPhoto.Build(new SilPhotoSpec { OrderId = " ", Target = AdapterCatalog.EchoTestSystem })) };
         await broker.PublishAsync(invalid);
         await DrainAsync();
 

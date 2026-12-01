@@ -198,23 +198,6 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         broker.Simulator.State.LastBodyOf(erp).Should().Contain("\"cantidad\":5");
     }
 
-    [Fact]
-    public async Task La_anulacion_llega_a_LOGAWARE_como_C_de_la_misma_orden_con_su_motivo()
-    {
-        Require();
-        var order = LogawareSeeds.NewOrderId();
-        var erp = LogawareSeeds.Erp("ACC");
-        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
-        await ResultAsync(order);
-
-        await broker.PublishAsync(LogawareSeeds.Cancelled(order, erp, 2));
-        var acks = await broker.ReadAsync(OrderDeliveryContract.Topic, order, 2);
-
-        Header(acks[1], "ce_type").Should().Be(OrderDeliveryContract.AcceptedType);
-        broker.Simulator.State.Find(erp)!.Cancelled.Should().BeTrue("CA-XMS-010");
-        broker.Simulator.State.LastBodyOf(erp).Should().Contain("\"evento\":\"C\"").And.Contain("Cliente cancela");
-    }
-
     [Theory]
     [InlineData("cantidad cero", "ort06.cargo.quantity.invalid")]
     [InlineData("RUC inválido", "ort06.customer.ruc.invalid")]

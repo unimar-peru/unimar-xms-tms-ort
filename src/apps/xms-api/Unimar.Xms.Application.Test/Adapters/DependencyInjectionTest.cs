@@ -37,8 +37,7 @@ public sealed class DependencyInjectionTest
 
         scope.ServiceProvider.GetRequiredService<OrderProcessor>().Should().NotBeNull();
         scope.ServiceProvider.GetRequiredService<StaleOrderSweeper>().Should().NotBeNull();
-        scope.ServiceProvider.GetRequiredService<IIntegrationEventHandler<SilOrderIssued>>().Should().BeOfType<SilOrderIssuedHandler>();
-        scope.ServiceProvider.GetRequiredService<IIntegrationEventHandler<SilOrderCancelled>>().Should().BeOfType<SilOrderCancelledHandler>();
+        scope.ServiceProvider.GetRequiredService<IIntegrationEventHandler<ServiceOrderSent>>().Should().BeOfType<ServiceOrderSentHandler>();
         provider.GetRequiredService<AdapterRuntime>().Codes.Should().ContainSingle();
     }
 

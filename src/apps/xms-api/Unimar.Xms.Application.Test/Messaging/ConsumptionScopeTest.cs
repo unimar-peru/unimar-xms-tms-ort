@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using FluentAssertions;
 using Unimar.Shells.Net.Messaging;
 using Unimar.Xms.Application.Adapters;
@@ -64,9 +65,9 @@ public sealed class ConsumptionScopeTest
     }
 }
 
-public sealed class SilOrderHandlersTest
+public sealed class ServiceOrderSentHandlerTest
 {
-    private static (SilOrderIssuedHandler Handler, InMemoryCorrelationStore Store, RecordingPublisher Publisher) Build(ConsumptionScope scope)
+    private static (ServiceOrderSentHandler Handler, InMemoryCorrelationStore Store, RecordingPublisher Publisher) Build(ConsumptionScope scope)
     {
         var store = new InMemoryCorrelationStore();
         var publisher = new RecordingPublisher();
@@ -77,10 +78,10 @@ public sealed class SilOrderHandlersTest
             Samples.EmptyServices);
         var processor = OrderProcessors.Create(
             store, new InMemoryShortTransaction(), (publisher, new OrderPipeline(runtime, [new HomologateStep(), new TranslateStep(), new CallProviderStep()], []), time));
-        return (new SilOrderIssuedHandler(processor, scope, time), store, publisher);
+        return (new ServiceOrderSentHandler(processor, scope, new DispatchRouting(time, NullLogger<DispatchRouting>.Instance)), store, publisher);
     }
 
-    private static readonly IntegrationMessageContext Context = new(Guid.NewGuid(), SilOrderSubscriptions.IssuedType, 1, DateTimeOffset.UnixEpoch);
+    private static readonly IntegrationMessageContext Context = new(Guid.NewGuid(), ServiceOrderSentContract.EventType, 1, DateTimeOffset.UnixEpoch);
 
     [Fact]
     public async Task El_manejador_adopta_el_adaptador_y_el_localizador_del_ambito()
@@ -89,7 +90,7 @@ public sealed class SilOrderHandlersTest
         var (handler, store, publisher) = Build(scope);
         using var frame = scope.Enter(Samples.Eco, Samples.Tx);
 
-        await handler.HandleAsync(new SilOrderIssued("ORD-1", 1), Context, CancellationToken.None);
+        await handler.HandleAsync(SentMessages.Sent(), Context, CancellationToken.None);
 
         store.Rows.Single().TransactionId.Should().Be(Samples.Tx);
         publisher.Staged.Single().AdapterCode.Should().Be("ECO-TST-00");
@@ -102,7 +103,7 @@ public sealed class SilOrderHandlersTest
         var (handler, store, _) = Build(scope);
         using var frame = scope.Enter(Samples.Eco, null);
 
-        await handler.HandleAsync(new SilOrderIssued("ORD-1", 1), Context, CancellationToken.None);
+        await handler.HandleAsync(SentMessages.Sent(), Context, CancellationToken.None);
 
         TransactionId.IsWellFormed(store.Rows.Single().TransactionId.Value).Should().BeTrue();
     }
@@ -114,36 +115,31 @@ public sealed class SilOrderHandlersTest
         var (handler, store, _) = Build(scope);
         using var frame = scope.Enter(Samples.Eco, Samples.Tx);
 
-        var run = () => handler.HandleAsync(new SilOrderIssued(string.Empty, 1), Context, CancellationToken.None);
+        var run = () => handler.HandleAsync(SentMessages.Sent(new() { OrderId = string.Empty }), Context, CancellationToken.None);
 
         await run.Should().ThrowAsync<Application.Resilience.PermanentOrderException>();
         store.Rows.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task La_anulacion_se_procesa_como_cancelacion()
+    public async Task Un_envio_a_otro_sistema_destino_o_sin_envio_se_ignora_sin_efecto()
     {
         var scope = new ConsumptionScope();
-        var (_, store, publisher) = Build(scope);
-        var time = new FixedTime(DateTimeOffset.UnixEpoch);
-        OrderAction? seen = null;
-        var gateway = new DelegateGateway();
-        var translator = new DelegateTranslator(request =>
-        {
-            seen = request.Action;
-            return Domain.Common.Result<ProviderCall>.Success(new ProviderCall("cancel", "{}"));
-        });
-        var runtime = new AdapterRuntime(
-            new AdapterRegistry(AdapterCatalog.Registrations),
-            [new TestModule(Samples.Eco, Samples.Components(new ComponentOverrides { Gateway = gateway, Translator = translator }))],
-            Samples.EmptyServices);
-        var processor = OrderProcessors.Create(
-            store, new InMemoryShortTransaction(), (publisher, new OrderPipeline(runtime, [new HomologateStep(), new TranslateStep(), new CallProviderStep()], []), time));
+        var (handler, store, publisher) = Build(scope);
         using var frame = scope.Enter(Samples.Eco, Samples.Tx);
 
-        await new SilOrderCancelledHandler(processor, scope, time)
-            .HandleAsync(new SilOrderCancelled("ORD-1", 1), Context, CancellationToken.None);
+        await handler.HandleAsync(SentMessages.Sent(new() { Target = "OTRO_TMS" }), Context, CancellationToken.None);
+        await handler.HandleAsync(SentMessages.Sent(new() { Target = null }), Context, CancellationToken.None);
 
-        seen.Should().Be(OrderAction.Cancel);
+        store.Rows.Should().BeEmpty();
+        publisher.Staged.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Cada_adaptador_declara_su_sistema_destino()
+    {
+        AdapterCatalog.TargetSystemOf(AdapterCatalog.LogawareOrt06).Should().Be("LOGAWARE_TMS");
+        AdapterCatalog.TargetSystemOf(AdapterCatalog.EchoTest).Should().Be("ECO_TEST");
+        AdapterCatalog.TargetSystemOf(Domain.Adapters.AdapterCode.Parse("ZZZ-AAA-99")).Should().BeNull();
     }
 }

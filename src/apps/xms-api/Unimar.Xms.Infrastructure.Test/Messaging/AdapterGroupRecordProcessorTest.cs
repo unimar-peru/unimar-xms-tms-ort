@@ -49,7 +49,7 @@ public sealed class AdapterGroupRecordProcessorTest
     {
         var scope = new ConsumptionScope();
         var subscriptions = new KafkaSubscriptionRegistry()
-            .AddOrderedConsumer<Application.Orders.SilOrderIssued>("xms-eco-tst-00", "sil.solicitud.evento", "sil.solicitud.orden-transporte-emitida");
+            .AddOrderedConsumer<Application.Orders.ServiceOrderSent>("xms-eco-tst-00", "sil.job.event", "sil.job.service-order-sent");
         var inner = new Inner(scope);
         var guard = new ConsumptionGuard(subscriptions, NullLogger<ConsumptionGuard>.Instance);
         return (new AdapterGroupRecordProcessor(inner, guard, scope), inner);
@@ -60,7 +60,7 @@ public sealed class AdapterGroupRecordProcessorTest
     {
         var (processor, inner) = Build();
 
-        await processor.ProcessAsync("xms-eco-tst-00", Record("sil.solicitud.orden-transporte-emitida", "unimar.transaction.id=TX-2026-ABCDEFGH"), 1, CancellationToken.None);
+        await processor.ProcessAsync("xms-eco-tst-00", Record("sil.job.service-order-sent", "unimar.transaction.id=TX-2026-ABCDEFGH"), 1, CancellationToken.None);
 
         inner.Calls.Should().Be(1);
         inner.SeenAdapter!.ToString().Should().Be("ECO-TST-00");
@@ -72,7 +72,7 @@ public sealed class AdapterGroupRecordProcessorTest
     {
         var (processor, inner) = Build();
 
-        await processor.ProcessAsync("xms-eco-tst-00", Record("sil.solicitud.orden-transporte-emitida"), 1, CancellationToken.None);
+        await processor.ProcessAsync("xms-eco-tst-00", Record("sil.job.service-order-sent"), 1, CancellationToken.None);
 
         inner.SeenTransaction.Should().BeNull();
     }

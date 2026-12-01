@@ -40,4 +40,11 @@ public sealed record AdapterRegistration(
     AdapterDirection Direction,
     AdapterMode Mode,
     AdapterStatus Status,
-    string Prd);
+    string Prd)
+{
+    /// <summary>
+    /// Código del sistema destino que atiende el adaptador en el registro de sistemas de MDM (<c>dispatch.targetSystem.code</c> del
+    /// <c>ServiceOrderSent</c>, D-055). Un envío a otro sistema se ignora en el grupo de este adaptador.
+    /// </summary>
+    public string? TargetSystem { get; init; }
+}

@@ -112,6 +112,9 @@ public static class ReplayPlanner
         return DecideBySource(letter, order);
     }
 
+    /// <summary>Topic de origen de las órdenes que se repiten.</summary>
+    public const string OriginTopic = "sil.solicitud.evento";
+
     private static ReplayDecision DecideBySource(DeadLetter letter, OrderBody order)
     {
         var source = letter.HeaderText(SourceTopicHeader);
@@ -120,7 +123,7 @@ public static class ReplayPlanner
             return ReplayDecision.Skip(SkipReason.NoSourceTopic);
         }
 
-        return string.Equals(source, Application.Orders.SilOrderSubscriptions.Topic, StringComparison.Ordinal)
+        return string.Equals(source, OriginTopic, StringComparison.Ordinal)
             ? new ReplayDecision(null, source, order.OrderId, order.ErpCode)
             : ReplayDecision.Skip(SkipReason.UnexpectedSourceTopic);
     }

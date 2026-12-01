@@ -52,8 +52,8 @@ public static class DependencyInjection
         services.TryAddScoped<OrderProcessor>();
         services.TryAddSingleton<StaleOrderMonitor>();
         services.TryAddScoped<StaleOrderSweeper>();
-        services.TryAddScoped<IIntegrationEventHandler<SilOrderIssued>, SilOrderIssuedHandler>();
-        services.TryAddScoped<IIntegrationEventHandler<SilOrderCancelled>, SilOrderCancelledHandler>();
+        services.TryAddSingleton<DispatchRouting>();
+        services.TryAddScoped<IIntegrationEventHandler<ServiceOrderSent>, ServiceOrderSentHandler>();
         return services;
     }
 }

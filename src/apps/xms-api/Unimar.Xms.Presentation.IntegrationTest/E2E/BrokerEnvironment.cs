@@ -107,7 +107,7 @@ public class BrokerEnvironment : IAsyncLifetime
     public XmsHostFactory? Host { get; private set; }
 
     /// <summary>Los topics que se declaran en el bróker (sin autocreación, ADR-0249).</summary>
-    protected virtual string[] TopicsToCreate => [SilOrderSubscriptions.Topic, OrderDeliveryContract.Topic, DeadLetterTopic];
+    protected virtual string[] TopicsToCreate => [ServiceOrderSentContract.Topic, OrderDeliveryContract.Topic, DeadLetterTopic];
 
     /// <summary>El host de XMS que prueba esta colección.</summary>
     protected virtual XmsHostFactory CreateHost() => new EcoHostFactory(BootstrapServers, ConnectionString);
@@ -205,7 +205,7 @@ public class BrokerEnvironment : IAsyncLifetime
         ArgumentNullException.ThrowIfNull(sil);
         var (id, message) = Build(sil);
         using var producer = NewProducer();
-        await producer.ProduceAsync(SilOrderSubscriptions.Topic, message);
+        await producer.ProduceAsync(ServiceOrderSentContract.Topic, message);
         return id;
     }
 
@@ -214,7 +214,7 @@ public class BrokerEnvironment : IAsyncLifetime
     {
         ArgumentNullException.ThrowIfNull(events);
         using var producer = NewProducer();
-        var deliveries = events.Select(sil => producer.ProduceAsync(SilOrderSubscriptions.Topic, Build(sil).Message)).ToList();
+        var deliveries = events.Select(sil => producer.ProduceAsync(ServiceOrderSentContract.Topic, Build(sil).Message)).ToList();
         await Task.WhenAll(deliveries);
     }
 
@@ -223,7 +223,7 @@ public class BrokerEnvironment : IAsyncLifetime
 
     private static (Guid Id, Message<string, byte[]> Message) Build(SilEvent sil)
     {
-        var id = sil.MessageId ?? Guid.NewGuid();
+        var id = sil.MessageId;
         var headers = new Headers
         {
             { "ce_specversion", "1.0"u8.ToArray() },

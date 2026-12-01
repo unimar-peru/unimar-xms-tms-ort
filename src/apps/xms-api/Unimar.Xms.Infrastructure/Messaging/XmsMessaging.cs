@@ -59,8 +59,8 @@ public static class XmsMessaging
     }
 
     /// <summary>
-    /// Suscripciones: un grupo por adaptador ENCENDIDO (<c>xms-&lt;código&gt;</c>) sobre el topic de órdenes de SIL, con orden
-    /// por clave. Falla al construirse si la configuración enciende un código sin módulo (el host exige el registro).
+    /// Suscripciones: un grupo por adaptador ENCENDIDO (<c>xms-&lt;código&gt;</c>) sobre el topic de evento del expediente de SIL
+    /// (<c>ServiceOrderSent</c>, D-055), con orden por clave (el id del expediente). Falla al construirse si la configuración enciende un código sin módulo (el host exige el registro).
     /// </summary>
     public static KafkaSubscriptionRegistry Subscriptions(AdapterRuntime runtime, AdapterSettingsCatalog settings)
     {
@@ -90,9 +90,7 @@ public static class XmsMessaging
     private static void AddSubscriptions(KafkaSubscriptionRegistry registry, AdapterBinding binding)
     {
         var group = AdapterNaming.ConsumerGroup(binding.Registration.Code);
-        registry
-            .AddOrderedConsumer<SilOrderIssued>(group, SilOrderSubscriptions.Topic, SilOrderSubscriptions.IssuedType)
-            .AddOrderedConsumer<SilOrderCancelled>(group, SilOrderSubscriptions.Topic, SilOrderSubscriptions.CancelledType);
+        registry.AddOrderedConsumer<ServiceOrderSent>(group, ServiceOrderSentContract.Topic, ServiceOrderSentContract.EventType);
     }
 
     /// <summary>Registra el bloque de mensajería con los contratos, el clasificador y el consumo por adaptador de XMS.</summary>
