@@ -1,0 +1,155 @@
+using System.Text.Json;
+using Unimar.Xms.Application.Orders;
+using Unimar.Xms.Domain.Common;
+
+namespace Unimar.Xms.Adapters.Lgw.Ort06.Input;
+
+/// <summary>
+/// Traductor ACL de la entrada (D-055, D-056): lee la foto de <c>ServiceOrderSent</c> de SIL (AsyncAPI 0.8.0) y la lleva al modelo interno
+/// de ORT-06 (<see cref="Ort06OrderData"/>). Lo que la foto no trae lo completa con los valores por omisión de <see cref="Ort06Defaults"/>
+/// y la estimación de R-05. Lector tolerante: ignora lo que no usa; lo ilegible es un rechazo, no una excepción. La tabla de verdad está en
+/// el contrato de LGW-ORT-06 §6.
+/// </summary>
+public static class ServiceOrderSentReader
+{
+    /// <summary>Tipo de carga homologable de una orden con algún contenedor reefer.</summary>
+    public const string RefrigeratedCargo = "REFRIGERADA";
+
+    /// <summary>Tipo de carga homologable del resto.</summary>
+    public const string DryCargo = "SECA";
+
+    /// <summary>Estado de un grupo de contenedores vigente.</summary>
+    public const string CurrentStatus = "CURRENT";
+
+    /// <summary>Esquema del identificador tributario que XMS envía como RUC.</summary>
+    public const string RucScheme = "PE-RUC";
+
+    /// <summary>Tipo del documento de la carta de temperatura.</summary>
+    public const string TemperatureLetter = "TEMPERATURE_LETTER";
+
+    private const string NotesSeparator = " · ";
+
+    /// <summary>Los datos de la orden traducidos al modelo interno, o el error si la foto no se puede leer.</summary>
+    public static Result<Ort06OrderData> Read(OrderRequest request, Ort06Options options)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(options);
+        if (request.Data is not { ValueKind: JsonValueKind.Object } data)
+        {
+            return Result<Ort06OrderData>.Failure(Ort06OrderDataReader.Unreadable);
+        }
+
+        try
+        {
+            var photo = data.Deserialize<SentPhoto>(Ort06OrderDataReader.Options);
+            return photo?.SentOrder is null || photo.Job is null
+                ? Result<Ort06OrderData>.Failure(Ort06OrderDataReader.Unreadable)
+                : Result<Ort06OrderData>.Success(Translate(photo.Job, photo.SentOrder, options.Defaults));
+        }
+        catch (MissingOffsetException ex)
+        {
+            return Result<Ort06OrderData>.Failure(Ort06OrderDataReader.MissingOffset(ex.Path));
+        }
+        catch (JsonException)
+        {
+            return Result<Ort06OrderData>.Failure(Ort06OrderDataReader.Unreadable);
+        }
+    }
+
+    private static Ort06OrderData Translate(JobPhoto job, OrderPhoto order, Ort06Defaults defaults)
+    {
+        var groups = (job.ContainerGroups ?? []).Where(IsCurrent).ToList();
+        var refrigerated = groups.Exists(IsReefer);
+        var transport = order.Transport ?? new TransportPhoto();
+        return new Ort06OrderData
+        {
+            OperationType = job.OperationType,
+            Expedient = job.Code,
+            Booking = job.BookingNumber,
+            Customer = new Ort06Customer { Ruc = RucOf(job.Customer) },
+            CargoType = refrigerated ? RefrigeratedCargo : DryCargo,
+            CargoCategory = groups.Select(g => g.ProductType?.Code).FirstOrDefault(code => !string.IsNullOrWhiteSpace(code)),
+            ServiceType = job.OperationType,
+            Unit = order.Service?.UnitCode,
+            CostCenter = job.Site?.Code,
+            Refrigerated = refrigerated,
+            Containers = [.. groups.Select(Line)],
+            Places = Places(job, transport),
+            Appointments = Appointments(transport.FillingAt, job.CutOff, defaults),
+            Notes = Notes(transport.Observations, job.Observations),
+            Maritime = Maritime(job),
+            Reefer = new Ort06Reefer { TemperatureLetter = HasTemperatureLetter(job.Documents) },
+        };
+    }
+
+    private static Ort06Places Places(JobPhoto job, TransportPhoto transport) => new()
+    {
+        TemporaryDepot = transport.EmptyContainerDepotAddress?.Code ?? transport.EmptyContainerDepot?.Code,
+        FillingPlace = transport.FillingPlace?.Code,
+        Port = job.PortInstitution?.Code ?? job.PortOfLoading?.Code,
+    };
+
+    private static Ort06Maritime Maritime(JobPhoto job) => new()
+    {
+        ShippingLine = job.Carrier?.Name,
+        Vessel = job.Vessel?.Name,
+        Voyage = job.Voyage?.Number,
+        Etd = job.Sailing,
+        PortOfLoading = job.PortOfLoading?.Code,
+        PortOfDischarge = job.PortOfDischarge?.Code,
+    };
+
+    /// <summary>
+    /// Las citas que SIL no trae (D-056): el retiro del vacío, <c>EmptyPickupLead</c> antes del llenado; el ingreso a puerto,
+    /// <c>PortEntryLead</c> después, sin pasar del cut-off. Sin llenado no hay nada que estimar.
+    /// </summary>
+    public static Ort06Appointments Appointments(DateTimeOffset? fillingAt, DateTimeOffset? cutOff, Ort06Defaults defaults)
+    {
+        ArgumentNullException.ThrowIfNull(defaults);
+        if (fillingAt is not { } filling)
+        {
+            return new Ort06Appointments { CutOff = cutOff };
+        }
+
+        var portEntry = filling + defaults.PortEntryLead;
+        if (cutOff is { } limit && portEntry > limit)
+        {
+            portEntry = limit;
+        }
+
+        return new Ort06Appointments
+        {
+            DepotPickup = new Ort06Window { Start = filling - defaults.EmptyPickupLead },
+            Filling = new Ort06Window { Start = filling },
+            PortEntry = new Ort06Window { Start = portEntry },
+            CutOff = cutOff,
+        };
+    }
+
+    private static bool IsCurrent(GroupPhoto group) =>
+        group.Status is null || string.Equals(group.Status, CurrentStatus, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsReefer(GroupPhoto group) =>
+        group.ContainerType?.Code?.Trim() is { Length: > 0 } type && char.ToUpperInvariant(type[0]) == 'R';
+
+    private static Ort06ContainerLine Line(GroupPhoto group)
+    {
+        var size = group.ContainerSize?.Code?.Trim();
+        var type = group.ContainerType?.Code?.Trim();
+        var iso = string.IsNullOrEmpty(size) || string.IsNullOrEmpty(type) ? null : (size + type).ToUpperInvariant();
+        return new Ort06ContainerLine { IsoType = iso, Quantity = group.ContainerCount };
+    }
+
+    private static string? RucOf(PartyPhoto? party) =>
+        party?.TaxIdentifier is { } tax && string.Equals(tax.Type, RucScheme, StringComparison.OrdinalIgnoreCase) ? tax.Number : null;
+
+    private static string? Notes(params string?[] texts)
+    {
+        var parts = texts.Where(text => !string.IsNullOrWhiteSpace(text)).Select(text => text!.Trim()).ToArray();
+        return parts.Length == 0 ? null : string.Join(NotesSeparator, parts);
+    }
+
+    private static bool HasTemperatureLetter(IReadOnlyList<DocumentPhoto>? documents) =>
+        (documents ?? []).Any(d => string.Equals(d.Type, TemperatureLetter, StringComparison.OrdinalIgnoreCase)
+            && (d.Status is null || string.Equals(d.Status, CurrentStatus, StringComparison.OrdinalIgnoreCase)));
+}

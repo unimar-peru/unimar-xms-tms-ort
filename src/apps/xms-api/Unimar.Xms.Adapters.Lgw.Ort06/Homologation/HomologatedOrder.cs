@@ -1,4 +1,4 @@
-using Unimar.Xms.Adapters.Lgw.Ort06.Sil;
+using Unimar.Xms.Adapters.Lgw.Ort06.Input;
 using Unimar.Xms.Application.Homologation;
 
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
@@ -64,7 +64,7 @@ public sealed record HomologatedOrder
     public required string CustomerRuc { get; init; }
 
     /// <summary>Contacto del cliente.</summary>
-    public SilContact? Contact { get; init; }
+    public Ort06Contact? Contact { get; init; }
 
     /// <summary>Tipo de carga en LOGAWARE.</summary>
     public required CodeName CargoType { get; init; }
@@ -115,8 +115,8 @@ public sealed record HomologatedOrder
     public string? Notes { get; init; }
 
     /// <summary>Datos marítimos.</summary>
-    public SilMaritime? Maritime { get; init; }
+    public Ort06Maritime? Maritime { get; init; }
 
     /// <summary>Condiciones reefer.</summary>
-    public SilReefer? Reefer { get; init; }
+    public Ort06Reefer? Reefer { get; init; }
 }

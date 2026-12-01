@@ -89,7 +89,9 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         options.Defaults.Priority.Should().Be("BAJA");
         options.Endpoints.TransportOrder.Should().Be("/api/TransportOrder/TransportOrder-06");
         options.SpecOf("40rh")!.NominalVolumeM3.Should().Be(67.3m, "sin distinguir mayúsculas");
-        options.SpecOf("40RH")!.EstimatedWeightKg.Should().BeNull("no se inventan pesos estimados: sin dato, la orden se rechaza");
+        options.SpecOf("40RH")!.EstimatedWeightKg.Should().Be(22000m, "D-056: SIL no trae el peso y lo estima R-05 por tipo (propuesta)");
+        options.Defaults.EmptyPickupLead.Should().Be(TimeSpan.FromHours(4), "D-056: retiro del vacío estimado desde el llenado (propuesta)");
+        options.Defaults.PortEntryLead.Should().Be(TimeSpan.FromHours(6), "D-056: ingreso a puerto estimado desde el llenado (propuesta)");
     }
 
     [Fact]

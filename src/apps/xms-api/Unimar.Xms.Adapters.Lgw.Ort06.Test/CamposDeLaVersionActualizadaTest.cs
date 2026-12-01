@@ -46,7 +46,7 @@ public sealed class CamposDeLaVersionActualizadaTest
     [Fact]
     public void Un_transportista_de_mas_de_20_caracteres_se_rechaza_con_su_campo()
     {
-        var result = new Ort06Validator(Samples.Options()).Validate(Samples.Request(Samples.Mutate(d => d["transportista"]!["documento"] = new string('9', 21))));
+        var result = new Ort06Validator(Samples.Options()).ValidateModel(Samples.Request(Samples.Mutate(d => d["transportista"]!["documento"] = new string('9', 21))));
 
         result.Error.Code.Should().Be("ort06.field.length");
         result.Error.Field.Should().Be("transportista.documento");
@@ -77,8 +77,8 @@ public sealed class CamposDeLaVersionActualizadaTest
     {
         var validator = new Ort06Validator(Samples.Options());
 
-        var refrigerated = validator.Validate(Samples.Request(Samples.Mutate(d => d["reefer"]!["temperatura"] = text)));
-        var dry = validator.Validate(Samples.Request(Samples.Mutate(d => { d["refrigerada"] = false; d["reefer"]!["temperatura"] = text; })));
+        var refrigerated = validator.ValidateModel(Samples.Request(Samples.Mutate(d => d["reefer"]!["temperatura"] = text)));
+        var dry = validator.ValidateModel(Samples.Request(Samples.Mutate(d => { d["refrigerada"] = false; d["reefer"]!["temperatura"] = text; })));
 
         refrigerated.Error.Code.Should().Be("ort06.reefer.temperature.invalid");
         refrigerated.Error.Field.Should().Be("reefer.temperatura");

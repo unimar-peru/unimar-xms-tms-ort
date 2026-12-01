@@ -90,7 +90,7 @@ public sealed class RouteTemplateSelectionTest
     [Fact]
     public void La_validacion_temprana_rechaza_el_mismo_tipo_con_el_mismo_codigo_y_sin_consultar_nada()
     {
-        var verdict = new Ort06Validator(Samples.Options()).Validate(Samples.Request(Samples.Mutate(d => d["tipoOperacion"] = "IMPO")));
+        var verdict = new Ort06Validator(Samples.Options()).ValidateModel(Samples.Request(Samples.Mutate(d => d["tipoOperacion"] = "IMPO")));
 
         verdict.IsFailure.Should().BeTrue();
         verdict.Error.Code.Should().Be("ort06.operation.unsupported");

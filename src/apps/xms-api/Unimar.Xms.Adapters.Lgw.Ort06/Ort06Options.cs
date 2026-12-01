@@ -27,6 +27,15 @@ public sealed class Ort06Defaults
 
     /// <summary><c>entregaTotalUnViaje</c>: el seguimiento fija «False» (F-023, v0.2; antes true, M-49).</summary>
     public bool DeliveryInOneTrip { get; set; }
+
+    /// <summary>
+    /// Retiro del vacío en el depósito temporal: cuánto antes del llenado (D-056, propuesta). SIL no trae esa cita; R-06 queda incumplida
+    /// hasta que se decida otra cosa (G-031).
+    /// </summary>
+    public TimeSpan EmptyPickupLead { get; set; } = TimeSpan.FromHours(4);
+
+    /// <summary>Ingreso a puerto: cuánto después del llenado, sin pasar del cut-off (D-056, propuesta).</summary>
+    public TimeSpan PortEntryLead { get; set; } = TimeSpan.FromHours(6);
 }
 
 /// <summary>
@@ -74,6 +83,11 @@ internal static class Ort06OptionProblems
             yield return "WindowTolerance debe ser mayor que cero y no pasar de un día.";
         }
 
+        foreach (var problem in LeadProblems(options.Defaults))
+        {
+            yield return problem;
+        }
+
         if (!Priorities.Contains(options.Defaults.Priority?.Trim().ToUpperInvariant()))
         {
             yield return "Defaults:Priority debe ser ALTA, MEDIA o BAJA.";
@@ -95,6 +109,20 @@ internal static class Ort06OptionProblems
             {
                 yield return $"ContainerSpecs:{isoType}: {problem}";
             }
+        }
+    }
+
+    // D-056: las citas que SIL no trae se estiman desde el llenado; un desfase nulo o de más de un día no es una cita.
+    private static IEnumerable<string> LeadProblems(Ort06Defaults defaults)
+    {
+        if (defaults.EmptyPickupLead <= TimeSpan.Zero || defaults.EmptyPickupLead > MaxTolerance)
+        {
+            yield return "Defaults:EmptyPickupLead debe ser mayor que cero y no pasar de un día.";
+        }
+
+        if (defaults.PortEntryLead <= TimeSpan.Zero || defaults.PortEntryLead > MaxTolerance)
+        {
+            yield return "Defaults:PortEntryLead debe ser mayor que cero y no pasar de un día.";
         }
     }
 

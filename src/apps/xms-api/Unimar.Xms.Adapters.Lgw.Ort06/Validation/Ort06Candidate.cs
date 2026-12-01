@@ -1,4 +1,4 @@
-using Unimar.Xms.Adapters.Lgw.Ort06.Sil;
+using Unimar.Xms.Adapters.Lgw.Ort06.Input;
 using Unimar.Xms.Application.Orders;
 
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Validation;
@@ -7,7 +7,7 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Validation;
 /// <param name="Request">Solicitud que entra a la tubería.</param>
 /// <param name="Data">Datos de la orden leídos de SIL.</param>
 /// <param name="Options">Configuración de ORT-06.</param>
-public sealed record Ort06Candidate(OrderRequest Request, SilOrderData Data, Ort06Options Options);
+public sealed record Ort06Candidate(OrderRequest Request, Ort06OrderData Data, Ort06Options Options);
 
 /// <summary>Límites de longitud del PDF v3 que XMS comprueba antes de llamar (R-11, R-14).</summary>
 public static class Ort06Limits

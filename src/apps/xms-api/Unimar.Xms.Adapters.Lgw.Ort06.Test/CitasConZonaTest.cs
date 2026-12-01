@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
-using Unimar.Xms.Adapters.Lgw.Ort06.Sil;
+using Unimar.Xms.Adapters.Lgw.Ort06.Input;
 using Unimar.Xms.Adapters.Lgw.Ort06.Validation;
 
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Test;
@@ -34,9 +34,9 @@ public sealed class CitasConZonaTest
     {
         var data = Samples.Mutate(d => Put(d, field, text));
 
-        var error = Validator.Validate(Samples.Request(data)).Error;
+        var error = Validator.ValidateModel(Samples.Request(data)).Error;
 
-        error.Code.Should().Be(SilOrderReader.AppointmentOffsetCode);
+        error.Code.Should().Be(Ort06OrderDataReader.AppointmentOffsetCode);
         error.Field.Should().Be(field);
         error.Message.Should().NotContain(text).And.Contain(field);
     }
@@ -52,7 +52,7 @@ public sealed class CitasConZonaTest
     {
         var data = Samples.Mutate(d => Put(d, field, text));
 
-        var read = SilOrderReader.Read(Samples.Request(data));
+        var read = Ort06OrderDataReader.Read(Samples.Request(data));
 
         read.IsSuccess.Should().BeTrue();
         var instant = field == "citas.cutOff" ? read.Value.Appointments!.CutOff : read.Value.Appointments!.Filling!.End;
@@ -65,7 +65,7 @@ public sealed class CitasConZonaTest
     {
         var data = Samples.Mutate(d => d["citas"]!["cutOff"] = null);
 
-        SilOrderReader.Read(Samples.Request(data)).Value.Appointments!.CutOff.Should().BeNull();
+        Ort06OrderDataReader.Read(Samples.Request(data)).Value.Appointments!.CutOff.Should().BeNull();
     }
 
     [Fact]
@@ -75,8 +75,8 @@ public sealed class CitasConZonaTest
         var garbage = Samples.Mutate(d => Put(d, "citas.cutOff", "mañana por la tardeZ"));
         var timeOnly = Samples.Mutate(d => Put(d, "citas.cutOff", "10:00-05:00"));
 
-        SilOrderReader.Read(Samples.Request(number)).Error.Code.Should().Be(SilOrderReader.Unreadable.Code);
-        SilOrderReader.Read(Samples.Request(garbage)).Error.Code.Should().Be(SilOrderReader.Unreadable.Code);
-        SilOrderReader.Read(Samples.Request(timeOnly)).Error.Code.Should().Be(SilOrderReader.Unreadable.Code);
+        Ort06OrderDataReader.Read(Samples.Request(number)).Error.Code.Should().Be(Ort06OrderDataReader.Unreadable.Code);
+        Ort06OrderDataReader.Read(Samples.Request(garbage)).Error.Code.Should().Be(Ort06OrderDataReader.Unreadable.Code);
+        Ort06OrderDataReader.Read(Samples.Request(timeOnly)).Error.Code.Should().Be(Ort06OrderDataReader.Unreadable.Code);
     }
 }

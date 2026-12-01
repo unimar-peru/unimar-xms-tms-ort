@@ -30,7 +30,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Request(Samples.Data()));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Data()));
 
         Accepted(outcome).OrtNumber.Should().Be("ORT0000001");
         harness.Simulator.State.Orders.Should().ContainSingle(o => o.ErpCodigo == "SIM-ACC-001" && o.Submissions == 1);
@@ -42,7 +42,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Request(Samples.Mutate(d => d["contenedores"]![0]!["cantidad"] = 0)));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["contenedores"]![0]!["cantidad"] = 0)));
 
         Rejected(outcome).Code.Should().Be("ort06.cargo.quantity.invalid");
         harness.Simulator.State.Logins.Should().Be(0, "RNF-XMS-06: lo que no cumple se rechaza antes de llamar, sin gastar el límite de la API");
@@ -54,7 +54,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Request(Samples.Mutate(d => d["cliente"]!["ruc"] = "20100412448")));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"]!["ruc"] = "20100412448")));
 
         Rejected(outcome).Code.Should().Be("ort06.customer.ruc.invalid");
         harness.Simulator.State.Logins.Should().Be(0);
@@ -65,7 +65,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Request(Samples.Mutate(d => d["cliente"]!["ruc"] = "20100000009")));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"]!["ruc"] = "20100000009")));
 
         var rejected = Rejected(outcome);
         rejected.Code.Should().Be("ort06.customer.not_found");
@@ -79,7 +79,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync(new HarnessSettings { Catalog = Samples.Catalog().Without(Unimar.Xms.Application.Homologation.EquivalenceKind.CostCenter, "CALLAO") });
 
-        var outcome = await harness.RunAsync(Samples.Request(Samples.Data()));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Data()));
 
         Rejected(outcome).Reason.Should().Contain("centro de costo").And.Contain("CALLAO");
         harness.Simulator.State.Logins.Should().Be(0);
@@ -90,8 +90,8 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var first = Accepted(await harness.RunAsync(Samples.Request(Samples.Data())));
-        var second = Accepted(await harness.RunAsync(Samples.Request(Samples.Mutate(d => d["contenedores"]![0]!["cantidad"] = 4))));
+        var first = Accepted(await harness.RunAsync(Samples.Sent(Samples.Data())));
+        var second = Accepted(await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["contenedores"]![0]!["cantidad"] = 4))));
 
         second.OrtNumber.Should().Be(first.OrtNumber);
         harness.Simulator.State.Orders.Should().ContainSingle(o => o.Submissions == 2, "CA-XMS-009 y 014: una sola orden con el mismo erpCodigo");
@@ -101,7 +101,7 @@ public sealed class PipelineWithSimulatorTest
     public async Task Un_reintento_del_mismo_mensaje_no_duplica_la_orden_en_LOGAWARE()
     {
         await using var harness = await Harness.StartAsync();
-        var request = Samples.Request(Samples.Data());
+        var request = Samples.Sent(Samples.Data());
 
         await harness.RunAsync(request);
         await harness.RunAsync(request);
@@ -114,8 +114,8 @@ public sealed class PipelineWithSimulatorTest
     public async Task La_anulacion_C_llega_a_la_misma_orden_y_la_anula()
     {
         await using var harness = await Harness.StartAsync();
-        var created = Accepted(await harness.RunAsync(Samples.Request(Samples.Data())));
-        var cancel = Samples.Request(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" }, ["motivoAnulacion"] = "cliente cancela" }, OrderAction.Cancel);
+        var created = Accepted(await harness.RunAsync(Samples.Sent(Samples.Data())));
+        var cancel = Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" }, ["motivoAnulacion"] = "cliente cancela" }, OrderAction.Cancel);
 
         var outcome = await harness.RunAsync(cancel);
 
@@ -127,7 +127,7 @@ public sealed class PipelineWithSimulatorTest
     public async Task La_anulacion_de_una_orden_que_LOGAWARE_no_conoce_es_un_rechazo_de_negocio()
     {
         await using var harness = await Harness.StartAsync();
-        var cancel = Samples.Request(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" } }, OrderAction.Cancel);
+        var cancel = Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" } }, OrderAction.Cancel);
 
         var outcome = await harness.RunAsync(cancel);
 
@@ -139,7 +139,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-REJECT-1"));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-REJECT-1"));
 
         var rejected = Rejected(outcome);
         rejected.Code.Should().Be("lgw.rejected");
@@ -153,8 +153,8 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync(new HarnessSettings { Catalog = Samples.Catalog().Without(Unimar.Xms.Application.Homologation.EquivalenceKind.CostCenter, "CALLAO") });
 
-        var validation = Rejected(await harness.RunAsync(Samples.Request(Samples.Mutate(d => d["contenedores"]![0]!["cantidad"] = 0))));
-        var homologation = Rejected(await harness.RunAsync(Samples.Request(Samples.Data())));
+        var validation = Rejected(await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["contenedores"]![0]!["cantidad"] = 0))));
+        var homologation = Rejected(await harness.RunAsync(Samples.Sent(Samples.Data())));
 
         validation.Origin.Should().Be(RejectionOrigin.XmsValidation);
         homologation.Origin.Should().Be(RejectionOrigin.XmsHomologation);
@@ -165,10 +165,10 @@ public sealed class PipelineWithSimulatorTest
     public async Task Un_cambio_o_una_anulacion_sobre_una_orden_ya_planificada_se_rechaza_con_su_codigo_y_sin_reintento()
     {
         await using var harness = await Harness.StartAsync();
-        Accepted(await harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-PLANNED-1")));
+        Accepted(await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-PLANNED-1")));
 
-        var change = await harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-PLANNED-1"));
-        var cancel = await harness.RunAsync(Samples.Request(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" } }, OrderAction.Cancel, erp: "SIM-PLANNED-1"));
+        var change = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-PLANNED-1"));
+        var cancel = await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" } }, OrderAction.Cancel, erp: "SIM-PLANNED-1"));
 
         Rejected(change).Code.Should().Be("lgw.ort06.already_planned");
         Rejected(cancel).Code.Should().Be("lgw.ort06.already_planned");
@@ -180,7 +180,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var act = () => harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-500-1"));
+        var act = () => harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-500-1"));
 
         var error = (await act.Should().ThrowAsync<ProviderUnavailableException>()).Which;
         error.Adapter.ToString().Should().Be("LGW-ORT-06");
@@ -196,7 +196,7 @@ public sealed class PipelineWithSimulatorTest
         {
             RealBreaker = new CircuitBreakerSettings { FailureRatio = 0.6, MinimumThroughput = 5 },
         });
-        var request = Samples.Request(Samples.Data(), erp: "SIM-500-1");
+        var request = Samples.Sent(Samples.Data(), erp: "SIM-500-1");
 
         var opened = false;
         var unavailable = 0;
@@ -224,7 +224,7 @@ public sealed class PipelineWithSimulatorTest
     public async Task Una_falla_tecnica_que_se_recupera_acepta_en_el_siguiente_intento_con_la_misma_clave()
     {
         await using var harness = await Harness.StartAsync();
-        var request = Samples.Request(Samples.Data(), erp: "SIM-500ONCE-1");
+        var request = Samples.Sent(Samples.Data(), erp: "SIM-500ONCE-1");
 
         await FluentActions.Awaiting(() => harness.RunAsync(request)).Should().ThrowAsync<ProviderUnavailableException>();
         var outcome = await harness.RunAsync(request);
@@ -238,7 +238,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var act = () => harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-GARBAGE-1"));
+        var act = () => harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-GARBAGE-1"));
 
         await act.Should().ThrowAsync<LogawareProtocolException>();
     }
@@ -248,7 +248,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync(new HarnessSettings { CallTimeout = TimeSpan.FromMilliseconds(300) });
 
-        var act = () => harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-TIMEOUT-1"));
+        var act = () => harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-TIMEOUT-1"));
 
         await act.Should().ThrowAsync<ProviderUnavailableException>();
     }
@@ -261,7 +261,7 @@ public sealed class PipelineWithSimulatorTest
         await using var harness = await Harness.StartAsync(new HarnessSettings { CallTimeout = TimeSpan.FromSeconds(30), OrderTimeout = TimeSpan.FromMilliseconds(300) });
         var started = Stopwatch.GetTimestamp();
 
-        var act = () => harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-TIMEOUT-1"));
+        var act = () => harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-TIMEOUT-1"));
 
         var thrown = (await act.Should().ThrowAsync<ProviderUnavailableException>()).Which;
         thrown.InnerException.Should().BeAssignableTo<OperationCanceledException>("lo cortó el tope de la orden, no el plazo de la llamada ni un fallo del tercero");
@@ -274,7 +274,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        Accepted(await harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-LATE-1"))).OrtNumber.Should().NotBeNull();
+        Accepted(await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-LATE-1"))).OrtNumber.Should().NotBeNull();
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class PipelineWithSimulatorTest
 #pragma warning restore S107
         listener.Start();
 
-        var outcome = await harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-NONUM-1"));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-NONUM-1"));
 
         Accepted(outcome).OrtNumber.Should().BeNull();
         alerts.Should().Be(1, "CA-XMS-016: se registra y se alerta");
@@ -317,11 +317,11 @@ public sealed class PipelineWithSimulatorTest
     public async Task Con_el_token_vencido_en_el_servidor_XMS_se_autentica_de_nuevo_y_la_orden_se_envia_sin_que_nadie_lo_note()
     {
         await using var harness = await Harness.StartAsync();
-        Accepted(await harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-ACC-001")));
+        Accepted(await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-ACC-001")));
         using var http = new HttpClient { BaseAddress = new Uri(harness.Simulator.BaseUrl) };
         await http.PostAsync("/sim/expire-tokens", null, TestContext.Current.CancellationToken);
 
-        var outcome = await harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-ACC-002"));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-ACC-002"));
 
         Accepted(outcome).OrtNumber.Should().NotBeNull();
         harness.Simulator.State.Logins.Should().Be(2, "CA-XMS-011 y 013: una sola re-autenticación");
@@ -332,10 +332,10 @@ public sealed class PipelineWithSimulatorTest
     public async Task Con_el_reloj_comprimido_la_sesion_se_renueva_antes_de_vencer_a_los_15_minutos()
     {
         await using var harness = await Harness.StartAsync();
-        await harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-ACC-001"));
+        await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-ACC-001"));
 
         harness.Time.Advance(TimeSpan.FromMinutes(16));
-        var outcome = await harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-ACC-002"));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-ACC-002"));
 
         Accepted(outcome).Should().NotBeNull();
         harness.Simulator.State.Logins.Should().Be(2, "renovación proactiva: el token del servidor aún valía 4 minutos");
@@ -345,10 +345,10 @@ public sealed class PipelineWithSimulatorTest
     public async Task Si_el_token_vence_antes_de_la_renovacion_proactiva_la_recuperacion_reactiva_lo_cubre()
     {
         await using var harness = await Harness.StartAsync(new HarnessSettings { Simulator = s => s.TokenLifetime = TimeSpan.FromMinutes(5) });
-        await harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-ACC-001"));
+        await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-ACC-001"));
 
         harness.Time.Advance(TimeSpan.FromMinutes(6));
-        var outcome = await harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-ACC-002"));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-ACC-002"));
 
         Accepted(outcome).Should().NotBeNull();
         harness.Simulator.State.Logins.Should().Be(2);
@@ -359,7 +359,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcomes = await Task.WhenAll(Enumerable.Range(0, 10).Select(i => harness.RunAsync(Samples.Request(Samples.Data(), erp: $"SIM-ACC-{i:000}"))));
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 10).Select(i => harness.RunAsync(Samples.Sent(Samples.Data(), erp: $"SIM-ACC-{i:000}"))));
 
         outcomes.Should().OnlyContain(o => o is OrderAccepted);
         harness.Simulator.State.Logins.Should().Be(1, "CA-XMS-012");
@@ -371,7 +371,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = Accepted(await harness.RunAsync(Samples.Request(Samples.Data())));
+        var outcome = Accepted(await harness.RunAsync(Samples.Sent(Samples.Data())));
 
         harness.Simulator.State.Find("SIM-ACC-001")!.Number.Should().Be(outcome.OrtNumber);
         harness.Simulator.State.Orders.Should().NotContain(o => o.ErpCodigo == Samples.Tx.Value, "CA-XMS-025");
@@ -404,7 +404,7 @@ public sealed class PipelineWithSimulatorTest
         traceId = root!.TraceId;
         await using var harness = await Harness.StartAsync();
 
-        await harness.RunAsync(Samples.Request(Samples.Data()));
+        await harness.RunAsync(Samples.Sent(Samples.Data()));
 
         List<Activity> seen;
         lock (activities)
@@ -426,7 +426,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var act = () => harness.RunAsync(Samples.Request(Samples.Data(), erp: "SIM-500-1"));
+        var act = () => harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-500-1"));
 
         var error = (await act.Should().ThrowAsync<ProviderUnavailableException>()).Which;
         error.Data[AdapterAttributes.Stage].Should().Be("call");
@@ -442,7 +442,7 @@ public sealed class PipelineWithSimulatorTest
         {
             try
             {
-                var outcome = await harness.RunAsync(Samples.Request(Samples.Data(), erp: erp));
+                var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: erp));
                 messages.Add(outcome.ToString() ?? string.Empty);
             }
             catch (Exception error)

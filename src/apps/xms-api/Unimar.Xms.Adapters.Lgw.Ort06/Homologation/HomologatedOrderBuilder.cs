@@ -1,4 +1,4 @@
-using Unimar.Xms.Adapters.Lgw.Ort06.Sil;
+using Unimar.Xms.Adapters.Lgw.Ort06.Input;
 using Unimar.Xms.Application.Homologation;
 
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
@@ -47,7 +47,7 @@ public static class HomologatedOrderBuilder
     }
 
     /// <summary>El perfil que decide la plantilla: el tipo de operación en mayúsculas y la clase de carga que la orden declara.</summary>
-    public static OperationProfile ProfileOf(SilOrderData data)
+    public static OperationProfile ProfileOf(Ort06OrderData data)
     {
         ArgumentNullException.ThrowIfNull(data);
         var cargo = data.Containers is { Count: > 0 } ? CargoClass.Containers : CargoClass.Unspecified;
@@ -82,7 +82,7 @@ public static class HomologatedOrderBuilder
         };
     }
 
-    private static List<(CargoLine Line, bool Estimated)> Lines(SilOrderData data, Ort06Options options) =>
+    private static List<(CargoLine Line, bool Estimated)> Lines(Ort06OrderData data, Ort06Options options) =>
     [
         .. data.Containers!.Select(line =>
         {
@@ -95,19 +95,19 @@ public static class HomologatedOrderBuilder
         }),
     ];
 
-    private static SilContact? Contact(SilContact? contact) => contact is null
+    private static Ort06Contact? Contact(Ort06Contact? contact) => contact is null
         ? null
-        : new SilContact
+        : new Ort06Contact
         {
             Name = TextNormalizer.Clean(contact.Name),
             Mail = TextNormalizer.Clean(contact.Mail),
             Mobile = TextNormalizer.Digits(contact.Mobile),
         };
 
-    private static TripWindows Windows(SilAppointments citas, TimeSpan tolerance) =>
+    private static TripWindows Windows(Ort06Appointments citas, TimeSpan tolerance) =>
         new(Window(citas.DepotPickup!, tolerance), Window(citas.Filling!, tolerance), Window(citas.PortEntry!, tolerance));
 
-    private static TimeWindow Window(SilWindow window, TimeSpan tolerance)
+    private static TimeWindow Window(Ort06Window window, TimeSpan tolerance)
     {
         var start = window.Start!.Value;
         return new TimeWindow(start, window.End ?? start + tolerance);
@@ -118,4 +118,4 @@ public static class HomologatedOrderBuilder
 /// <param name="ErpCodigo">Clave de la orden.</param>
 /// <param name="Data">Datos de SIL.</param>
 /// <param name="Options">Configuración de ORT-06.</param>
-public sealed record Ort06Input(string ErpCodigo, SilOrderData Data, Ort06Options Options);
+public sealed record Ort06Input(string ErpCodigo, Ort06OrderData Data, Ort06Options Options);

@@ -34,8 +34,8 @@ public sealed class CodigosDeSilAcotadosTest
     [MemberData(nameof(Fields))]
     public void Un_codigo_de_64_caracteres_cabe_y_uno_de_65_se_rechaza_con_su_campo(string field)
     {
-        var fits = Validator.Validate(Samples.Request(Samples.Mutate(d => Put(d, field, new string('A', 64)))));
-        var tooLong = Validator.Validate(Samples.Request(Samples.Mutate(d => Put(d, field, new string('A', 65))))).Error;
+        var fits = Validator.ValidateModel(Samples.Request(Samples.Mutate(d => Put(d, field, new string('A', 64)))));
+        var tooLong = Validator.ValidateModel(Samples.Request(Samples.Mutate(d => Put(d, field, new string('A', 65))))).Error;
 
         fits.IsSuccess.Should().BeTrue();
         tooLong.Flatten().Should().ContainSingle(e => e.Code == "ort06.field.length" && e.Field == field);
@@ -54,7 +54,7 @@ public sealed class CodigosDeSilAcotadosTest
             }
         });
 
-        var error = Validator.Validate(Samples.Request(data)).Error;
+        var error = Validator.ValidateModel(Samples.Request(data)).Error;
 
         error.Flatten().Should().HaveCount(5);
         error.Message.Length.Should().BeLessThan(2_000);

@@ -1,0 +1,317 @@
+{
+  "schemaVersion": 1,
+  "occurredAt": "2026-11-24T10:42:10.123-05:00",
+  "job": {
+    "id": "0193a0c4-2b7d-7e51-8a64-1f2e3d4c5b6a",
+    "code": "EXP-00012",
+    "tenantId": "1b9c7e0e-2f4a-4c39-9a51-1f0d7a3e9c11",
+    "status": "PLANNED",
+    "version": 7,
+    "operationType": "EXPO",
+    "jobType": {
+      "id": "426ef0e3-44a2-4675-bce6-c629236db5a6",
+      "code": "EXPO",
+      "name": "Exportación"
+    },
+    "bookingNumber": "255123456",
+    "site": {
+      "code": "CALLAO",
+      "name": "Callao"
+    },
+    "shipmentType": {
+      "code": "FCL",
+      "name": "Contenedor completo"
+    },
+    "customer": {
+      "mdmReferenceId": "6d1e2f30-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+      "code": "CLI-000245",
+      "name": "Agrícola del Norte S.A.C.",
+      "taxIdentifier": {
+        "type": "PE-RUC",
+        "number": "20512345678",
+        "countryCode": "PE"
+      }
+    },
+    "exporter": {
+      "mdmReferenceId": "6d1e2f30-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+      "code": "EXP-000245",
+      "name": "Agrícola del Norte S.A.C.",
+      "taxIdentifier": {
+        "type": "PE-RUC",
+        "number": "20512345678",
+        "countryCode": "PE"
+      }
+    },
+    "consignee": {
+      "mdmReferenceId": "7e2f3041-5b6c-4d7e-9f80-a1b2c3d4e5f6",
+      "code": "CON-000031",
+      "name": "Fresh Imports B.V.",
+      "taxIdentifier": null
+    },
+    "customsAgency": {
+      "mdmReferenceId": "8f304152-6c7d-4e8f-a091-b2c3d4e5f607",
+      "code": "AGA-000008",
+      "name": "Agencia de Aduanas del Pacífico S.A.",
+      "taxIdentifier": {
+        "type": "PE-RUC",
+        "number": "20123456789",
+        "countryCode": "PE"
+      }
+    },
+    "carrier": {
+      "mdmReferenceId": "90415263-7d8e-4f90-b1a2-c3d4e5f60718",
+      "code": "LIN-000004",
+      "name": "Seaboard Marine",
+      "taxIdentifier": null
+    },
+    "vessel": {
+      "mdmReferenceId": "0193b100-7c2e-7a10-8b3c-4d5e6f708101",
+      "imoNumber": "9811012",
+      "name": "NAVIPAC CALLAO"
+    },
+    "voyage": {
+      "number": "19N",
+      "voyageId": "0193a012-1d3f-7b21-9c4d-5e6f70819203",
+      "manifestNumber": "2026-0418",
+      "portCalls": [
+        {
+          "sequence": 1,
+          "portCode": "PECLL",
+          "portName": "Callao",
+          "portCountryCode": "PE",
+          "eta": "2026-12-03T06:00:00-05:00",
+          "etd": "2026-12-04T22:00:00-05:00",
+          "ata": null,
+          "atd": null,
+          "documentCutoff": "2026-12-02T12:00:00-05:00"
+        },
+        {
+          "sequence": 2,
+          "portCode": "NLRTM",
+          "portName": "Rotterdam",
+          "portCountryCode": "NL",
+          "eta": "2026-12-28T08:00:00+01:00",
+          "etd": "2026-12-29T18:00:00+01:00",
+          "ata": null,
+          "atd": null,
+          "documentCutoff": null
+        }
+      ]
+    },
+    "portOfLoading": {
+      "code": "PECLL",
+      "name": "Callao"
+    },
+    "portInstitution": {
+      "mdmReferenceId": "0193b400-7c2e-7a10-8b3c-4d5e6f708401",
+      "code": "PECLL-DPWORLD"
+    },
+    "portOfDischarge": {
+      "code": "NLRTM",
+      "name": "Rotterdam"
+    },
+    "cutOff": "2026-12-03T18:00:00-05:00",
+    "sailing": "2026-12-04T22:00:00-05:00",
+    "observations": "Carga refrigerada; precinto de la naviera.",
+    "containerGroups": [
+      {
+        "position": 1,
+        "status": "CURRENT",
+        "containerCount": 2,
+        "containerType": {
+          "code": "RH",
+          "name": "Reefer High Cube"
+        },
+        "containerSize": {
+          "code": "40",
+          "name": "40 pies"
+        },
+        "containerTechnology": {
+          "code": "CA",
+          "name": "Atmósfera controlada"
+        },
+        "productType": {
+          "code": "FRUTA",
+          "name": "Fruta fresca"
+        },
+        "product": {
+          "mdmReferenceId": "0193b200-7c2e-7a10-8b3c-4d5e6f708201",
+          "code": "PALTA-HASS",
+          "name": "Palta Hass"
+        },
+        "dangerousGoodsDivisionCodes": []
+      }
+    ],
+    "documents": [
+      {
+        "type": "BOOKING",
+        "version": 1,
+        "status": "CURRENT",
+        "fileName": "booking-255123456.pdf",
+        "mimeType": "application/pdf",
+        "sizeBytes": 182044
+      },
+      {
+        "type": "TEMPERATURE_LETTER",
+        "version": 2,
+        "status": "CURRENT",
+        "fileName": "carta-temperatura-v2.pdf",
+        "mimeType": "application/pdf",
+        "sizeBytes": 96512
+      },
+      {
+        "type": "TEMPERATURE_LETTER",
+        "version": 1,
+        "status": "REPLACED",
+        "fileName": "carta-temperatura.pdf",
+        "mimeType": "application/pdf",
+        "sizeBytes": 95870
+      }
+    ],
+    "serviceLines": [
+      {
+        "position": 1,
+        "section": "INTEGRAL",
+        "status": "CURRENT",
+        "serviceCategoryCode": "TRANSPORT",
+        "serviceMdmReferenceId": "0193b300-7c2e-7a10-8b3c-4d5e6f708301",
+        "serviceCode": "TRA-001",
+        "quantity": 2,
+        "requestCode": "SOL-00012-01"
+      },
+      {
+        "position": 2,
+        "section": "ADDITIONAL",
+        "status": "CURRENT",
+        "serviceCategoryCode": "DEPOT",
+        "serviceMdmReferenceId": "0193b300-7c2e-7a10-8b3c-4d5e6f708302",
+        "serviceCode": "ALM-010",
+        "quantity": 1.5,
+        "requestCode": null
+      }
+    ]
+  },
+  "sentRequest": {
+    "id": "0193a0c5-3c8e-7f62-9b75-20314a5b6c7d",
+    "code": "SOL-00012-01",
+    "section": "INTEGRAL",
+    "origin": "SERVICES_TABLE",
+    "status": "ACTIVE",
+    "dispatchStatus": "SENT_TO_TMS",
+    "version": 4,
+    "serviceCategory": {
+      "code": "TRANSPORT",
+      "name": "Transporte"
+    },
+    "service": {
+      "mdmReferenceId": "0193b300-7c2e-7a10-8b3c-4d5e6f708301",
+      "code": "TRA-001",
+      "text": "Retiro y llenado de contenedor",
+      "unitCode": "CNT"
+    },
+    "quantity": 2,
+    "transport": {
+      "emptyContainerDepot": {
+        "mdmReferenceId": "a1526374-8e9f-4a01-b2c3-d4e5f6071829",
+        "code": "DEP-000012",
+        "name": "Depósito Unimar Callao",
+        "taxIdentifier": {
+          "type": "PE-RUC",
+          "number": "20100412447",
+          "countryCode": "PE"
+        }
+      },
+      "emptyContainerDepotAddress": {
+        "mdmReferenceId": "a1526374-8e9f-4a01-b2c3-d4e5f607182a",
+        "code": "DEP-000012-01",
+        "name": "Depósito Ventanilla",
+        "addressLine1": "Av. Néstor Gambetta 1265",
+        "addressLine2": null,
+        "reference": "Portón 2",
+        "countryCode": "PE",
+        "postalCode": null,
+        "ubigeo": "070106",
+        "department": "Callao",
+        "province": "Callao",
+        "district": "Ventanilla"
+      },
+      "fillingPlace": {
+        "mdmReferenceId": "b2637485-9fa0-4b12-c3d4-e5f60718293a",
+        "code": "LL-0007",
+        "name": "Planta Chiclayo",
+        "latitude": -6.7714,
+        "longitude": -79.8409
+      },
+      "fillingZone": {
+        "mdmReferenceId": "c3748596-a0b1-4c23-d4e5-f60718293a4b",
+        "code": "Z-02",
+        "name": "Andén 2"
+      },
+      "fillingAt": "2026-12-01T08:00:00-05:00",
+      "observations": "Ingresar por la puerta 3."
+    }
+  },
+  "sentOrder": {
+    "id": "0193a0c6-4d9f-7073-ac86-31425b6c7d8e",
+    "code": "OS-00012-01-03",
+    "status": "SENT_TO_TMS",
+    "sentAt": "2026-11-24T10:42:10.123-05:00",
+    "service": {
+      "categoryCode": "TRANSPORT",
+      "categoryName": "Transporte",
+      "mdmReferenceId": "0193b300-7c2e-7a10-8b3c-4d5e6f708301",
+      "code": "TRA-001",
+      "text": "Retiro y llenado de contenedor",
+      "unitCode": "CNT"
+    },
+    "quantity": 2,
+    "transport": {
+      "emptyContainerDepot": {
+        "mdmReferenceId": "a1526374-8e9f-4a01-b2c3-d4e5f6071829",
+        "code": "DEP-000012",
+        "name": "Depósito Unimar Callao",
+        "taxIdentifier": {
+          "type": "PE-RUC",
+          "number": "20100412447",
+          "countryCode": "PE"
+        }
+      },
+      "emptyContainerDepotAddress": {
+        "mdmReferenceId": "a1526374-8e9f-4a01-b2c3-d4e5f607182a",
+        "code": "DEP-000012-01",
+        "name": "Depósito Ventanilla",
+        "addressLine1": "Av. Néstor Gambetta 1265",
+        "addressLine2": null,
+        "reference": "Portón 2",
+        "countryCode": "PE",
+        "postalCode": null,
+        "ubigeo": "070106",
+        "department": "Callao",
+        "province": "Callao",
+        "district": "Ventanilla"
+      },
+      "fillingPlace": {
+        "mdmReferenceId": "b2637485-9fa0-4b12-c3d4-e5f60718293a",
+        "code": "LL-0007",
+        "name": "Planta Chiclayo",
+        "latitude": -6.7714,
+        "longitude": -79.8409
+      },
+      "fillingZone": {
+        "mdmReferenceId": "c3748596-a0b1-4c23-d4e5-f60718293a4b",
+        "code": "Z-02",
+        "name": "Andén 2"
+      },
+      "fillingAt": "2026-12-01T08:00:00-05:00",
+      "observations": "Ingresar por la puerta 3."
+    }
+  },
+  "dispatch": {
+    "sequence": 1,
+    "targetSystem": {
+      "code": "LOGAWARE_TMS",
+      "mdmReferenceId": "0193b500-7c2e-7a10-8b3c-4d5e6f708501"
+    },
+    "replacesDispatchId": null
+  }
+}
