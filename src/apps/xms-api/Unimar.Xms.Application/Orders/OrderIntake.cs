@@ -12,7 +12,7 @@ namespace Unimar.Xms.Application.Orders;
 /// </summary>
 public sealed class OrderIntake(IShortTransaction transaction, OrderReservation reservation)
 {
-    /// <summary>Reserva la versión. <c>true</c> si hay que procesarla; <c>false</c> si se descartó por vieja.</summary>
+    /// <summary>Reserva la versión. <c>true</c> si hay que procesarla; <c>false</c> si se descartó por vieja o por orden anulada.</summary>
     public async Task<bool> ReserveAsync(OrderRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -39,7 +39,7 @@ public sealed class OrderIntake(IShortTransaction transaction, OrderReservation 
 /// </summary>
 public sealed class OrderReservation(ReservationStores stores, TimeProvider time, ILogger<OrderReservation> logger)
 {
-    /// <summary>Aplica la guardia y guarda; <c>false</c> si la versión se descarta por vieja.</summary>
+    /// <summary>Aplica la guardia y guarda; <c>false</c> si la versión se descarta por vieja o porque la orden ya fue anulada.</summary>
     public async Task<bool> ApplyAsync(OrderRequest request, CancellationToken cancellationToken)
     {
         var receipt = request.Receipt;
@@ -55,10 +55,21 @@ public sealed class OrderReservation(ReservationStores stores, TimeProvider time
             var verdict = existing.Receive(receipt, now);
             if (verdict == VersionVerdict.Stale)
             {
-                XmsTelemetry.OrdersDiscarded.Add(1, AdapterAttributes.Tags(receipt.Adapter));
+                XmsTelemetry.OrdersDiscarded.Add(1, DiscardTags(receipt, "stale"));
                 logger.LogInformation(
                     "Se descarta la versión {Version} de la orden {OrderId}: ya se aplicó la {Applied}.",
                     receipt.Version, receipt.OrderId, existing.LastVersion);
+                return false;
+            }
+
+            if (verdict == VersionVerdict.Cancelled)
+            {
+                // Historia funcional XMS-001 §10.2: «Anulada» es final; SIL no debería mandar cambios de una orden ya anulada.
+                XmsTelemetry.OrdersDiscarded.Add(1, DiscardTags(receipt, "cancelled"));
+                logger.LogWarning(
+                    "Se descarta la versión {Version} de la orden {OrderId} (transacción {TransactionId}): la orden ya fue anulada "
+                    + "en el tercero (ORT {OrtNumber}) y no se reenvía.",
+                    receipt.Version, receipt.OrderId, receipt.TransactionId, existing.OrtNumber);
                 return false;
             }
 
@@ -74,6 +85,9 @@ public sealed class OrderReservation(ReservationStores stores, TimeProvider time
         await store.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
+
+    private static KeyValuePair<string, object?>[] DiscardTags(OrderReceipt receipt, string reason) =>
+        [.. AdapterAttributes.Tags(receipt.Adapter), new(XmsTelemetry.DiscardReason, reason)];
 
     // D-058: el envío y su foto quedan registrados la primera vez que se procesan; la anulación síncrona los lee.
     private async Task RememberDispatchAsync(OrderRequest request, DateTimeOffset now, CancellationToken cancellationToken)

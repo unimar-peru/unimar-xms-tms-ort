@@ -124,6 +124,58 @@ public sealed class OrderCancellationTest
     }
 
     [Fact]
+    public async Task Una_version_posterior_de_una_orden_anulada_se_descarta_sin_llamar_al_tercero_ni_publicar()
+    {
+        var world = new World(Accept);
+        await world.AcceptedOrderAsync();
+        await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+        world.Calls.Clear();
+        world.Publisher.Staged.Clear();
+        var discarded = new List<string?>();
+        using var listener = DiscardListener(discarded);
+
+        await world.Processor.ProcessAsync(Samples.Request(version: 2), CancellationToken.None);
+
+        world.Calls.Should().BeEmpty("«Anulada» es final: no se reenvía al TMS");
+        world.Publisher.Staged.Should().BeEmpty();
+        var row = world.Store.Rows.Should().ContainSingle().Subject;
+        row.Status.Should().Be(CorrelationStatus.Cancelled);
+        row.LastVersion.Value.Should().Be(1);
+        discarded.Should().Contain("cancelled", "el descarte se mide con su motivo: no falla en silencio");
+    }
+
+    private static System.Diagnostics.Metrics.MeterListener DiscardListener(List<string?> reasons)
+    {
+        var listener = new System.Diagnostics.Metrics.MeterListener
+        {
+            InstrumentPublished = (instrument, l) =>
+            {
+                if (instrument == Observability.XmsTelemetry.OrdersDiscarded)
+                {
+                    l.EnableMeasurementEvents(instrument);
+                }
+            },
+        };
+#pragma warning disable S107 // La firma del callback de MeterListener tiene cuatro parámetros.
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            foreach (var tag in tags)
+            {
+                if (tag.Key == Observability.XmsTelemetry.DiscardReason)
+                {
+                    lock (reasons)
+                    {
+                        reasons.Add(tag.Value as string);
+                    }
+                }
+            }
+        });
+#pragma warning restore S107
+        listener.Start();
+        return listener;
+    }
+
+    [Fact]
     public async Task Un_rechazo_de_la_anulacion_no_cambia_la_correlacion()
     {
         var world = new World(call => call.Operation == nameof(OrderAction.Cancel)

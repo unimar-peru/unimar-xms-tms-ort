@@ -192,4 +192,20 @@ public sealed class OrderCorrelationTest
         accepted.Cancel(OrderVersion.Create(2).Value, T0.AddSeconds(3)).Should().BeFalse("ya estaba anulada");
         accepted.UpdatedAt.Should().Be(T0.AddSeconds(2));
     }
+
+    [Fact]
+    public void Una_orden_anulada_descarta_cualquier_version_posterior_sin_cambiar_nada()
+    {
+        var correlation = OrderCorrelation.Open(Receipt(1, Tx1), T0);
+        correlation.Accept("ORT-1", T0);
+        correlation.Cancel(OrderVersion.Create(1).Value, T0.AddSeconds(1));
+
+        var verdict = correlation.Receive(Receipt(2, Tx2), T0.AddSeconds(5));
+
+        verdict.Should().Be(VersionVerdict.Cancelled, "historia funcional XMS-001 §10.2: «Anulada» es final");
+        correlation.Status.Should().Be(CorrelationStatus.Cancelled);
+        correlation.LastVersion.Value.Should().Be(1);
+        correlation.TransactionId.Should().Be(Tx1);
+        correlation.UpdatedAt.Should().Be(T0.AddSeconds(1));
+    }
 }
