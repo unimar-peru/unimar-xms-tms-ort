@@ -46,7 +46,12 @@ public static class DependencyInjection
         services.TryAddSingleton<OrderPipeline>();
 
         services.TryAddScoped<OrderIntake>();
+        services.TryAddScoped(sp => new ReservationStores(sp.GetRequiredService<ICorrelationStore>(), sp.GetRequiredService<IDispatchStore>()));
         services.TryAddScoped<OrderReservation>();
+        services.TryAddScoped(sp => new CancellationStores(
+            sp.GetRequiredService<IDispatchStore>(), sp.GetRequiredService<ICancellationStore>(), sp.GetRequiredService<ICorrelationStore>()));
+        services.TryAddScoped<CancellationRecording>();
+        services.TryAddScoped<OrderCancellation>();
         services.TryAddScoped<OutcomeRecorder>();
         services.TryAddScoped<OrderCompletion>();
         services.TryAddScoped<OrderProcessor>();

@@ -21,6 +21,12 @@ public sealed class XmsDbContext(DbContextOptions<XmsDbContext> options) : DbCon
     /// <summary>Correlaciones por adaptador y orden.</summary>
     public DbSet<OrderCorrelation> Correlations => Set<OrderCorrelation>();
 
+    /// <summary>Envíos de SIL recibidos, con su foto (D-058).</summary>
+    public DbSet<DispatchRecord> Dispatches => Set<DispatchRecord>();
+
+    /// <summary>Resultados de las anulaciones síncronas por clave de idempotencia (D-058).</summary>
+    public DbSet<CancellationRecord> Cancellations => Set<CancellationRecord>();
+
     /// <summary>Equivalencias SIL → tercero por adaptador (D-011).</summary>
     public DbSet<EquivalenceEntry> Equivalences => Set<EquivalenceEntry>();
 

@@ -1,0 +1,177 @@
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Unimar.Xms.Application.Adapters;
+using Unimar.Xms.Application.Orders;
+using Unimar.Xms.Application.Pipeline;
+using Unimar.Xms.Application.Resilience;
+using Unimar.Xms.Application.Test.Support;
+using Unimar.Xms.Domain.Correlation;
+
+namespace Unimar.Xms.Application.Test.Orders;
+
+/// <summary>D-058 y ADR-0304 D8: la anulación síncrona, idempotente por clave, solo sobre el envío aceptado.</summary>
+public sealed class OrderCancellationTest
+{
+    private sealed class World
+    {
+        public World(Func<ProviderCall, Task<IOrderOutcome>> tms)
+        {
+            Gateway = new DelegateGateway(call =>
+            {
+                Calls.Add(call);
+                return tms(call);
+            });
+            var translator = new DelegateTranslator(request =>
+            {
+                Actions.Add(request.Action);
+                Photos.Add(request.Data!.Value.GetRawText());
+                return Domain.Common.Result<ProviderCall>.Success(new ProviderCall(request.Action.ToString(), "{}"));
+            });
+            var runtime = new AdapterRuntime(
+                new AdapterRegistry(AdapterCatalog.Registrations),
+                [new TestModule(Samples.Eco, Samples.Components(new ComponentOverrides { Gateway = Gateway, Translator = translator }))],
+                Samples.EmptyServices);
+            var pipeline = new OrderPipeline(runtime, [new TranslateStep(), new CallProviderStep()], []);
+            var time = new FixedTime(DateTimeOffset.UnixEpoch);
+            Processor = OrderProcessors.Create(Store, new InMemoryShortTransaction(), (Publisher, pipeline, time));
+            var stores = new CancellationStores(Store.Dispatches, Cancellations, Store);
+            Cancellation = new OrderCancellation(
+                pipeline, stores, new CancellationRecording(new InMemoryShortTransaction(), stores, new AcknowledgementOutbox(Publisher, Store, time)));
+        }
+
+        public InMemoryCorrelationStore Store { get; } = new();
+
+        public InMemoryCancellationStore Cancellations { get; } = new();
+
+        public RecordingPublisher Publisher { get; } = new();
+
+        public DelegateGateway Gateway { get; }
+
+        public List<ProviderCall> Calls { get; } = [];
+
+        public List<OrderAction> Actions { get; } = [];
+
+        public List<string> Photos { get; } = [];
+
+        public OrderProcessor Processor { get; }
+
+        public OrderCancellation Cancellation { get; }
+
+        public static CancellationCommand Command => new(Samples.DispatchId.ToString("D"), Samples.DispatchId);
+
+        /// <summary>La orden de ejemplo recibida y aceptada por el tercero con la ORT «ORT-1».</summary>
+        public async Task AcceptedOrderAsync()
+        {
+            var request = Samples.Request() with { Data = JsonDocument.Parse("""{"sentOrder":{"code":"ERP-1"},"marca":"foto"}""").RootElement };
+            await Processor.ProcessAsync(request, CancellationToken.None);
+            Publisher.Staged.Clear();
+            Calls.Clear();
+            Actions.Clear();
+            Photos.Clear();
+        }
+    }
+
+    private static Task<IOrderOutcome> Accept(ProviderCall call) =>
+        Task.FromResult<IOrderOutcome>(new OrderAccepted(call.Operation == nameof(OrderAction.Upsert) ? "ORT-1" : null));
+
+    [Fact]
+    public async Task La_fase_1_registra_el_envio_con_su_foto_una_sola_vez()
+    {
+        var world = new World(Accept);
+
+        await world.AcceptedOrderAsync();
+        await world.Processor.ProcessAsync(Samples.Request(), CancellationToken.None);
+
+        var dispatch = world.Store.Dispatches.Rows.Should().ContainSingle().Subject;
+        dispatch.DispatchId.Should().Be(Samples.DispatchId);
+        dispatch.TargetSystemCode.Should().Be("ECO_TEST");
+        dispatch.Photo.Should().Contain("\"marca\":\"foto\"");
+    }
+
+    [Fact]
+    public async Task Un_envio_aceptado_se_anula_con_la_foto_guarda_el_resultado_y_deja_el_acuse_cancelled()
+    {
+        var world = new World(Accept);
+        await world.AcceptedOrderAsync();
+
+        var result = await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+
+        result.Should().Be(new CancellationResult.Accepted("ORT-1"), "el tercero no repite la ORT y vale la que XMS conocía");
+        world.Actions.Should().Equal(OrderAction.Cancel);
+        world.Photos.Single().Should().Contain("\"marca\":\"foto\"");
+        world.Cancellations.Rows.Should().ContainSingle().Which.Accepted.Should().BeTrue();
+        var ack = world.Publisher.Staged.Should().ContainSingle().Which.Should().BeOfType<TmsOrderCancelled>().Subject;
+        ack.DispatchId.Should().Be(Samples.DispatchId);
+        ack.ExternalReference.Should().Be("ORT-1");
+    }
+
+    [Fact]
+    public async Task Repetir_la_misma_clave_devuelve_lo_guardado_sin_llamar_otra_vez_al_tercero()
+    {
+        var world = new World(Accept);
+        await world.AcceptedOrderAsync();
+        await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+
+        var again = await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+
+        again.Should().Be(new CancellationResult.Accepted("ORT-1"));
+        world.Calls.Should().ContainSingle("ADR-0304 D8.5: la repetición no vuelve a llamar al TMS");
+        world.Publisher.Staged.Should().ContainSingle("ni vuelve a publicar el acuse");
+    }
+
+    [Fact]
+    public async Task Un_rechazo_del_tercero_se_guarda_y_se_repite_sin_acuse()
+    {
+        var world = new World(call => call.Operation == nameof(OrderAction.Cancel)
+            ? Task.FromResult<IOrderOutcome>(new OrderRejected("lgw.ort06.already_planned", "La orden\nya fue programada.", Domain.Orders.RejectionOrigin.Provider))
+            : Accept(call));
+        await world.AcceptedOrderAsync();
+
+        var result = await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+        var again = await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+
+        result.Should().Be(new CancellationResult.Rejected("lgw.ort06.already_planned", "La orden ya fue programada."));
+        again.Should().Be(result);
+        world.Calls.Should().ContainSingle();
+        world.Publisher.Staged.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Con_el_tercero_caido_responde_no_disponible_y_no_guarda_nada()
+    {
+        var world = new World(call => call.Operation == nameof(OrderAction.Cancel)
+            ? Task.FromException<IOrderOutcome>(new ProviderUnavailableException(Samples.Eco))
+            : Accept(call));
+        await world.AcceptedOrderAsync();
+
+        var result = await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+
+        result.Should().Be(new CancellationResult.Unavailable(Samples.Eco));
+        world.Cancellations.Rows.Should().BeEmpty("se puede repetir con la misma clave");
+        world.Publisher.Staged.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_envio_desconocido_o_no_aceptado_es_un_conflicto_sin_llamar_al_tercero()
+    {
+        var unknown = new World(Accept);
+        (await unknown.Cancellation.CancelAsync(World.Command, CancellationToken.None)).Should().BeOfType<CancellationResult.Conflict>();
+
+        var rejected = new World(_ => Task.FromResult<IOrderOutcome>(new OrderRejected("x", "y", Domain.Orders.RejectionOrigin.Provider)));
+        await rejected.AcceptedOrderAsync();
+        (await rejected.Cancellation.CancelAsync(World.Command, CancellationToken.None)).Should().BeOfType<CancellationResult.Conflict>();
+
+        unknown.Calls.Should().BeEmpty();
+        rejected.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void El_registro_de_anulacion_exige_una_clave_acotada()
+    {
+        FluentActions.Invoking(() => CancellationRecord.AcceptedBy(new CancellationOf(new string('k', 65), Guid.NewGuid()), null, DateTimeOffset.UnixEpoch))
+            .Should().Throw<ArgumentOutOfRangeException>();
+        FluentActions.Invoking(() => CancellationRecord.AcceptedBy(new CancellationOf(" ", Guid.NewGuid()), null, DateTimeOffset.UnixEpoch))
+            .Should().Throw<ArgumentException>();
+    }
+}

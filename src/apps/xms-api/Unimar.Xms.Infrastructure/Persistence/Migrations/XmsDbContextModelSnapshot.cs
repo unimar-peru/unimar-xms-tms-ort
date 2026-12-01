@@ -124,6 +124,92 @@ namespace Unimar.Xms.Infrastructure.Persistence.Migrations
                     b.ToTable("OutboxMessages", "xms_messaging");
                 });
 
+            modelBuilder.Entity("Unimar.Xms.Domain.Correlation.CancellationRecord", b =>
+                {
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<bool>("Accepted")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("DispatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ExternalReference")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.HasKey("IdempotencyKey");
+
+                    b.HasIndex("DispatchId")
+                        .HasDatabaseName("IX_Cancellations_Dispatch");
+
+                    b.ToTable("Cancellations", "xms_correlation");
+                });
+
+            modelBuilder.Entity("Unimar.Xms.Domain.Correlation.DispatchRecord", b =>
+                {
+                    b.Property<Guid>("DispatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Adapter")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasColumnName("AdapterCode");
+
+                    b.Property<string>("ErpCodigo")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("OrderId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Photo")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("TargetSystemCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<Guid>("TargetSystemMdmReferenceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("DispatchId");
+
+                    b.HasIndex("Adapter", "OrderId")
+                        .HasDatabaseName("IX_Dispatches_Adapter_Order");
+
+                    b.ToTable("Dispatches", "xms_correlation");
+                });
+
             modelBuilder.Entity("Unimar.Xms.Domain.Correlation.OrderCorrelation", b =>
                 {
                     b.Property<Guid>("Id")

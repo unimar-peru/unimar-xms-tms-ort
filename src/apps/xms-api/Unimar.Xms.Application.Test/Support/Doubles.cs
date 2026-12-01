@@ -25,6 +25,9 @@ internal sealed class FixedTime(DateTimeOffset now) : TimeProvider
 
 internal sealed class InMemoryCorrelationStore : ICorrelationStore
 {
+    /// <summary>Los envíos registrados en la fase 1 (D-058), en la misma «unidad de trabajo».</summary>
+    public InMemoryDispatchStore Dispatches { get; } = new();
+
     private readonly List<OrderCorrelation> _rows = [];
 
     public int Saves { get; private set; }
@@ -91,7 +94,7 @@ internal static class OrderProcessors
         InMemoryShortTransaction transaction,
         (IResultPublisher Publisher, OrderPipeline Pipeline, TimeProvider Time) parts) =>
         new(
-            new OrderIntake(transaction, new OrderReservation(store, parts.Time, NullLogger<OrderReservation>.Instance)),
+            new OrderIntake(transaction, new OrderReservation(new ReservationStores(store, store.Dispatches), parts.Time, NullLogger<OrderReservation>.Instance)),
             parts.Pipeline,
             new OrderCompletion(transaction, new OutcomeRecorder(store, parts.Publisher, parts.Time)));
 }
@@ -258,4 +261,24 @@ internal static class ProxiedSteps
         public void OnExit(IJoinPoint joinPoint, string requestId) { }
         public void OnException(IJoinPoint joinPoint, string requestId, Exception ex) { }
     }
+}
+
+internal sealed class InMemoryDispatchStore : IDispatchStore
+{
+    public List<DispatchRecord> Rows { get; } = [];
+
+    public Task<DispatchRecord?> FindAsync(Guid dispatchId, CancellationToken cancellationToken) =>
+        Task.FromResult(Rows.SingleOrDefault(d => d.DispatchId == dispatchId));
+
+    public void Add(DispatchRecord dispatch) => Rows.Add(dispatch);
+}
+
+internal sealed class InMemoryCancellationStore : ICancellationStore
+{
+    public List<CancellationRecord> Rows { get; } = [];
+
+    public Task<CancellationRecord?> FindAsync(string idempotencyKey, CancellationToken cancellationToken) =>
+        Task.FromResult(Rows.SingleOrDefault(c => c.IdempotencyKey == idempotencyKey));
+
+    public void Add(CancellationRecord cancellation) => Rows.Add(cancellation);
 }

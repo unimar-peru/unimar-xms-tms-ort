@@ -1,3 +1,6 @@
+using Unimar.Xms.Presentation.Endpoints.Tms;
+using System.Net.Http.Json;
+using System.Net;
 using System.Diagnostics.Metrics;
 using System.Text;
 using System.Text.Json;
@@ -197,6 +200,69 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         broker.Simulator.State.Find(erp)!.Submissions.Should().Be(2);
         broker.Simulator.State.Orders.Count(o => o.ErpCodigo == erp).Should().Be(1);
         broker.Simulator.State.LastBodyOf(erp).Should().Contain("\"cantidad\":5");
+    }
+
+    /// <summary>D-058: POST de anulación como lo hace SIL (<c>HttpTmsOrderCancellation</c>), con la clave = el ce_id del envío.</summary>
+    private async Task<(HttpStatusCode Status, JsonElement Body)> CancelAsync(Guid dispatch, string erp)
+    {
+        using var client = broker.Host!.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, OrderCancellationEndpoints.Path.TrimStart('/'))
+        {
+            Content = JsonContent.Create(new { dispatchId = dispatch, serviceOrderCode = erp, serviceRequestCode = "SOL-1", action = "C", requestedBy = "sub-1" }),
+        };
+        request.Headers.Add(OrderCancellationEndpoints.IdempotencyKeyHeader, dispatch.ToString("D"));
+        using var response = await client.SendAsync(request, Cancel);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Cancel);
+        return (response.StatusCode, body);
+    }
+
+    [Fact]
+    public async Task La_anulacion_sincrona_llega_a_LOGAWARE_como_C_publica_el_acuse_cancelled_y_su_repeticion_no_vuelve_a_llamar()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        var sent = LogawareSeeds.Issued(order, erp, 1);
+        await broker.PublishAsync(sent);
+        var number = Body(await ResultAsync(order)).GetProperty("externalReference").GetString();
+
+        var (status, body) = await CancelAsync(sent.MessageId, erp);
+
+        status.Should().Be(HttpStatusCode.OK);
+        body.GetProperty("outcome").GetString().Should().Be("ACCEPTED");
+        body.GetProperty("externalReference").GetString().Should().Be(number);
+        broker.Simulator.State.Find(erp)!.Cancelled.Should().BeTrue("CA-XMS-010");
+        broker.Simulator.State.LastBodyOf(erp).Should().Contain("\"evento\":\"C\"");
+        var acks = await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 2);
+        Header(acks[1], "ce_type").Should().Be(TmsOrderAcknowledgementContract.CancelledType, "ADR-0304 D8.6");
+        Body(acks[1]).GetProperty("dispatchId").GetGuid().Should().Be(sent.MessageId);
+        var calls = broker.Simulator.State.CallsOf(erp);
+
+        var (again, repeated) = await CancelAsync(sent.MessageId, erp);
+
+        again.Should().Be(HttpStatusCode.OK);
+        repeated.GetProperty("outcome").GetString().Should().Be("ACCEPTED");
+        broker.Simulator.State.CallsOf(erp).Should().Be(calls, "ADR-0304 D8.5: la repetición devuelve lo guardado");
+    }
+
+    [Fact]
+    public async Task La_anulacion_de_una_orden_ya_planificada_es_422_con_el_motivo_y_la_de_un_envio_desconocido_es_409()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("PLANNED");
+        var sent = LogawareSeeds.Issued(order, erp, 1);
+        await broker.PublishAsync(sent);
+        await ResultAsync(order);
+
+        var (status, body) = await CancelAsync(sent.MessageId, erp);
+        var (unknown, _) = await CancelAsync(Guid.NewGuid(), erp);
+
+        status.Should().Be(HttpStatusCode.UnprocessableEntity);
+        body.GetProperty("outcome").GetString().Should().Be("REJECTED");
+        body.GetProperty("reasonCode").GetString().Should().Be("lgw.ort06.already_planned");
+        body.GetProperty("reason").GetString().Should().NotBeNullOrWhiteSpace();
+        unknown.Should().Be(HttpStatusCode.Conflict, "ADR-0304 D8.7: solo se anula un envío aceptado que XMS conoce");
     }
 
     [Theory]
