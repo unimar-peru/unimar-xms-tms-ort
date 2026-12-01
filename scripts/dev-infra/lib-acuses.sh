@@ -36,7 +36,10 @@ acuses_del_prefijo() { # todas las líneas de ACUSES de los envíos sembrados co
 }
 
 token_de_cliente() { # token_de_cliente -> el token de cliente de sil-api para xms-api que emite el UMS de pruebas del simulador (ADR-0308 D2)
-  curl -s -u 'sil-api:e2e' -d grant_type=client_credentials -d audience=xms-api -d scope=tms_order.cancel \
+  # El UMS de pruebas no comprueba el secreto: solo lee el cliente del Basic (sil-api).
+  local basico
+  basico="$(printf '%s:' sil-api | base64)"
+  curl -s -H "Authorization: Basic $basico" -d grant_type=client_credentials -d audience=xms-api -d scope=tms_order.cancel \
     "$XMS_SIM_URL/ums/api/v1/auth/token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'
 }
 
@@ -47,7 +50,7 @@ anular() { # anular <puerto> <caso> <archivo> [token] -> código HTTP de la anul
   erp="$(erp_de "$2")"
   [ -n "$token" ] || token="$(token_de_cliente)"
   [ "$token" = "-" ] || auth=(-H "Authorization: Bearer $token")
-  curl -s -o "$3" -w '%{http_code}' -X POST "http://127.0.0.1:$1/api/v1/tms/order-cancellations" "${auth[@]}" \
+  curl -s -o "$3" -w '%{http_code}' -X POST "http://127.0.0.1:$1/api/v1/tms/order-cancellations" ${auth[@]+"${auth[@]}"} \
     -H "Idempotency-Key: $id" -H 'Content-Type: application/json' \
     -d "{\"dispatchId\":\"$id\",\"serviceOrderCode\":\"$erp\",\"serviceRequestCode\":\"SOL-1\",\"action\":\"C\",\"requestedBy\":\"e2e\"}"
 }
