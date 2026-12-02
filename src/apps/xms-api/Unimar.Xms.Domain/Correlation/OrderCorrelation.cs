@@ -18,6 +18,12 @@ public enum VersionVerdict
     /// tercero porque su clave (<c>erpCodigo</c>) es idempotente.
     /// </summary>
     Resume = 2,
+
+    /// <summary>
+    /// La orden ya fue anulada en el tercero (<see cref="CorrelationStatus.Cancelled"/>), estado final de la historia funcional XMS-001
+    /// §10.2: cualquier versión posterior se descarta sin efecto y no se reenvía al tercero.
+    /// </summary>
+    Cancelled = 3,
 }
 
 /// <summary>
@@ -86,11 +92,16 @@ public sealed class OrderCorrelation
     /// Guardia de versión: si la versión recibida es posterior, la aplica (queda «en curso») y devuelve
     /// <see cref="VersionVerdict.Newer"/>; si es la misma que quedó en curso sin resultado, la retoma y devuelve
     /// <see cref="VersionVerdict.Resume"/>; si es igual (ya resuelta) o menor, no cambia nada y devuelve
-    /// <see cref="VersionVerdict.Stale"/>.
+    /// <see cref="VersionVerdict.Stale"/>. Si la orden ya está anulada, no cambia nada y devuelve <see cref="VersionVerdict.Cancelled"/>.
     /// </summary>
     public VersionVerdict Receive(OrderReceipt receipt, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(receipt);
+        if (Status == CorrelationStatus.Cancelled)
+        {
+            return VersionVerdict.Cancelled;
+        }
+
         if (receipt.Version == LastVersion && Status == CorrelationStatus.Received)
         {
             TransactionId = receipt.TransactionId;
@@ -135,5 +146,23 @@ public sealed class OrderCorrelation
         Status = CorrelationStatus.Rejected;
         RejectionCode = reasonCode;
         UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// El tercero anuló la versión <paramref name="version"/>, que estaba aceptada (D-058): pasa a <see cref="CorrelationStatus.Cancelled"/>
+    /// y conserva la ORT. Devuelve <c>false</c> sin cambiar nada si esa versión no es la aceptada vigente (ya anulada, o adelantada por
+    /// una versión posterior mientras se llamaba al tercero): la anulación del tercero no debe fallar por ello.
+    /// </summary>
+    public bool Cancel(OrderVersion version, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        if (Status != CorrelationStatus.Accepted || LastVersion != version)
+        {
+            return false;
+        }
+
+        Status = CorrelationStatus.Cancelled;
+        UpdatedAt = now;
+        return true;
     }
 }

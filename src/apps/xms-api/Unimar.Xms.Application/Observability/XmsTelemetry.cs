@@ -92,9 +92,15 @@ public static class XmsTelemetry
     public static readonly Counter<long> OrdersProcessed =
         Meter.CreateCounter<long>("xms.orders.processed", "{order}", "Órdenes procesadas, por adaptador y desenlace.");
 
-    /// <summary>Mensajes descartados por la guardia de versión (RF-XMS-002).</summary>
+    /// <summary>
+    /// Mensajes descartados por la guardia de versión (RF-XMS-002), por adaptador y motivo (<see cref="DiscardReason"/>: <c>stale</c>,
+    /// versión igual o menor; <c>cancelled</c>, la orden ya fue anulada).
+    /// </summary>
     public static readonly Counter<long> OrdersDiscarded =
-        Meter.CreateCounter<long>("xms.orders.discarded", "{order}", "Mensajes descartados por llegar con versión igual o menor.");
+        Meter.CreateCounter<long>("xms.orders.discarded", "{order}", "Mensajes descartados por versión igual o menor o por orden ya anulada.");
+
+    /// <summary>Atributo con el motivo del descarte en <see cref="OrdersDiscarded"/>.</summary>
+    public const string DiscardReason = "xms.discard.reason";
 
     /// <summary>
     /// Duración de cada fase con transacción de una orden (D-029), por adaptador y fase (<c>reserve</c> = fase 1, <c>close</c> = fase 3):

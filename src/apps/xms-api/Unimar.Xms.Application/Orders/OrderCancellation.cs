@@ -43,7 +43,7 @@ public sealed record CancellationStores(IDispatchStore Dispatches, ICancellation
 /// Caso de uso: anular en el tercero la orden de un envío aceptado, de forma síncrona e idempotente (ADR-0304 D8, D-058). (1) Si la clave ya
 /// tiene resultado, lo devuelve sin llamar a nadie. (2) Exige que el envío sea el aceptado de su orden. (3) Llama a la tubería del
 /// adaptador con la acción «anular» y la foto del envío, SIN transacción abierta. (4) Guarda el resultado por clave y, si el tercero
-/// aceptó, deja el acuse <c>xms.tms-order.cancelled</c> en el outbox, en una transacción corta.
+/// aceptó, pasa la correlación a «anulada» y deja el acuse <c>xms.tms-order.cancelled</c> en el outbox, en una transacción corta.
 /// </summary>
 public sealed class OrderCancellation(OrderPipeline pipeline, CancellationStores stores, CancellationRecording recording)
 {
@@ -113,7 +113,10 @@ public sealed class CancellationRecording(IShortTransaction transaction, Cancell
         };
     }
 
-    /// <summary>Guarda el resultado por clave y, si el tercero aceptó, deja el acuse <c>cancelled</c>; devuelve el resultado.</summary>
+    /// <summary>
+    /// Guarda el resultado por clave y, si el tercero aceptó, pasa la correlación a «anulada» y deja el acuse <c>cancelled</c>, todo en
+    /// la misma transacción; devuelve el resultado.
+    /// </summary>
     public async Task<CancellationResult> RecordAsync(CancellationAttempt attempt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(attempt);
@@ -133,6 +136,8 @@ public sealed class CancellationRecording(IShortTransaction transaction, Cancell
                 stores.Cancellations.Add(record);
                 if (record.Accepted)
                 {
+                    var correlation = await stores.Correlations.FindAsync(dispatch.Adapter, dispatch.OrderId, ct).ConfigureAwait(false);
+                    correlation?.Cancel(dispatch.Version, now);
                     var acknowledgement = TmsOrderAcknowledgementFactory.Cancelled(ReferenceOf(dispatch), record.ExternalReference, now);
                     outbox.Stage(acknowledgement, new AcknowledgementTrace(dispatch.Adapter, outbox.NewTransaction()));
                 }
