@@ -18,6 +18,7 @@ public sealed class XmsApiFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
+        builder.WithTestUms();
         builder.ConfigureServices(services =>
         {
             services.AddSingleton<ILogEventSink>(Sink);

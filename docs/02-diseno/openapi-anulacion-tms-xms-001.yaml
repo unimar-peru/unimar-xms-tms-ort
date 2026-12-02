@@ -4,16 +4,20 @@
 # Lo construye `Unimar.Xms.Presentation/Endpoints/Tms/OrderCancellationEndpoints.cs`.
 #
 # 1.0.0 (2026-12-01): primera versión.
+# 1.1.0 (2026-12-01): exige el token de cliente de UMS (unimar_arch#ADR-0308 D5, D-060): 401 sin token o inválido, 403 si no es un
+# llamador de servicio admitido con tms_order.cancel; la clave de idempotencia es del cliente que la usó (409 con otro azp).
 openapi: 3.1.0
 info:
   title: XMS — anulación de la orden en el TMS (ACL de LOGAWARE)
-  version: 1.0.0
+  version: 1.1.0
   description: >-
     SIL pide anular en el TMS una orden ya transferida y ACEPTADA. El ACL llama a ORT-06 con el evento de cancelación «C» por el «Número
     ERP» (el código de la orden de servicio) y responde con el resultado del TMS. Idempotente por `Idempotency-Key` (el `ce_id` del envío,
     ADR-0304 D8.5): repetir la petición devuelve el resultado guardado sin volver a llamar al TMS. Si el TMS acepta, el ACL publica además el
     acuse `xms.tms-order.cancelled` (asyncapi-acuse-tms-xms-001.yaml, D8.6). Servicio interno de la suite: no se expone por el borde de
     usuarios.
+security:
+  - umsClientToken: [tms_order.cancel]
 servers:
   - url: http://xms-api:8080
     description: Servicio interno en el clúster; la Plataforma fija host y puerto por entorno.
@@ -51,10 +55,16 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+        '401':
+          description: Sin token o con un token que UMS no firmó, vencido o de otra audiencia. Lleva `WWW-Authenticate` Bearer. No toca nada.
+        '403':
+          description: >-
+            Token válido que no es de un llamador de servicio admitido (lleva `sid`, su `azp` no está en `Authorization:ServiceClients`,
+            su `sys_suite` no es XMS) o le falta `tms_order.cancel` (ADR-0308 D5.2). No toca nada.
         '409':
           description: >-
-            El envío no es una entrega ACEPTADA que el ACL conozca (ADR-0304 D8.7, propuesta): sin acuse, rechazado, fallido o desconocido.
-            No se llama al TMS; se escala.
+            El envío no es una entrega ACEPTADA que el ACL conozca (ADR-0304 D8.7, propuesta): sin acuse, rechazado, fallido o desconocido;
+            o la clave de idempotencia ya la usó otro cliente (ADR-0308 D5.5). No se llama al TMS; se escala.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -76,6 +86,14 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 components:
+  securitySchemes:
+    umsClientToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Token de cliente de UMS (unimar_arch#ADR-0308): RS256 por el JWKS de UMS, `aud` = `xms-api`, `sys_suite` = `XMS`, sin `sid`, `azp` en
+        la lista de llamadores (hoy `sil-api`) y `tms_order.cancel` en `scope`.
   schemas:
     CancellationRequest:
       type: object

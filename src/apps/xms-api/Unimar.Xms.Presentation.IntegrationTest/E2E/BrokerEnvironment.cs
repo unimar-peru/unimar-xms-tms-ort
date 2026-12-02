@@ -61,6 +61,7 @@ public abstract class XmsHostFactory(string bootstrapServers, string connectionS
         }
 
         builder.ConfigureServices(services => services.AddSingleton<ILogEventSink>(Sink));
+        builder.WithTestUms();
     }
 }
 

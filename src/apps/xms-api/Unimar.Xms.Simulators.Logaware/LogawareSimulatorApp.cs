@@ -45,6 +45,7 @@ public static class LogawareSimulatorApp
         MapCustomer(app, options, state);
         MapTransportOrder(app, options, state);
         MapControl(app, state);
+        TestUms.Map(app, time);
         return app;
     }
 

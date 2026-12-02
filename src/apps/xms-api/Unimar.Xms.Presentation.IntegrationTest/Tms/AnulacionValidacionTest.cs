@@ -34,6 +34,8 @@ public sealed class AnulacionValidacionTest(XmsApiFactory factory) : IClassFixtu
             request.Headers.Add(OrderCancellationEndpoints.IdempotencyKeyHeader, key);
         }
 
+        request.Headers.Authorization = TestUms.Bearer();
+
         var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, caso);

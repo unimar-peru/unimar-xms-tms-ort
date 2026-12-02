@@ -34,8 +34,8 @@ public sealed class RetencionSqlServerTest(SqlServerFixture fixture)
         await using (var db = fixture.CreateContext())
         {
             db.Dispatches.AddRange(Dispatch(old, Cutoff.AddDays(-10)), Dispatch(recent, Cutoff.AddDays(1)), Dispatch(oldButCancelledLater, Cutoff.AddDays(-10)));
-            db.Cancellations.Add(CancellationRecord.AcceptedBy((old.ToString("D"), old), "ORT-1", Cutoff.AddDays(-5)));
-            db.Cancellations.Add(CancellationRecord.AcceptedBy((oldButCancelledLater.ToString("D"), oldButCancelledLater), "ORT-2", Cutoff.AddDays(2)));
+            db.Cancellations.Add(CancellationRecord.AcceptedBy((old.ToString("D"), old, "sil-api"), "ORT-1", Cutoff.AddDays(-5)));
+            db.Cancellations.Add(CancellationRecord.AcceptedBy((oldButCancelledLater.ToString("D"), oldButCancelledLater, "sil-api"), "ORT-2", Cutoff.AddDays(2)));
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
