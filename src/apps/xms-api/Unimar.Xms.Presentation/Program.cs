@@ -4,6 +4,7 @@ using Unimar.Xms.Presentation.Configuration;
 using Unimar.Xms.Presentation.Endpoints.Health;
 using Unimar.Xms.Presentation.Endpoints.Tms;
 using Unimar.Xms.Presentation.Observability;
+using Unimar.Xms.Presentation.Security;
 
 // ADR-0193 / S-34: logger de arranque con el saneador de PII, desde la primera línea. UseSerilog (abajo) conserva este
 // logger estático (preserveStaticLogger), así que lo que falle antes de que exista la configuración también sale saneado.
@@ -28,6 +29,8 @@ try
 
     // ADR-0171: la composición va en bloques ordenados; Program solo los encadena.
     builder.Services.AddXmsApiServiceBootstrappers(builder.Configuration, builder.Environment);
+    // unimar_arch#ADR-0308 D5: las rutas de servicio exigen el token de cliente de UMS; sin interruptor para apagarlo.
+    builder.Services.AddXmsServiceAuthentication(builder.Environment);
 
     var app = builder.Build();
 
@@ -40,9 +43,11 @@ try
     app.UseSerilogRequestLogging(options => options.Logger = app.Services.GetRequiredService<Serilog.ILogger>());
     app.UseExceptionHandler();
     app.UseStatusCodePages();
+    app.UseAuthentication();
+    app.UseAuthorization();
 
     app.MapHealthEndpoints();
-    // D-058: la anulación síncrona que pide SIL (ADR-0304 D8). Servicio interno: no se expone por el borde de usuarios (G-035).
+    // D-058: la anulación síncrona que pide SIL (ADR-0304 D8), solo con el token de cliente de UMS (ADR-0308, D-060).
     app.MapOrderCancellationEndpoints();
 
     await app.RunAsync();

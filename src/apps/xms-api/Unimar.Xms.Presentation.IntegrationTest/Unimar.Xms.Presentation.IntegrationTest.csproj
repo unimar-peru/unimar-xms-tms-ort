@@ -10,6 +10,7 @@
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Unimar.Shells.Net.Security.Jwks.Testing" />
     <!-- Kafka y SQL Server REALES (ADR-0053): el adaptador de eco de extremo a extremo. Sin Docker las pruebas se saltan con el motivo. -->
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="Testcontainers.Kafka" />

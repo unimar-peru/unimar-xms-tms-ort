@@ -60,6 +60,7 @@ arrancar_host() {
     Messaging__Kafka__InfrastructureProbeLimit=4 Messaging__Kafka__InfrastructureCircuitBreakDuration=00:00:02 \
     Messaging__Outbox__PollInterval=00:00:00.300 \
     Messaging__Kafka__HandlerTimeout=00:00:20 "Xms__Adapters__LGW-ORT-06__OrderTimeout=00:00:04" \
+    "Authentication__Jwks__Url=$XMS_SIM_URL/ums/.well-known/jwks.json" Authentication__Jwks__MinRefreshMinutes=0 \
     "Xms__Adapters__LGW-ORT-06__Enabled=true" "Xms__Adapters__LGW-ORT-06__BaseUrl=$XMS_SIM_URL" "Xms__Adapters__LGW-ORT-06__CallTimeout=00:00:05" \
     "Xms__Adapters__LGW-ORT-06__CircuitBreaker__MinimumThroughput=6" "Xms__Adapters__LGW-ORT-06__CircuitBreaker__SamplingDuration=00:00:01" \
     "Xms__Adapters__LGW-ORT-06__CircuitBreaker__BreakDuration=00:00:01" \
@@ -91,6 +92,7 @@ esperar_hasta "${XMS_ESPERA_TESTIGO_S:-240}" "el acuse del testigo $PREFIJO-FIN"
 echo "7/8 Verificación"
 # D-058: la anulación síncrona de ANULADA, como la pide SIL; su repetición con la misma clave devuelve lo guardado.
 RESPUESTA_ANULACION="$(mktemp -t xms-e2e-anulacion.XXXXXX)"
+CODIGO_SIN_TOKEN="$(anular "$PUERTO" ANULADA "$RESPUESTA_ANULACION" -)"
 CODIGO_ANULACION="$(anular "$PUERTO" ANULADA "$RESPUESTA_ANULACION")"; CUERPO_ANULACION="$(cat "$RESPUESTA_ANULACION")"
 CODIGO_REPETIDA="$(anular "$PUERTO" ANULADA "$RESPUESTA_ANULACION")"
 sleep 2   # el relay publica el acuse cancelled
@@ -102,6 +104,7 @@ verificar "NUEVA: un acuse accepted" 1 "$(acuses_con NUEVA "$ACEPTADA")"
 verificar "DUPLICADA: un solo acuse (inbox)" 1 "$(n_acuses DUPLICADA)"
 verificar "VERSION: un solo acuse (guardia de versión)" 1 "$(n_acuses VERSION)"
 verificar "REENVIO: dos acuses" 2 "$(n_acuses REENVIO)"
+verificar "ANULADA: sin token de cliente de UMS, 401 (ADR-0308 D5.4)" 401 "$CODIGO_SIN_TOKEN"
 verificar "ANULADA: 200 ACCEPTED y la repetición también 200" "200 200" "$CODIGO_ANULACION $CODIGO_REPETIDA"
 verificar "ANULADA: la respuesta dice ACCEPTED" 1 "$(printf '%s' "$CUERPO_ANULACION" | grep -c '"outcome":"ACCEPTED"' || true)"
 verificar "ANULADA: accepted y luego un solo cancelled (ADR-0304 D8.6)" "1 1" "$(acuses_con ANULADA "$ACEPTADA") $(acuses_con ANULADA 'ce_type:xms.tms-order.cancelled')"

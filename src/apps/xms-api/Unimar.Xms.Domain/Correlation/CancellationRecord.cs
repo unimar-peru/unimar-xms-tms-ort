@@ -17,6 +17,12 @@ public sealed class CancellationRecord
     /// <summary>La clave de idempotencia (el <c>ce_id</c> del envío, en formato «D»).</summary>
     public string IdempotencyKey { get; private set; } = string.Empty;
 
+    /// <summary>Largo máximo del cliente llamador.</summary>
+    public const int CallerMaxLength = 100;
+
+    /// <summary>El cliente de servicio que pidió la anulación (<c>azp</c>, unimar_arch#ADR-0308 D5.5): la clave es suya.</summary>
+    public string Caller { get; private set; } = string.Empty;
+
     /// <summary>El envío anulado.</summary>
     public Guid DispatchId { get; private set; }
 
@@ -36,12 +42,21 @@ public sealed class CancellationRecord
     public DateTimeOffset CreatedAt { get; private set; }
 
     /// <summary>Una anulación aceptada por el tercero.</summary>
-    public static CancellationRecord AcceptedBy((string IdempotencyKey, Guid DispatchId) of, string? externalReference, DateTimeOffset now) =>
-        new() { IdempotencyKey = Key(of.IdempotencyKey), DispatchId = of.DispatchId, Accepted = true, ExternalReference = externalReference, CreatedAt = now };
+    public static CancellationRecord AcceptedBy((string IdempotencyKey, Guid DispatchId, string Caller) of, string? externalReference, DateTimeOffset now) =>
+        new() { IdempotencyKey = Key(of.IdempotencyKey), DispatchId = of.DispatchId, Caller = CallerOf(of.Caller), Accepted = true, ExternalReference = externalReference, CreatedAt = now };
 
     /// <summary>Una anulación rechazada por el tercero, con su causa saneada.</summary>
-    public static CancellationRecord RejectedBy((string IdempotencyKey, Guid DispatchId) of, (string Code, string Reason) cause, DateTimeOffset now) =>
-        new() { IdempotencyKey = Key(of.IdempotencyKey), DispatchId = of.DispatchId, ReasonCode = cause.Code, Reason = cause.Reason, CreatedAt = now };
+    public static CancellationRecord RejectedBy((string IdempotencyKey, Guid DispatchId, string Caller) of, (string Code, string Reason) cause, DateTimeOffset now) =>
+        new() { IdempotencyKey = Key(of.IdempotencyKey), DispatchId = of.DispatchId, Caller = CallerOf(of.Caller), ReasonCode = cause.Code, Reason = cause.Reason, CreatedAt = now };
+
+    /// <summary>Si la clave guardada es del mismo cliente; otro cliente con la misma clave es un conflicto (ADR-0308 D5.5).</summary>
+    public bool BelongsTo(string caller) => string.Equals(Caller, caller, StringComparison.Ordinal);
+
+    private static string CallerOf(string caller)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(caller);
+        return caller.Length <= CallerMaxLength ? caller : throw new ArgumentOutOfRangeException(nameof(caller), "El cliente excede 100 caracteres.");
+    }
 
     private static string Key(string key)
     {

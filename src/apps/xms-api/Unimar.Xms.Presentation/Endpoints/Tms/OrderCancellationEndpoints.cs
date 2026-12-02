@@ -26,19 +26,24 @@ public static class OrderCancellationEndpoints
     public static IEndpointRouteBuilder MapOrderCancellationEndpoints(this IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        app.MapPost(Path, CancelAsync).WithTags("TMS");
+        app.MapPost(Path, CancelAsync).WithTags("TMS").RequireAuthorization(Security.ServiceAuthentication.TmsOrderCancelPolicy);
         return app;
     }
 
-    private static async Task<IResult> CancelAsync([AsParameters] CancellationEndpointRequest request, CancellationToken cancellationToken)
+    private static async Task<IResult> CancelAsync([AsParameters] CancellationEndpointRequest request, HttpContext context)
     {
         var (key, body) = (request.Key, request.Body);
+        var cancellationToken = context.RequestAborted;
         if (Invalid(key, body) is { } problem)
         {
             return TypedResults.Problem(problem, statusCode: StatusCodes.Status400BadRequest, title: "Petición de anulación mal formada");
         }
 
-        var result = await request.Cancellation.CancelAsync(new CancellationCommand(key!, body!.DispatchId!.Value), cancellationToken).ConfigureAwait(false);
+        // ADR-0308 D5.5: el resultado se guarda con el cliente que lo pidió; la política ya garantizó que hay un único azp.
+        var caller = Security.ServiceCallerHandler.CallerOf(context.User)!;
+        var result = await request.Cancellation.CancelAsync(new CancellationCommand(key!, body!.DispatchId!.Value) { Caller = caller }, cancellationToken)
+            .ConfigureAwait(false);
+        request.Audit.Called(context.User, key!, result);
         return result switch
         {
             CancellationResult.Accepted accepted => TypedResults.Ok(new CancellationReply("ACCEPTED", accepted.ExternalReference, null, null)),
@@ -126,4 +131,8 @@ public sealed class CancellationEndpointRequest
     /// <summary>La configuración de los adaptadores (el <c>Retry-After</c>).</summary>
     [FromServices]
     public AdapterSettingsCatalog Settings { get; init; } = null!;
+
+    /// <summary>El asiento de la llamada (ADR-0308 D7.2).</summary>
+    [FromServices]
+    public Security.CancellationAudit Audit { get; init; } = null!;
 }

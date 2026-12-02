@@ -103,6 +103,9 @@
     <PackageVersion Include="FluentAssertions" Version="7.2.2" />
     <PackageVersion Include="xunit.v3" Version="4.0.2" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.13" />
+    <PackageVersion Include="Unimar.Shells.Net.Security.Jwks" Version="0.1.0" />
+    <PackageVersion Include="Unimar.Shells.Net.Security.Jwks.Testing" Version="0.1.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.13" />
     <!-- Kafka y SQL Server REALES en las pruebas de integración (ADR-0053). Sin Docker se saltan con el motivo. -->
     <PackageVersion Include="Testcontainers.MsSql" Version="4.15.0" />

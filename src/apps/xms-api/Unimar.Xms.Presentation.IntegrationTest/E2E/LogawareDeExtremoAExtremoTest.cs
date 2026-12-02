@@ -212,6 +212,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
             Content = JsonContent.Create(new { dispatchId = dispatch, serviceOrderCode = erp, serviceRequestCode = "SOL-1", action = "C", requestedBy = "sub-1" }),
         };
         request.Headers.Add(OrderCancellationEndpoints.IdempotencyKeyHeader, dispatch.ToString("D"));
+        request.Headers.Authorization = Support.TestUms.Bearer();
         using var response = await client.SendAsync(request, Cancel);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Cancel);
         return (response.StatusCode, body);
