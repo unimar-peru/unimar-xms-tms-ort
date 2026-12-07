@@ -1,0 +1,19 @@
+# DLQ del grupo `xms-mdm-locations` (ADR-0249 D4 y D10, D-011): lo que la proyección de lugares de MDM no pudo procesar de `mdm.party.state`
+# tras tres reintentos en sitio, o lo que es permanente (mensaje mal formado). El consumidor produce aquí el registro tal cual, con sus cabeceras
+# originales y las `unimar.dlq.*`, sin bloquear la partición. ALERTA si recibe algo (`xms.kafka.dead_lettered` > 0); el redrive es seguro
+# porque la proyección es idempotente por código de lugar.
+#
+# `delete` con retención de 30 días, como las demás DLQ. Sin `replicas` (D3) y con el mismo nombre en todo entorno (D12). Una partición: el
+# volumen esperado es nulo.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: dlq.xms-mdm-locations
+  labels:
+    strimzi.io/cluster: unimar-kafka
+spec:
+  topicName: dlq.xms-mdm-locations
+  partitions: 1
+  config:
+    cleanup.policy: delete
+    retention.ms: 2592000000

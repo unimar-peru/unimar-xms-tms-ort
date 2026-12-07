@@ -56,3 +56,40 @@ internal sealed class EfLocationDirectory(IServiceScopeFactory scopes) : ILocati
             StringComparer.Ordinal);
     }
 }
+
+/// <summary>
+/// Escritura de la proyección de lugares de MDM (D-011, RV-SUITE-001 RS-13 de <c>unimar-scm</c>): crea o actualiza cada lugar por su código con
+/// lo que publica MDM (nombre, dirección, UBIGEO, coordenadas y vigencia) y conserva el código ERP, que este topic no trae. Una lectura y una
+/// escritura por mensaje; repetir el mensaje deja las mismas filas.
+/// </summary>
+internal sealed class EfLocationProjectionStore(XmsDbContext db, TimeProvider time) : ILocationProjectionStore
+{
+    public async Task UpsertAsync(IReadOnlyList<ProjectedLocation> locations, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(locations);
+        var codes = locations.Select(l => l.Code).Distinct(StringComparer.Ordinal).ToList();
+        var existing = await db.Locations.Where(l => codes.Contains(l.PlaceCode)).ToDictionaryAsync(l => l.PlaceCode, StringComparer.Ordinal, cancellationToken)
+            .ConfigureAwait(false);
+        var now = time.GetUtcNow();
+        foreach (var location in locations)
+        {
+            if (!existing.TryGetValue(location.Code, out var row))
+            {
+                row = new Persistence.Entities.LocationEntry { PlaceCode = location.Code };
+                db.Locations.Add(row);
+                existing[location.Code] = row;
+            }
+
+            row.Name = location.Name;
+            row.Address = location.Address;
+            row.Ubigeo = location.Ubigeo;
+            row.Latitude = location.Latitude;
+            row.Longitude = location.Longitude;
+            row.Active = location.Active;
+            row.UpdatedAt = now;
+        }
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        db.ChangeTracker.Clear();
+    }
+}

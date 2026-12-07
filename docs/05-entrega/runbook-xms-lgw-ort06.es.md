@@ -26,7 +26,7 @@ El adaptador viene **apagado**. Lo enciende el entorno, no el archivo.
 | Credenciales de LO-01 | `Credentials:UsernameRef` y `Credentials:PasswordRef` del archivo apuntan a `env:XMS_LGW_USER` y `env:XMS_LGW_PASSWORD` (o `file:/ruta` para un secreto montado) | **Los valores solo en el almacén de secretos del entorno** (S-43) |
 | Base y Kafka | `ConnectionStrings__Xms`, `Messaging__Kafka__BootstrapServers` | Entorno |
 | Esquema | `Unimar.Xms.Migrator` antes de arrancar la API; la API no migra (D-015) | Despliegue |
-| Equivalencias y lugares | Tablas `xms_homologation.Equivalences` y `xms_homologation.Locations`; sin filas, **toda orden se rechaza** por «sin equivalencia» | Negocio y MDM |
+| Equivalencias y lugares | Tablas `xms_homologation.Equivalences` y `xms_homologation.Locations`; sin filas, **toda orden se rechaza** por «sin equivalencia». `Locations` se alimenta de `mdm.party.state` (grupo `xms-mdm-locations`, DLQ `dlq.xms-mdm-locations`): depósitos, sus establecimientos y lugares de llenado; las instalaciones portuarias siguen por SQL | Negocio y MDM |
 
 El host **no arranca** si el adaptador está encendido y falta la base, **Kafka**, la URL o una referencia de credencial, o si alguna opción es inválida (sección 1.1). Solo **una réplica consume** por adaptador: el limitador (D-033), el circuit breaker (D-010) y el token de sesión (P-04, aún sin respuesta de LogAware) son por proceso, y desde D-036 lo impone un **candado de líder** en la base de XMS y no una costumbre. Se pueden desplegar dos réplicas como activa/espera (procedimiento 4.8); **no** como dos activas.
 

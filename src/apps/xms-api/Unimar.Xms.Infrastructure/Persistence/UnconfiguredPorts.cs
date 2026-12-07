@@ -63,6 +63,13 @@ internal sealed class UnconfiguredLocationDirectory : ILocationDirectory
         throw new InvalidOperationException("La base de XMS no está configurada (ConnectionStrings:Xms): no hay proyección de lugares que consultar.");
 }
 
+/// <summary>Sin base no hay proyección de lugares que escribir (sin base tampoco hay consumo de Kafka).</summary>
+internal sealed class UnconfiguredLocationProjectionStore : ILocationProjectionStore
+{
+    public Task UpsertAsync(IReadOnlyList<ProjectedLocation> locations, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("La base de XMS no está configurada (ConnectionStrings:Xms): no hay proyección de lugares que escribir.");
+}
+
 /// <summary>Sin base no hay envíos que registrar ni consultar.</summary>
 internal sealed class UnconfiguredDispatchStore : IDispatchStore
 {
