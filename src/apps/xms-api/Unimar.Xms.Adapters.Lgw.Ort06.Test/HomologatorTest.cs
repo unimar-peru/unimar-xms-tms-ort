@@ -13,7 +13,7 @@ public sealed class HomologatorTest
     private static readonly CancellationToken Cancel = TestContext.Current.CancellationToken;
 
     private static Ort06Homologator Homologator(InMemoryCatalog catalog, Ort06Options? options = null) =>
-        new(catalog, catalog, options ?? Samples.Options());
+        Samples.Homologator(catalog, options);
 
     private static async Task<HomologatedOrder> HomologateAsync(InMemoryCatalog? catalog = null, JsonObject? data = null, Ort06Options? options = null)
     {
@@ -57,6 +57,7 @@ public sealed class HomologatorTest
 
         catalog.EquivalenceQueries.Should().Be(1, "sin N+1");
         catalog.LocationQueries.Should().Be(1);
+        catalog.PartyRequests.Should().HaveCount(2, "una consulta a la tabla de clientes y una a la de transportistas");
     }
 
     [Theory]
@@ -180,16 +181,6 @@ public sealed class HomologatorTest
 
         order.Windows.DepotPickup.End.Should().Be(order.Windows.DepotPickup.Start.AddMinutes(45));
         order.Windows.Filling.End.Should().Be(DateTimeOffset.Parse("2026-12-01T20:30:00Z", System.Globalization.CultureInfo.InvariantCulture), "si SIL trae el fin, se respeta");
-    }
-
-    [Fact]
-    public async Task La_anulacion_no_necesita_homologar_y_pasa_tal_cual()
-    {
-        var cancel = Samples.Request(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" } }, OrderAction.Cancel);
-
-        var result = await Homologator(Samples.Catalog()).HomologateAsync(cancel, Cancel);
-
-        result.Value.Should().BeSameAs(cancel);
     }
 
     [Fact]

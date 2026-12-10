@@ -85,6 +85,8 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         options.Problems().Should().BeEmpty();
         options.Session.RenewAfter.Should().Be(TimeSpan.FromMinutes(15), "renovación proactiva a los 15 de los 20 minutos (propuesta)");
         options.CustomerCacheTtl.Should().Be(TimeSpan.FromDays(1), "caché diaria de CLI-01 (R-09)");
+        options.CarrierCacheTtl.Should().Be(TimeSpan.FromDays(1), "caché diaria de PRO-01 (D-061)");
+        options.Endpoints.Carrier.Should().Be("/api/Provider/Provider-01");
         options.WindowTolerance.Should().Be(TimeSpan.FromMinutes(60));
         options.Defaults.Priority.Should().Be("BAJA");
         options.Endpoints.TransportOrder.Should().Be("/api/TransportOrder/TransportOrder-06");

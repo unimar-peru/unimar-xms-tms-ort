@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Semillas de LGW-ORT-06 (Incremento 2): carga las equivalencias y los lugares (lgw-ort06-homologacion.sql) y publica en
+# Semillas de LGW-ORT-06 (Incremento 2): carga las equivalencias, los lugares y los mapeos de cliente y transportista (D-061,
+# lgw-ort06-homologacion.sql) y publica en
 # `sil.job.event` TODOS los casos del adaptador como `ServiceOrderSent` de SIL (D-055) hacia LOGAWARE_TMS. Con XMS_SEMILLAS_MAPA anota
 # «<prefijo-caso> <ce_id> <Número ERP>» por envío: el acuse de ADR-0304 va con clave = ce_id (D-057). Requiere `dev-infra.sh up`, el esquema migrado, el simulador de LOGAWARE y el host con
 # LGW-ORT-06 encendido (ver ../e2e-lgw-ort06.sh). Las mismas formas que las semillas de las pruebas (LogawareSeeds en Presentation.IntegrationTest).
@@ -23,8 +24,14 @@
 #   BASURA        escenario GARBAGE (respuesta que no es JSON)      reintento en sitio (3), acuse failed y DLQ
 #   TARDIA        escenario LATE                                    aceptada pese a la demora
 #   CANTIDAD0     cantidad de contenedores 0                        rechazada ort06.cargo.quantity.invalid, sin llamada
-#   RUCMALO       RUC con dígito verificador inválido               rechazada ort06.customer.ruc.invalid, sin llamada
-#   RUCNOEXISTE   RUC válido que LOGAWARE no conoce (CLI-01)        rechazada ort06.customer.not_found, sin ORT-06
+#   RUCMALO       cliente CLI-RUCMALO, mapeado a un RUC inválido     rechazada ort06.customer.ruc.invalid (homologación), sin llamada
+#   RUCNOEXISTE   cliente CLI-NOLGW, mapeado a un RUC que LOGAWARE   rechazada ort06.customer.not_found, sin ORT-06
+#                 no conoce (CLI-01)
+#   CLIENTEBAJA   cliente CLI-BAJA, con el mapeo dado de baja       rechazada ort06.homologation.missing (cliente), sin llamada
+#   SINMAPEO      cliente con un código SIL sin fila de mapeo       rechazada ort06.homologation.missing (cliente); el RUC de SIL no viaja
+#   SOLORUC       cliente sin código, con RUC de SIL 20601234565    aceptada; viaja el documento mapeado por RUC (20512345671)
+#   CONTRANSP     transport.carrier TRA-0001 (propuesta a SIL)       aceptada; transportistaDctoIdentidadNumero mapeado y comprobado en PRO-01
+#   TRANSPNOEXISTE transport.carrier TRA-NOLGW (PRO-01 no lo tiene) rechazada ort06.carrier.not_found, sin ORT-06
 #   SINEQUIV      sede (centro de costo) sin equivalencia           rechazada ort06.homologation.missing con el código
 #   LUGARBAJA     depósito dado de baja en la proyección de MDM     rechazada ort06.location.missing
 #   VALORLARGO    categoría cuyo nombre no cabe en LOGAWARE         rechazada ort06.contract.length
@@ -62,11 +69,19 @@ erp() { printf 'SIM-%s-%s' "$1" "$(printf '%s%s' "$PREFIJO" "$2" | shasum | cut 
 # __EXPEDIENTE__ los pone `foto`.
 GRUPO_REEFER='{"position":1,"status":"CURRENT","containerCount":2,"containerSize":{"code":"40"},"containerType":{"code":"RH"},"productType":{"code":"AGRO"},"dangerousGoodsDivisionCodes":[]}'
 GRUPO_SECO='{"position":2,"status":"CURRENT","containerCount":1,"containerSize":{"code":"20"},"containerType":{"code":"GP"},"productType":{"code":"AGRO"},"dangerousGoodsDivisionCodes":[]}'
-PLANTILLA='{"schemaVersion":1,"occurredAt":"2026-11-24T10:42:10-05:00","job":{"id":"__EXPEDIENTE__","code":"exp-2026-0001","operationType":"EXPO","bookingNumber":"bkg 123456","site":{"code":"CALLAO","name":"Callao"},"customer":{"code":"CLI-1","name":"Cliente","taxIdentifier":{"type":"PE-RUC","number":"20100412447","countryCode":"PE"}},"carrier":{"code":"LIN-1","name":"msc"},"vessel":{"name":"msc anna"},"voyage":{"number":"fx123a","portCalls":[]},"portOfLoading":{"code":"pecll"},"portInstitution":{"code":"TER-APM-01"},"portOfDischarge":{"code":"nlrtm"},"cutOff":"2026-12-02T22:00:00Z","sailing":"2026-12-04T05:00:00Z","containerGroups":[__GRUPOS__],"documents":[]},"sentRequest":{"code":"SOL-1","version":__VERSION__},"sentOrder":{"id":"__ORDEN__","code":"__ERP__","service":{"unitCode":"CONTENEDOR"},"transport":{"emptyContainerDepotAddress":{"code":"DEP-CALLAO-01"},"fillingPlace":{"code":"PLA-AGRO-01"},"fillingAt":"2026-12-01T18:00:00Z","observations":"Carga delicada"}},"dispatch":{"sequence":1,"targetSystem":{"code":"LOGAWARE_TMS","mdmReferenceId":"0193b500-7c2e-7a10-8b3c-4d5e6f708501"},"replacesDispatchId":null}}'
+PLANTILLA='{"schemaVersion":1,"occurredAt":"2026-11-24T10:42:10-05:00","job":{"id":"__EXPEDIENTE__","code":"exp-2026-0001","operationType":"EXPO","bookingNumber":"bkg 123456","site":{"code":"CALLAO","name":"Callao"},"customer":{"code":"CLI-0001","name":"Cliente","taxIdentifier":{"type":"PE-RUC","number":"20100412447","countryCode":"PE"}},"carrier":{"code":"LIN-1","name":"msc"},"vessel":{"name":"msc anna"},"voyage":{"number":"fx123a","portCalls":[]},"portOfLoading":{"code":"pecll"},"portInstitution":{"code":"TER-APM-01"},"portOfDischarge":{"code":"nlrtm"},"cutOff":"2026-12-02T22:00:00Z","sailing":"2026-12-04T05:00:00Z","containerGroups":[__GRUPOS__],"documents":[]},"sentRequest":{"code":"SOL-1","version":__VERSION__},"sentOrder":{"id":"__ORDEN__","code":"__ERP__","service":{"unitCode":"CONTENEDOR"},"transport":{"emptyContainerDepotAddress":{"code":"DEP-CALLAO-01"},"fillingPlace":{"code":"PLA-AGRO-01"},"fillingAt":"2026-12-01T18:00:00Z","observations":"Carga delicada"}},"dispatch":{"sequence":1,"targetSystem":{"code":"LOGAWARE_TMS","mdmReferenceId":"0193b500-7c2e-7a10-8b3c-4d5e6f708501"},"replacesDispatchId":null}}'
 GRUPO_SECO_GENERAL='{"position":1,"status":"CURRENT","containerCount":3,"containerSize":{"code":"20"},"containerType":{"code":"GP"},"productType":{"code":"GENERAL"},"dangerousGoodsDivisionCodes":[]}'
 DATA="${PLANTILLA/__GRUPOS__/$GRUPO_REEFER,$GRUPO_SECO}"
 # Carga seca: un grupo de contenedores secos (no viajan aireAcondicionado ni temperatura) de categoría GENERAL.
 DATA_SECA="${PLANTILLA/__GRUPOS__/$GRUPO_SECO_GENERAL}"
+# D-061: el cliente sin código (se mapea por su RUC de SIL) y el transportista terrestre en sentOrder.transport.carrier (propuesta a SIL).
+CLIENTE_CON_CODIGO='"customer":{"code":"CLI-0001","name":"Cliente","taxIdentifier":{"type":"PE-RUC","number":"20100412447"'
+CLIENTE_SOLO_RUC='"customer":{"name":"Cliente","taxIdentifier":{"type":"PE-RUC","number":"20601234565"'
+TRANSPORTE='"transport":{'
+DATA_SOLO_RUC="${DATA/"$CLIENTE_CON_CODIGO"/$CLIENTE_SOLO_RUC}"
+TRANSPORTISTA='"carrier":{"code":"TRA-0001","name":"Transportes","taxIdentifier":{"type":"PE-RUC","number":"20512345671","countryCode":"PE"}},'
+DATA_CON_TRANSPORTISTA="${DATA/"$TRANSPORTE"/$TRANSPORTE$TRANSPORTISTA}"
+DATA_TRANSPORTISTA_NOLGW="${DATA_CON_TRANSPORTISTA/TRA-0001/TRA-NOLGW}"
 
 # foto <clave> <version> <erp> <plantilla> -> la plantilla con la orden, la versión, el Número ERP y un expediente nuevo
 foto() {
@@ -103,8 +118,13 @@ evento() {
   evento "$ENVIADA" "$PREFIJO-TARDIA" 1 "$(erp LATE TARDIA)" "$DATA"
   evento "$ENVIADA" "$PREFIJO-LIMITE" 1 "$(erp 429 LIMITE)" "$DATA"
   evento "$ENVIADA" "$PREFIJO-CANTIDAD0" 1 "$(erp ACC CANTIDAD0)" "${DATA/\"containerCount\":2/\"containerCount\":0}"
-  evento "$ENVIADA" "$PREFIJO-RUCMALO" 1 "$(erp ACC RUCMALO)" "${DATA/20100412447/20100412448}"
-  evento "$ENVIADA" "$PREFIJO-RUCNOEXISTE" 1 "$(erp ACC RUCNOEXISTE)" "${DATA/20100412447/20100000009}"
+  evento "$ENVIADA" "$PREFIJO-RUCMALO" 1 "$(erp ACC RUCMALO)" "${DATA/CLI-0001/CLI-RUCMALO}"
+  evento "$ENVIADA" "$PREFIJO-RUCNOEXISTE" 1 "$(erp ACC RUCNOEXISTE)" "${DATA/CLI-0001/CLI-NOLGW}"
+  evento "$ENVIADA" "$PREFIJO-CLIENTEBAJA" 1 "$(erp ACC CLIENTEBAJA)" "${DATA/CLI-0001/CLI-BAJA}"
+  evento "$ENVIADA" "$PREFIJO-SINMAPEO" 1 "$(erp ACC SINMAPEO)" "${DATA/CLI-0001/CLI-DESCONOCIDO}"
+  evento "$ENVIADA" "$PREFIJO-SOLORUC" 1 "$(erp ACC SOLORUC)" "$DATA_SOLO_RUC"
+  evento "$ENVIADA" "$PREFIJO-CONTRANSP" 1 "$(erp ACC CONTRANSP)" "$DATA_CON_TRANSPORTISTA"
+  evento "$ENVIADA" "$PREFIJO-TRANSPNOEXISTE" 1 "$(erp ACC TRANSPNOEXISTE)" "$DATA_TRANSPORTISTA_NOLGW"
   evento "$ENVIADA" "$PREFIJO-SINEQUIV" 1 "$(erp ACC SINEQUIV)" "${DATA/\"site\":{\"code\":\"CALLAO\"/\"site\":{\"code\":\"LIMA-NORTE\"}"
   evento "$ENVIADA" "$PREFIJO-LUGARBAJA" 1 "$(erp ACC LUGARBAJA)" "${DATA/DEP-CALLAO-01/DEP-BAJA-01}"
   evento "$ENVIADA" "$PREFIJO-VALORLARGO" 1 "$(erp ACC VALORLARGO)" "${DATA//\"productType\":{\"code\":\"AGRO\"/\"productType\":{\"code\":\"LARGA\"}"

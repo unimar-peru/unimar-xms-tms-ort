@@ -59,9 +59,14 @@ internal sealed record CodeRef
     public string? Name { get; init; }
 }
 
-/// <summary>Una Party de MDM: solo su identificador tributario.</summary>
+/// <summary>
+/// Un tercero: su código SIL y su identificador tributario. El código (<c>job.customer.code</c>, <c>transport.carrier.code</c>) es
+/// propuesta a SIL (D-061): opcional, sin él se busca por el identificador tributario.
+/// </summary>
 internal sealed record PartyPhoto
 {
+    public string? Code { get; init; }
+
     public TaxPhoto? TaxIdentifier { get; init; }
 }
 
@@ -130,4 +135,7 @@ internal sealed record TransportPhoto
     public DateTimeOffset? FillingAt { get; init; }
 
     public string? Observations { get; init; }
+
+    /// <summary>El transportista terrestre (propuesta a SIL, D-061); no es <c>job.carrier</c>, la naviera.</summary>
+    public PartyPhoto? Carrier { get; init; }
 }

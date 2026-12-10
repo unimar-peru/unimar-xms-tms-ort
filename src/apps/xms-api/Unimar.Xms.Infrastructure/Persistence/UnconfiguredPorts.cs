@@ -82,3 +82,10 @@ internal sealed class UnconfiguredCancellationStore : ICancellationStore
 
     public void Add(CancellationRecord cancellation) => throw new InvalidOperationException(Reason);
 }
+
+/// <summary>Sin base no hay mapeos de cliente ni de transportista que consultar (D-061).</summary>
+internal sealed class UnconfiguredPartyMappings : IPartyMappings
+{
+    public Task<PartyMapping?> ResolveAsync(PartyMappingQuery query, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("La base de XMS no está configurada (ConnectionStrings:Xms): no hay mapeos de cliente ni de transportista que consultar.");
+}

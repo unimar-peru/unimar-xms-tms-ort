@@ -8,7 +8,8 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Input;
 /// Traductor ACL de la entrada (D-055, D-056): lee la foto de <c>ServiceOrderSent</c> de SIL (AsyncAPI 0.8.0) y la lleva al modelo interno
 /// de ORT-06 (<see cref="Ort06OrderData"/>). Lo que la foto no trae lo completa con los valores por omisión de <see cref="Ort06Defaults"/>
 /// y la estimación de R-05. Lector tolerante: ignora lo que no usa; lo ilegible es un rechazo, no una excepción. La tabla de verdad está en
-/// el contrato de LGW-ORT-06 §6.
+/// el contrato de LGW-ORT-06 §6. El código del cliente (<c>job.customer.code</c>) y el transportista terrestre
+/// (<c>sentOrder.transport.carrier</c>) son propuesta a SIL (D-061): se leen como opcionales y funcionan el día que SIL los envíe.
 /// </summary>
 public static class ServiceOrderSentReader
 {
@@ -66,7 +67,8 @@ public static class ServiceOrderSentReader
             OperationType = job.OperationType,
             Expedient = job.Code,
             Booking = job.BookingNumber,
-            Customer = new Ort06Customer { Ruc = RucOf(job.Customer) },
+            Customer = new Ort06Customer { Code = job.Customer?.Code, Ruc = RucOf(job.Customer) },
+            Carrier = CarrierOf(transport.Carrier),
             CargoType = refrigerated ? RefrigeratedCargo : DryCargo,
             CargoCategory = groups.Select(g => g.ProductType?.Code).FirstOrDefault(code => !string.IsNullOrWhiteSpace(code)),
             ServiceType = job.OperationType,
@@ -139,6 +141,10 @@ public static class ServiceOrderSentReader
         var iso = string.IsNullOrEmpty(size) || string.IsNullOrEmpty(type) ? null : (size + type).ToUpperInvariant();
         return new Ort06ContainerLine { IsoType = iso, Quantity = group.ContainerCount };
     }
+
+    // Sin transport.carrier no hay transportista (job.carrier es la naviera): no se envía transportistaDctoIdentidadNumero (D-061).
+    private static Ort06Carrier? CarrierOf(PartyPhoto? carrier) =>
+        carrier is null ? null : new Ort06Carrier { Code = carrier.Code, Ruc = RucOf(carrier) };
 
     private static string? RucOf(PartyPhoto? party) =>
         party?.TaxIdentifier is { } tax && string.Equals(tax.Type, RucScheme, StringComparison.OrdinalIgnoreCase) ? tax.Number : null;

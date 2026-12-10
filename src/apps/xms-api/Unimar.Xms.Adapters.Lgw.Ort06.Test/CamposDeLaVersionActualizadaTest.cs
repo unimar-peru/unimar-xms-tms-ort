@@ -22,7 +22,7 @@ public sealed class CamposDeLaVersionActualizadaTest
     {
         var catalog = Samples.Catalog();
         var effective = options ?? Samples.Options();
-        var homologated = await new Ort06Homologator(catalog, catalog, effective).HomologateAsync(Samples.Request(data ?? Samples.Data()), Cancel);
+        var homologated = await Samples.Homologator(catalog, effective).HomologateAsync(Samples.Request(data ?? Samples.Data()), Cancel);
         homologated.IsSuccess.Should().BeTrue(homologated.IsFailure ? homologated.Error.Message : string.Empty);
         var call = Ort06Translator.Default.Translate(homologated.Value);
         return JsonNode.Parse(call.Value.Body)!["cabecera"]![0]!.AsObject();
@@ -36,7 +36,7 @@ public sealed class CamposDeLaVersionActualizadaTest
     };
 
     [Fact]
-    public async Task El_transportista_viaja_limpio_cuando_SIL_lo_informa_y_se_omite_si_no()
+    public async Task El_transportista_viaja_con_su_documento_mapeado_cuando_SIL_lo_informa_y_se_omite_si_no()
     {
         (await HeaderAsync())["transportistaDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671");
 
@@ -44,12 +44,12 @@ public sealed class CamposDeLaVersionActualizadaTest
     }
 
     [Fact]
-    public void Un_transportista_de_mas_de_20_caracteres_se_rechaza_con_su_campo()
+    public void Un_codigo_de_transportista_de_mas_de_64_caracteres_se_rechaza_con_su_campo()
     {
-        var result = new Ort06Validator(Samples.Options()).ValidateModel(Samples.Request(Samples.Mutate(d => d["transportista"]!["documento"] = new string('9', 21))));
+        var result = new Ort06Validator(Samples.Options()).ValidateModel(Samples.Request(Samples.Mutate(d => d["transportista"]!["codigo"] = new string('9', 65))));
 
         result.Error.Code.Should().Be("ort06.field.length");
-        result.Error.Field.Should().Be("transportista.documento");
+        result.Error.Field.Should().Be("transportista.codigo");
     }
 
     [Fact]
