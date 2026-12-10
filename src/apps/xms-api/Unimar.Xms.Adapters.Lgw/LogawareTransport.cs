@@ -13,7 +13,7 @@ namespace Unimar.Xms.Adapters.Lgw;
 /// <summary>
 /// Cliente HTTP resiliente de LOGAWARE: un plazo por llamada, errores de red y plazo agotado convertidos en
 /// <see cref="LogawareUnavailableException"/>, una actividad por llamada con el código de la llamada interna
-/// (<c>LGW-LO-01</c>, <c>LGW-CLI-01</c>) y su métrica. No escribe cuerpos, cabeceras ni tokens en ningún registro (S-43, S-34).
+/// (<c>LGW-LO-01</c>, <c>LGW-CLI-01</c>, <c>LGW-PRO-01</c>) y su métrica. No escribe cuerpos, cabeceras ni tokens en ningún registro (S-43, S-34).
 /// El reintento no vive aquí: es el del consumidor (D-008). El circuito del adaptador (D-010) sí: con <paramref name="breaker"/>
 /// cada llamada HTTP real es una muestra (éxito, o fallo si es corte, plazo agotado, 408, 429, 5xx, 403/404 fuera de CLI-01 o un inicio de sesión rechazado) y un acierto de caché del
 /// llamador nunca llega aquí, así que no diluye la proporción. Con el circuito abierto lanza <see cref="CircuitOpenException"/>.
@@ -172,10 +172,10 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
     }
 
     // Los mismos casos que D-020 llama indisponibilidad: un inicio de sesión rechazado lo es siempre; 403 y 404 también, salvo en
-    // CLI-01, donde 404 es «el RUC no existe», una respuesta válida.
+    // las consultas de maestros (CLI-01 y PRO-01), donde 404 es «el cliente o el transportista no existe», una respuesta válida.
     private static bool IsOutage(LogawareCall call, RawReply reply) => call.Code == LogawareCalls.Login
         ? !reply.IsSuccess
-        : reply.Status is 408 or 429 or >= 500 || (reply.Status is 403 or 404 && call.Code != LogawareCalls.Customer);
+        : reply.Status is 408 or 429 or >= 500 || (reply.Status is 403 or 404 && !LogawareCalls.IsLookup(call.Code));
 
     private async Task<RawReply> TimedAsync(LogawareCall call, LogawareRequest request, CancellationToken cancellationToken)
     {

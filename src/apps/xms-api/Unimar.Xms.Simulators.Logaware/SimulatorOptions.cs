@@ -51,4 +51,7 @@ public sealed class SimulatorOptions
 
     /// <summary>RUC que CLI-01 reconoce.</summary>
     public HashSet<string> KnownCustomers { get; set; } = new(StringComparer.Ordinal) { "20100412447", "20512345671" };
+
+    /// <summary>Documentos de transportista que PRO-01 reconoce como proveedores.</summary>
+    public HashSet<string> KnownCarriers { get; set; } = new(StringComparer.Ordinal) { "20512345671", "20601234565" };
 }

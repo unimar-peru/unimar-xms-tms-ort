@@ -224,7 +224,9 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         Require();
         var order = LogawareSeeds.NewOrderId();
         var erp = LogawareSeeds.Erp("ACC");
-        var sent = LogawareSeeds.Issued(order, erp, 1);
+        // D-061: el cliente del ejemplo del AsyncAPI llega con un RUC de SIL que no es el de LOGAWARE; la anulación usa el mapeado.
+        var data = LogawareSeeds.Data(d => d["cliente"] = new JsonObject { ["codigo"] = "CLI-000245", ["ruc"] = "20512345678" });
+        var sent = LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, data));
         await broker.PublishAsync(sent);
         var number = Body(await ResultAsync(order)).GetProperty("externalReference").GetString();
 
@@ -234,7 +236,9 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         body.GetProperty("outcome").GetString().Should().Be("ACCEPTED");
         body.GetProperty("externalReference").GetString().Should().Be(number);
         broker.Simulator.State.Find(erp)!.Cancelled.Should().BeTrue("CA-XMS-010");
-        broker.Simulator.State.LastBodyOf(erp).Should().Contain("\"evento\":\"C\"");
+        broker.Simulator.State.LastBodyOf(erp).Should().Contain("\"evento\":\"C\"")
+            .And.Contain("\"clienteDctoIdentidadNumero\":\"20512345671\"", "D-061: la anulación lleva el documento mapeado")
+            .And.NotContain("20512345678", "nunca viaja el RUC de SIL sin mapear");
         var acks = await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 2);
         Header(acks[1], "ce_type").Should().Be(TmsOrderAcknowledgementContract.CancelledType, "ADR-0304 D8.6");
         Body(acks[1]).GetProperty("dispatchId").GetGuid().Should().Be(sent.MessageId);
@@ -269,8 +273,12 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
 
     [Theory]
     [InlineData("cantidad cero", "ort06.cargo.quantity.invalid")]
-    [InlineData("RUC inválido", "ort06.customer.ruc.invalid")]
-    [InlineData("RUC inexistente en LOGAWARE", "ort06.customer.not_found")]
+    [InlineData("cliente mapeado a un RUC inválido", "ort06.customer.ruc.invalid")]
+    [InlineData("cliente mapeado a un RUC inexistente en LOGAWARE", "ort06.customer.not_found")]
+    [InlineData("cliente sin mapeo vigente", "ort06.homologation.missing")]
+    [InlineData("cliente sin código ni RUC", "ort06.field.required")]
+    [InlineData("transportista mapeado a un documento inexistente en LOGAWARE", "ort06.carrier.not_found")]
+    [InlineData("transportista sin mapeo", "ort06.homologation.missing")]
     [InlineData("sin equivalencia", "ort06.homologation.missing")]
     [InlineData("valor que no cabe en LOGAWARE", "ort06.contract.length")]
     [InlineData("lugar dado de baja", "ort06.location.missing")]
@@ -285,8 +293,12 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
             switch (caso)
             {
                 case "cantidad cero": d["contenedores"]![0]!["cantidad"] = 0; break;
-                case "RUC inválido": d["cliente"]!["ruc"] = "20100412448"; break;
-                case "RUC inexistente en LOGAWARE": d["cliente"]!["ruc"] = "20100000009"; break;
+                case "cliente mapeado a un RUC inválido": d["cliente"]!["codigo"] = "CLI-RUCMALO"; break;
+                case "cliente mapeado a un RUC inexistente en LOGAWARE": d["cliente"]!["codigo"] = "CLI-NOLGW"; break;
+                case "cliente sin mapeo vigente": d["cliente"]!["codigo"] = "CLI-BAJA"; break;
+                case "cliente sin código ni RUC": d["cliente"] = new JsonObject(); break;
+                case "transportista mapeado a un documento inexistente en LOGAWARE": d["transportista"] = new JsonObject { ["codigo"] = "TRA-NOLGW" }; break;
+                case "transportista sin mapeo": d["transportista"] = new JsonObject { ["codigo"] = "TRA-DESCONOCIDO" }; break;
                 case "sin equivalencia": d["categoriaCarga"] = "NO-EXISTE"; break;
                 case "valor que no cabe en LOGAWARE": d["categoriaCarga"] = "LARGA"; break;
                 case "tipo de operación sin plantilla de tramos": d["tipoOperacion"] = "IMPO"; break;
@@ -309,8 +321,9 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
 
     private static string OriginOf(string caso) => caso switch
     {
-        "RUC inexistente en LOGAWARE" => "provider",
-        "sin equivalencia" or "valor que no cabe en LOGAWARE" or "lugar dado de baja" => "xms-homologation",
+        "cliente mapeado a un RUC inexistente en LOGAWARE" or "transportista mapeado a un documento inexistente en LOGAWARE" => "provider",
+        "sin equivalencia" or "valor que no cabe en LOGAWARE" or "lugar dado de baja" or "cliente mapeado a un RUC inválido"
+            or "cliente sin mapeo vigente" or "transportista sin mapeo" => "xms-homologation",
         _ => "xms-validation",
     };
 
@@ -354,7 +367,42 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
 
         header.GetProperty("aireAcondicionado").GetBoolean().Should().BeTrue("el contenedor 40RH es reefer (D-056)");
         header.TryGetProperty("temperatura", out _).Should().BeFalse("ServiceOrderSent no trae la temperatura reefer (D-056, G-031)");
-        header.TryGetProperty("transportistaDctoIdentidadNumero", out _).Should().BeFalse("job.carrier es la naviera, no el transportista");
+        header.TryGetProperty("transportistaDctoIdentidadNumero", out _).Should().BeFalse("job.carrier es la naviera; sin transport.carrier no hay transportista (D-061)");
+    }
+
+    [Fact]
+    public async Task Con_transporte_y_cliente_mapeados_viajan_los_documentos_de_LOGAWARE_y_no_los_RUC_de_SIL()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        var data = LogawareSeeds.Data(d =>
+        {
+            d["cliente"] = new JsonObject { ["codigo"] = "CLI-000245", ["ruc"] = "20512345678" };
+            d["transportista"] = new JsonObject { ["codigo"] = "TRA-0001", ["ruc"] = "20512345671" };
+        });
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, data)));
+
+        Header(await ResultAsync(order), "ce_type").Should().Be(TmsOrderAcknowledgementContract.AcceptedType);
+
+        var header = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0];
+        header.GetProperty("clienteDctoIdentidadNumero").GetString().Should().Be("20512345671", "el RUC de LOGAWARE de CLI-000245 (D-061)");
+        header.GetProperty("transportistaDctoIdentidadNumero").GetString().Should().Be("20512345671", "el documento de LOGAWARE de TRA-0001, comprobado en PRO-01");
+    }
+
+    [Fact]
+    public async Task Un_cliente_sin_codigo_se_mapea_por_su_RUC_de_SIL()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        var data = LogawareSeeds.Data(d => d["cliente"] = new JsonObject { ["ruc"] = "20601234565" });
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, data)));
+
+        Header(await ResultAsync(order), "ce_type").Should().Be(TmsOrderAcknowledgementContract.AcceptedType);
+
+        JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0]
+            .GetProperty("clienteDctoIdentidadNumero").GetString().Should().Be("20512345671", "la fila solo con RUC del cliente");
     }
 
     [Fact]
@@ -366,15 +414,15 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         var data = LogawareSeeds.Data(d =>
         {
             d["contenedores"]![0]!["cantidad"] = 0;
-            d["cliente"]!["ruc"] = "20100412448";
+            d["cliente"] = new JsonObject();
         });
         await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, data)));
 
         var body = Body(await ResultAsync(order));
 
         var reason = body.GetProperty("reason").GetString();
-        reason.Should().Contain("ort06.cargo.quantity.invalid:").And.Contain("ort06.customer.ruc.invalid:").And.Contain("(cliente.ruc)", "ADR-0304 D2.5: el motivo reúne todos");
-        body.GetProperty("reasonCode").GetString().Should().BeOneOf("ort06.cargo.quantity.invalid", "ort06.customer.ruc.invalid");
+        reason.Should().Contain("ort06.cargo.quantity.invalid:").And.Contain("ort06.field.required:").And.Contain("(cliente)", "ADR-0304 D2.5: el motivo reúne todos");
+        body.GetProperty("reasonCode").GetString().Should().BeOneOf("ort06.cargo.quantity.invalid", "ort06.field.required");
         broker.Simulator.State.CallsOf(erp).Should().Be(0);
     }
 

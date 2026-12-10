@@ -5,7 +5,7 @@
 > **Fase:** 2 — Diseño y Arquitectura
 > **Alcance:** local
 > **Estado:** Borrador (propuesta)
-> **Versión:** 0.8.0
+> **Versión:** 0.9.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [PRD-XMS-001](../01-concepcion/prd-xms-001.es.md), [Blueprint](./blueprint-xms-001.es.md) §6.5 y el Excel de integración de LOGAWARE (PDF v3, ORT-06)
 
@@ -28,8 +28,8 @@ SIL fija el contenido de su evento; el Excel deja «Campo SIL» por identificar 
 | Elemento de `data` | Tipo | Obligatorio | Se valida |
 | :--- | :--- | :--- | :--- |
 | `tipoOperacion` | texto | Sí | Con la clase de carga (hoy: hay `contenedores[]`) elige la plantilla de tramos. Solo `EXPO` con contenedores tiene plantilla (SP-XMS-08); otro tipo se rechaza **antes de consultar nada** con `ort06.operation.unsupported`, cuyo mensaje nombra el tipo (importación, carga suelta, bobinas y autos vendrán con su plantilla) |
-| `transportista.documento` | texto | No | **Propuesta a SIL** (F-003): hasta 20 caracteres; sin él no se envía `transportistaDctoIdentidadNumero` |
-| `cliente.ruc` | texto | Sí | 11 dígitos con dígito verificador (R-09) y existencia en LOGAWARE por CLI-01 |
+| `transportista.{codigo,ruc}` | texto | No | F-003 ([D-061](../../DECISIONS.md#decisiones-locales)): código SIL o RUC del transportista terrestre, hasta 64 y 20 caracteres; con mapeo vigente en `[xms_lgw_ort06].[Sil_Logaware_Transportistas]` y el documento mapeado existente en LOGAWARE por PRO-01. Si viene sin código ni RUC, `ort06.field.required`. Sin él no se envía `transportistaDctoIdentidadNumero` |
+| `cliente.{codigo,ruc}` | texto | Sí, uno de los dos | F-002 ([D-061](../../DECISIONS.md#decisiones-locales)): llave código SIL y, de respaldo, RUC; con mapeo vigente en `[xms_lgw_ort06].[Sil_Logaware_Clientes]` (sin fila: `ort06.homologation.missing`; con código no se cae al RUC). El documento mapeado debe ser un RUC válido (R-09, `ort06.customer.ruc.invalid`) y existir en LOGAWARE por CLI-01 |
 | `cliente.contacto.{nombre,correo,celular}` | texto | No | Largos del PDF; celular sin guiones |
 | `tipoCarga`, `categoriaCarga`, `centroCosto` | código SIL | Sí | Hasta 64 caracteres (`ort06.field.length`) y con equivalencia en XMS (R-08) |
 | `tipoServicio`, `unidad` | código SIL | No (`unidad` por omisión `CONTENEDOR`) | Hasta 64 caracteres y con equivalencia si vienen |
@@ -51,9 +51,9 @@ Además del `data`, del evento salen `orderId`, `version`, `erpCodigo` (SP-XMS-0
 | Dato de ORT-06 | De dónde sale | Regla |
 | :--- | :--- | :--- |
 | `erpCodigo` | `erpCodigo` del evento | R-01: reenviar actualiza, un código nuevo crea |
-| `clienteDctoIdentidadNumero` | `cliente.ruc` | R-09 |
+| `clienteDctoIdentidadNumero` | Documento mapeado del cliente en la tabla de XMS (también en la anulación) | R-09, [D-061](../../DECISIONS.md#decisiones-locales) |
 | `dctoReferenciaA`, `dctoReferenciaB` | `expediente` y `booking` (mayúsculas, sin controles) | F-004 y F-005 del seguimiento v0.2 (D-052); ver discrepancia 1 |
-| `transportistaDctoIdentidadNumero` | `transportista.documento`, si SIL lo informa | F-003, **propuesta** a SIL |
+| `transportistaDctoIdentidadNumero` | Documento mapeado del transportista, si SIL lo informa | F-003, [D-061](../../DECISIONS.md#decisiones-locales), **propuesta** a SIL (G-042) |
 | `ftlltl`, `prioridadNombre`, `valor` | Valores por omisión `L`, `BAJA` y 1 PEN si SIL no trae el dato | F-008 (v0.2: LTL por defecto), R-16, **propuesta** |
 | `temperatura` | `reefer.temperatura` como número, solo con carga refrigerada y temperatura válida | F-096, **por confirmar** con LogAware (G-025) |
 | `presupuesto` (objeto) | Vacío por omisión: el seguimiento no indica ningún valor a enviar; lo configurado en `Xms:Adapters:LGW-ORT-06:Budget` viaja tal cual | F-097, F-028 a F-036; G-025 |
@@ -80,7 +80,8 @@ Además del `data`, del evento salen `orderId`, `version`, `erpCodigo` (SP-XMS-0
 | Llamada | Código | Lo que asume el adaptador |
 | :--- | :--- | :--- |
 | Inicio de sesión | `LGW-LO-01` | `POST /api/Login/Login-01` con `{usuario, clave}`; responde `{token}` y, opcional, `{expiraEn}` en segundos. El token dura 20 minutos y no se renueva solo (F-001) |
-| Comprobación del cliente | `LGW-CLI-01` | `POST /api/Customer/Customer-01` con `{numeroIdentificacion}`; éxito = existe; 404 o rechazo = no existe; el resto, falla técnica |
+| Comprobación del cliente | `LGW-CLI-01` | `POST /api/Customer/Customer-01` con `{numeroIdentificacion}` = documento **mapeado** del cliente (D-061); éxito = existe; 404 o rechazo = no existe; el resto, falla técnica. Caché `CustomerCacheTtl` (1 día) solo de los que existen |
+| Comprobación del transportista | `LGW-PRO-01` | `POST /api/Provider/Provider-01` (`Endpoints:Carrier`, ruta **propuesta** hasta el Swagger, G-043) con `{numeroIdentificacion}` = documento mapeado del transportista; mismas reglas que CLI-01 y caché `CarrierCacheTtl` (1 día). Solo si la orden trae transportista |
 | Orden de transporte | `LGW-ORT-06` | Responde `{resultado, numero, errores[]}`; `numero` es el n.° de ORT (STRING 10, B-15); sin `numero` se acepta, se publica y se alerta |
 | Token en la llamada | — | Cabecera `Authorization: Bearer` por omisión; campo `token` del cuerpo si se configura (`TokenPlacement`): el PDF lo lista como campo y no aclara |
 
@@ -99,7 +100,7 @@ LOGAWARE responde textos y no entrega catálogo de códigos. La clasificación e
 
 ### 4.0 Límite de llamadas y `Retry-After` (propuesta, [D-033](../../DECISIONS.md#decisiones-locales))
 
-XMS limita sus llamadas a LOGAWARE (LO-01, CLI-01 sin caché y ORT-06) con un cubo de fichas por adaptador: `RateLimit:PermitsPerSecond`, `Burst`, `MaxWait`, `DefaultPause` y `MaxPause`. **LogAware no ha informado ningún límite** (SP-XMS-10): los valores por omisión son un **valor propuesto, por confirmar con LogAware**, no un dato del tercero.
+XMS limita sus llamadas a LOGAWARE (LO-01, CLI-01 y PRO-01 sin caché, y ORT-06) con un cubo de fichas por adaptador: `RateLimit:PermitsPerSecond`, `Burst`, `MaxWait`, `DefaultPause` y `MaxPause`. **LogAware no ha informado ningún límite** (SP-XMS-10): los valores por omisión son un **valor propuesto, por confirmar con LogAware**, no un dato del tercero.
 
 | Situación | Tratamiento |
 | :--- | :--- |
@@ -119,8 +120,8 @@ Todo rechazo —de XMS o de LOGAWARE— se publica como acuse `xms.tms-order.rej
 | `orderId`, `version`, `transactionId`, `erpCodigo`, `occurredAt` | texto, entero, texto, texto, fecha-hora UTC | `erpCodigo` solo si SIL lo conoce | Los de la orden rechazada |
 | `reasonCode` | texto | Sí | Código del primer error (compatibilidad hacia atrás) |
 | `reason` | texto | Sí | Los motivos de todos los errores unidos con «; » (compatibilidad hacia atrás) |
-| `origin` | texto cerrado | Sí | `xms-validation`: regla propia de XMS, sin consultar nada. `xms-homologation`: falta una equivalencia o un lugar, o el valor homologado no cabe en ORT-06. `provider`: rechazó LOGAWARE (ORT-06, o `ort06.customer.not_found` de CLI-01) |
-| `errors[]` | lista de objetos | Sí, con al menos un elemento | `code` (texto), `field` (opcional: se omite si el error no es de un solo dato; por ejemplo `cliente.ruc`, `centroCosto`, `ubicaciones.planta`) y `message` (sin PII ni secretos) |
+| `origin` | texto cerrado | Sí | `xms-validation`: regla propia de XMS, sin consultar nada. `xms-homologation`: falta una equivalencia o un lugar, o el valor homologado no cabe en ORT-06. `provider`: rechazó LOGAWARE (ORT-06, `ort06.customer.not_found` de CLI-01 u `ort06.carrier.not_found` de PRO-01: el tercero mapeado no existe en el TMS) |
+| `errors[]` | lista de objetos | Sí, con al menos un elemento | `code` (texto), `field` (opcional: se omite si el error no es de un solo dato; por ejemplo `cliente`, `centroCosto`, `ubicaciones.planta`) y `message` (sin PII ni secretos) |
 
 La validación y la homologación reúnen **todos** los errores de la orden, no solo el primero. En un rechazo de LOGAWARE, cada elemento de `errores[]` de ORT-06 pasa a un elemento de `errors[]` con el código de la clasificación (`lgw.rejected` o el de `Ort06ErrorRules`), hasta 50 elementos de 480 caracteres como máximo; ningún tipo de LOGAWARE sale del adaptador. La homologación solo comprueba la longitud de los valores homologados cuando ya no falta ninguna equivalencia.
 
@@ -149,7 +150,13 @@ Todos son `origin = xms-validation`, con `field` cuando el error es de un solo d
 | 6 | `fragil` es STRING(5) en la tabla y booleano en el ejemplo | No se envía (opcional; `paquetes[]` completo se omite, G-024) |
 | 7 | F-022: el seguimiento dice `puntoaPunto` «True por defecto», pero la ORT lleva dos recojos y dos entregas | Se envía `false` (la definición de LogAware es «un solo recojo y una sola entrega»); pendiente de decidir con el propietario (G-027) |
 | 8 | F-047 y F-048: «enviaremos por ahora 1» de peso y volumen; el código estima por tipo ISO (R-05) | Se conserva la estimación hasta decidirlo (G-027) |
-| 9 | F-017 «CeCo Varios» por defecto y F-015 prioridad que SIL no define | Se conserva la homologación del centro de costo de SIL y la prioridad por omisión `BAJA` (G-027) |
+| 9 | F-017 «CeBe-SIL» por defecto, F-015 prioridad «MEDIA», F-008 `ftlltl` «F por defecto» y F-024 `fechaInicioReq` «fecha y hora de llenado» | Se conservan la homologación del centro de costo de SIL, la prioridad por omisión `BAJA`, `ftlltl` = `L` y el inicio del retiro del vacío hasta decidirlo (G-027) |
+| 10 | F-002 y F-003 (columna MDM): cliente y transportista deben mapearse entre SIL y el TMS | **Cambia en la v0.9.0:** el mapeo es de XMS, una tabla propia por adaptador y sistema externo, con llave código SIL y respaldo por RUC, y el destino se comprueba en LOGAWARE (CLI-01, PRO-01) antes de enviar ([D-061](../../DECISIONS.md#decisiones-locales)) |
+| 11 | F-067: la planta de llenado se digita en SIL | `fillingPlace` llega como código de MDM; un lugar sin proyectar se rechaza con `ort06.location.missing` (G-045) |
+| 12 | F-043: el nombre de la carga es «CONTENEDOR 20' FCL» | Se envía «Contenedor {ISO}» hasta fijar un formato (G-047) |
+| 13 | F-052: `carga[].notas` confirmado | No se envía: `ServiceOrderSent` no trae el dato (G-048) |
+| 14 | F-093 a F-095: `datosAdicionales` «No soportado» | Se envían `dato01` a `dato17` (R-10, propuesta) hasta que LogAware confirme (G-049) |
+| 15 | F-097: moneda `PEN` definida | `Budget` vacío por omisión no la envía; se configura en `Budget:CurrencyCode` (G-025) |
 
 ## 6. Entrada desde `ServiceOrderSent` de SIL (D-055, D-056)
 
@@ -164,9 +171,10 @@ SIL publica EV-06 `ServiceOrderSent` en `sil.job.event` (`ce_type` `sil.job.serv
 | `tipoOperacion` | `job.operationType` | Rechazo `ort06.operation.unsupported` |
 | `expediente` | `job.code` | No viaja |
 | `booking` | `job.bookingNumber` | No viaja |
-| `cliente.ruc` | `job.customer.taxIdentifier.number` si `type` es `PE-RUC` | Rechazo `ort06.customer.ruc.invalid` |
+| `cliente.codigo` | `job.customer.code` (**propuesta a SIL**, G-042; el ejemplo del AsyncAPI ya lo trae) | Se usa el RUC |
+| `cliente.ruc` | `job.customer.taxIdentifier.number` si `type` es `PE-RUC` | Sin código ni RUC: `ort06.field.required` en `cliente`. Ambos se traducen con la tabla de mapeo ([D-061](../../DECISIONS.md#decisiones-locales)) |
 | `cliente.contacto` | — (no está en la foto) | No viaja (opcional en ORT-06) |
-| `transportista.documento` | — (`job.carrier` es la naviera, no el transportista) | No viaja |
+| `transportista.{codigo,ruc}` | `sentOrder.transport.carrier.{code, taxIdentifier}` (**propuesta a SIL**, G-042; `job.carrier` es la naviera) | No viaja `transportistaDctoIdentidadNumero`; presente sin código ni PE-RUC: `ort06.field.required` |
 | `tipoCarga` | `REFRIGERADA` si algún grupo vigente es reefer (tipo que empieza por `R`), si no `SECA` | — |
 | `categoriaCarga` | `job.containerGroups[primero vigente].productType.code` | Rechazo `ort06.field.required` |
 | `tipoServicio` | `job.operationType` | — |
@@ -188,7 +196,7 @@ SIL publica EV-06 `ServiceOrderSent` en `sil.job.event` (`ce_type` `sil.job.serv
 | `reefer.temperatura` | — | No viaja |
 | `reefer.cartaTemperatura` | Un documento `TEMPERATURE_LETTER` vigente en `job.documents` | `false` |
 
-La **anulación** ya no llega por evento: SIL llama a `POST /api/v1/tms/order-cancellations` ([D-058](../../DECISIONS.md#decisiones-locales), [contrato OpenAPI](./openapi-anulacion-tms-xms-001.yaml)), y el RUC del mensaje «C» sale del envío que XMS registró al recibir el `ServiceOrderSent`.
+La **anulación** ya no llega por evento: SIL llama a `POST /api/v1/tms/order-cancellations` ([D-058](../../DECISIONS.md#decisiones-locales), [contrato OpenAPI](./openapi-anulacion-tms-xms-001.yaml)), y el documento del mensaje «C» es el del cliente mapeado ([D-061](../../DECISIONS.md#decisiones-locales)) a partir del envío que XMS registró al recibir el `ServiceOrderSent`.
 
 ## Verificación de este documento
 
@@ -204,6 +212,7 @@ La **anulación** ya no llega por evento: SIL llama a `POST /api/v1/tms/order-ca
 | 0.4.0 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | La espera agotada del limitador cabe en el plazo del manejador, que el host valida al arrancar (D-034) |
 | 0.5.0 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Una orden hace hasta 4 llamadas y tiene un tope de tiempo total (`OrderTimeout`, D-035): el plazo del manejador cubre el menor entre el tope y las llamadas de la orden |
 | 0.6.0 | 2026-11-19 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Citas con offset de zona obligatorio, topes de 64 a los códigos de SIL, peso y volumen estimados acotados y los errores nuevos de validación de borde (D-038) |
+| 0.9.0 | 2026-12-10 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Mapeo de cliente y transportista en XMS ([D-061](../../DECISIONS.md#decisiones-locales)): tablas `[xms_lgw_ort06].[Sil_Logaware_Clientes]` y `[Sil_Logaware_Transportistas]` con llave código SIL y respaldo RUC, propuesta a SIL de `job.customer.code` y `sentOrder.transport.carrier`, comprobación por CLI-01 y PRO-01 (`LGW-PRO-01`, `ort06.carrier.not_found`) y discrepancias 10 a 15 del análisis frente a las hojas 3 y 6 |
 | 0.8.0 | 2026-12-01 | aarroyo, con Claude | Entrada desde `ServiceOrderSent` de SIL con su tabla de verdad y valores por omisión (D-055, D-056); la sección 1 queda como modelo interno; anulación síncrona (D-058) |
 | 0.7.0 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Alineado con la v0.2 de la interfaz (D-052, propuesta): dos tramos siempre (depósito temporal → lugar de llenado → puerto con su institución portuaria), carga sin «Lleno»/«Vacío», selección de la plantilla con `Unimar.Shells.Net.Factory`, `depositoTemporal` y `transportista.documento` como propuestas a SIL, `presupuesto` como objeto, `temperatura`, `carga[].dctoRef`, `paquetes[]` omitido y `dctoReferenciaA` = expediente |
 

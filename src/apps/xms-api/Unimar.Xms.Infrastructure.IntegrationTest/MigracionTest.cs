@@ -29,7 +29,8 @@ public sealed class MigracionTest(SqlServerFixture fixture)
 
         tables.Should().BeEquivalentTo(
             "xms_correlation.OrderCorrelations", "xms_correlation.Dispatches", "xms_correlation.Cancellations", "xms_messaging.InboxMessages", "xms_messaging.OutboxMessages", "xms_messaging.__EFMigrationsHistory",
-            "xms_homologation.Equivalences", "xms_homologation.Locations");
+            "xms_homologation.Equivalences", "xms_homologation.Locations",
+            "xms_lgw_ort06.Sil_Logaware_Clientes", "xms_lgw_ort06.Sil_Logaware_Transportistas");
     }
 
     [Fact]

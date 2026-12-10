@@ -321,6 +321,19 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PRO_01_reconoce_los_transportistas_conocidos_y_rechaza_los_demas()
+    {
+        var token = await _client.LoginAsync();
+
+        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, """{"numeroIdentificacion":"20512345671"}""", token)).Status.Should().Be(200);
+        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, """{"numeroIdentificacion":"20601234565"}""", token)).Status.Should().Be(200);
+        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, """{"numeroIdentificacion":"20600000005"}""", token)).Status.Should().Be(404);
+        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, """{"numeroIdentificacion":"20100412447"}""", token)).Status.Should().Be(404, "un cliente conocido no es por eso un proveedor");
+        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, $$"""{"numeroIdentificacion":"{{LogawareSimulatorApp.FailingDocument}}"}""", token)).Status.Should().Be(500);
+        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, """{"numeroIdentificacion":"20512345671"}""", null)).Status.Should().Be(401);
+    }
+
+    [Fact]
     public async Task Recover_hace_que_el_escenario_500_deje_de_fallar_por_orden_o_para_todas_y_Reset_lo_deja_caido()
     {
         var token = await _client.LoginAsync();

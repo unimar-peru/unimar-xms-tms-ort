@@ -29,8 +29,9 @@ public sealed class ServiceOrderSentReaderTest
         data.Expedient.Should().Be("EXP-00012");
         data.Booking.Should().Be("255123456");
         data.Customer!.Ruc.Should().Be("20512345678");
+        data.Customer.Code.Should().Be("CLI-000245", "el código del cliente se lee si viene (propuesta a SIL, D-061)");
         data.Customer.Contact.Should().BeNull("el contacto del cliente no está en la foto (D-056)");
-        data.Carrier.Should().BeNull("job.carrier es la naviera, no el transportista");
+        data.Carrier.Should().BeNull("job.carrier es la naviera, no el transportista; el ejemplo no trae transport.carrier");
         data.CostCenter.Should().Be("CALLAO");
         data.Unit.Should().Be("CNT");
         data.CargoCategory.Should().Be("FRUTA");
@@ -114,22 +115,53 @@ public sealed class ServiceOrderSentReaderTest
     }
 
     [Fact]
-    public void Un_cliente_sin_RUC_peruano_queda_sin_RUC_y_la_validacion_lo_rechaza()
+    public void Un_cliente_sin_RUC_peruano_queda_sin_RUC_y_sin_codigo_la_validacion_lo_rechaza()
     {
         var photo = Fixture();
         photo["job"]!["customer"]!["taxIdentifier"] = new JsonObject { ["type"] = "NL-VAT", ["number"] = "NL123", ["countryCode"] = "NL" };
+        photo["job"]!["customer"]!.AsObject().Remove("code");
 
         Read(photo).Customer!.Ruc.Should().BeNull();
         new Ort06Validator(Samples.Options()).Validate(Samples.Request(photo)).Error.Flatten()
-            .Should().Contain(e => e.Code == "ort06.customer.ruc.invalid");
+            .Should().Contain(e => e.Code == "ort06.field.required" && e.Field == "cliente");
+    }
+
+    [Fact]
+    public void Un_cliente_sin_codigo_se_identifica_por_su_RUC_y_uno_sin_RUC_por_su_codigo()
+    {
+        var withoutCode = Fixture();
+        withoutCode["job"]!["customer"]!.AsObject().Remove("code");
+        var withoutRuc = Fixture();
+        withoutRuc["job"]!["customer"]!["taxIdentifier"] = null;
+
+        Read(withoutCode).Customer.Should().Be(new Ort06Customer { Ruc = "20512345678" });
+        Read(withoutRuc).Customer.Should().Be(new Ort06Customer { Code = "CLI-000245" });
+    }
+
+    [Fact]
+    public void El_transportista_terrestre_se_lee_de_transport_carrier_con_codigo_y_RUC_y_no_de_job_carrier()
+    {
+        var photo = Fixture();
+        photo["sentOrder"]!["transport"]!["carrier"] = new JsonObject
+        {
+            ["code"] = "TRA-0001",
+            ["name"] = "Transportes de prueba",
+            ["taxIdentifier"] = new JsonObject { ["type"] = "PE-RUC", ["number"] = "20512345671", ["countryCode"] = "PE" },
+        };
+        var onlyCode = Fixture();
+        onlyCode["sentOrder"]!["transport"]!["carrier"] = new JsonObject { ["code"] = "TRA-0002" };
+
+        Read(photo).Carrier.Should().Be(new Ort06Carrier { Code = "TRA-0001", Ruc = "20512345671" });
+        Read(onlyCode).Carrier.Should().Be(new Ort06Carrier { Code = "TRA-0002" });
+        Read().Maritime!.ShippingLine.Should().Be("Seaboard Marine", "job.carrier sigue siendo la naviera");
     }
 
     [Fact]
     public void El_ejemplo_de_SIL_pasa_la_validacion_con_los_valores_por_omision_y_deja_el_modelo_interno_como_data()
     {
-        // El RUC del ejemplo de SIL (20512345678) no cumple el dígito verificador de R-09: se rechazaría. Se usa uno válido.
+        // El RUC del ejemplo (20512345678) no cumple el dígito verificador de R-09, pero ya no se valida: es la llave del mapeo, y el RUC
+        // que viaja sale de la tabla de XMS (D-061).
         var photo = Fixture();
-        photo["job"]!["customer"]!["taxIdentifier"]!["number"] = "20100412447";
         var result = new Ort06Validator(Samples.Options(o => o.ContainerSpecs["40RH"] = new ContainerSpec { NominalVolumeM3 = 67.3m, EstimatedWeightKg = 22000m }))
             .Validate(Samples.Request(photo, erp: "OS-00012-01-03"));
 

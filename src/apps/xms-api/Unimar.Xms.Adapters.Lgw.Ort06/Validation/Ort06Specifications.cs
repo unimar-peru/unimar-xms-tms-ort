@@ -1,6 +1,7 @@
 using Unimar.Xms.Adapters.Common.Validation;
 using Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
 using Unimar.Xms.Adapters.Lgw.Ort06.Translation;
+using Unimar.Xms.Application.Homologation;
 using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Domain.Common;
 
@@ -12,12 +13,22 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Validation;
 /// </summary>
 public static class Ort06Specifications
 {
+    /// <summary>Campo del cliente en los rechazos: su código SIL o, de respaldo, su RUC de SIL (D-061).</summary>
+    public const string CustomerField = "cliente";
+
+    /// <summary>Campo del transportista terrestre en los rechazos: su código SIL o, de respaldo, su RUC de SIL (D-061).</summary>
+    public const string CarrierField = "transportista";
+
     /// <summary>La especificación completa de la acción pedida.</summary>
     public static Specification<Ort06Candidate> For(OrderAction action) => action == OrderAction.Cancel ? Cancellation : Upsert;
 
-    /// <summary>Alta y reenvío completo: todo lo obligatorio, las citas coherentes y el cliente con RUC válido.</summary>
+    /// <summary>
+    /// Alta y reenvío completo: todo lo obligatorio, las citas coherentes y el cliente identificado (código o RUC de SIL). Que el documento
+    /// mapeado sea un RUC válido lo comprueba la homologación: el RUC que viaja a LOGAWARE sale del mapeo de XMS, no de SIL (D-061).
+    /// </summary>
     public static Specification<Ort06Candidate> Upsert { get; } = Identity
         .And(Customer)
+        .And(Carrier)
         .And(Operation)
         .And(Catalogs)
         .And(Texts)
@@ -46,9 +57,40 @@ public static class Ort06Specifications
             : [];
     });
 
-    private static Specification<Ort06Candidate> Customer => Specification<Ort06Candidate>.Rule(
-        c => Ruc.IsValid(c.Data.Customer?.Ruc),
-        new Error("ort06.customer.ruc.invalid", "El RUC del cliente falta o no tiene 11 dígitos con dígito verificador válido.", "cliente.ruc"));
+    // El cliente es obligatorio en el alta y en la anulación (clienteDctoIdentidadNumero es obligatorio en ORT-06 y sale de su mapeo):
+    // basta su código o su RUC de SIL, la llave del mapeo (D-061). Cada dato mide lo que su columna en la tabla de mapeo.
+    private static Specification<Ort06Candidate> Customer => Specification<Ort06Candidate>.From(candidate =>
+    {
+        var customer = candidate.Data.Customer;
+        var errors = new List<Error>();
+        if (PartyKey.Of(customer?.Code, customer?.Ruc) is null)
+        {
+            errors.Add(new Error("ort06.field.required", "Falta el cliente: SIL debe enviar su código o su RUC (identificador tributario PE-RUC).", CustomerField));
+        }
+
+        Limit(errors, customer?.Code, new FieldLimit("cliente.codigo", Ort06Limits.SilCode));
+        Limit(errors, customer?.Ruc, new FieldLimit("cliente.ruc", Ort06Limits.SilTaxId));
+        return errors;
+    });
+
+    // El transportista es opcional; si SIL lo envía, debe poder mapearse: con su código o su RUC (D-061).
+    private static Specification<Ort06Candidate> Carrier => Specification<Ort06Candidate>.From(candidate =>
+    {
+        if (candidate.Data.Carrier is not { } carrier)
+        {
+            return [];
+        }
+
+        var errors = new List<Error>();
+        if (PartyKey.Of(carrier.Code, carrier.Ruc) is null)
+        {
+            errors.Add(new Error("ort06.field.required", "El transportista llegó sin código ni RUC (identificador tributario PE-RUC): no se puede mapear.", CarrierField));
+        }
+
+        Limit(errors, carrier.Code, new FieldLimit("transportista.codigo", Ort06Limits.SilCode));
+        Limit(errors, carrier.Ruc, new FieldLimit("transportista.ruc", Ort06Limits.SilTaxId));
+        return errors;
+    });
 
     // Guarda temprana: rechaza antes de consultar nada lo que ninguna plantilla de tramos atiende (D-052). Usa los mismos
     // predicados que la Factory (RoutePredicates); sin líneas de carga, el rechazo lo da la regla de carga, no esta.
@@ -105,7 +147,6 @@ public static class Ort06Specifications
         Limit(errors, data.Booking, new FieldLimit("booking", Ort06Limits.Reference));
         Limit(errors, data.Expedient, new FieldLimit("expediente", Ort06Limits.Reference));
         Limit(errors, data.Notes, new FieldLimit("notas", Ort06Limits.Notes));
-        Limit(errors, data.Carrier?.Document, new FieldLimit("transportista.documento", Ort06Limits.CarrierDocument));
         Limit(errors, data.Customer?.Contact?.Name, new FieldLimit("cliente.contacto.nombre", Ort06Limits.ContactShort));
         Limit(errors, data.Customer?.Contact?.Mobile, new FieldLimit("cliente.contacto.celular", Ort06Limits.ContactShort));
         Limit(errors, data.Customer?.Contact?.Mail, new FieldLimit("cliente.contacto.correo", Ort06Limits.ContactMail));

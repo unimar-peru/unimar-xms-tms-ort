@@ -27,8 +27,14 @@ public static class Ort06Limits
     /// <summary>Correo del contacto.</summary>
     public const int ContactMail = 60;
 
-    /// <summary>Un código de SIL (tipo y categoría de carga, centro de costo, servicio, unidad, lugares): la columna <c>SilCode</c> mide 64.</summary>
+    /// <summary>
+    /// Un código de SIL (cliente, transportista, tipo y categoría de carga, centro de costo, servicio, unidad, lugares): la columna
+    /// <c>SilCode</c> de las tablas de equivalencia y de mapeo mide 64.
+    /// </summary>
     public const int SilCode = 64;
+
+    /// <summary>El RUC con que SIL envía al cliente o al transportista: la columna <c>SilTaxId</c> de las tablas de mapeo mide 20 (D-061).</summary>
+    public const int SilTaxId = 20;
 
     /// <summary>Un dato adicional.</summary>
     public const int AdditionalData = 200;
@@ -45,7 +51,10 @@ public static class Ort06Limits
     /// <summary>Temperatura máxima en valor absoluto (NUMERIC 8,2).</summary>
     public const decimal Temperature = 999_999.99m;
 
-    /// <summary>Documento del transportista (STRING 20).</summary>
+    /// <summary>Documento del cliente que sale de su mapeo (<c>clienteDctoIdentidadNumero</c>, STRING 20).</summary>
+    public const int CustomerDocument = 20;
+
+    /// <summary>Documento del transportista que sale de su mapeo (<c>transportistaDctoIdentidadNumero</c>, STRING 20).</summary>
     public const int CarrierDocument = 20;
 
     /// <summary>Abreviatura ISO de moneda del presupuesto (STRING 3).</summary>

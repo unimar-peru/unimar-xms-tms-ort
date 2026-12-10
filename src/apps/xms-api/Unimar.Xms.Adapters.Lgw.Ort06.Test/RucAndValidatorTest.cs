@@ -32,8 +32,13 @@ public sealed class RucAndValidatorTest
 
     public static TheoryData<string, string, Action<JsonObject>> Faults => new()
     {
-        { "RUC con dígito verificador inválido", "ort06.customer.ruc.invalid", d => d["cliente"]!["ruc"] = "20100412448" },
-        { "RUC ausente", "ort06.customer.ruc.invalid", d => d.Remove("cliente") },
+        { "sin cliente", "ort06.field.required", d => d.Remove("cliente") },
+        { "cliente sin código ni RUC", "ort06.field.required", d => { d["cliente"]!.AsObject().Remove("codigo"); d["cliente"]!.AsObject().Remove("ruc"); } },
+        { "código de cliente de más de 64", "ort06.field.length", d => d["cliente"]!["codigo"] = new string('C', 65) },
+        { "RUC de cliente de más de 20", "ort06.field.length", d => d["cliente"]!["ruc"] = new string('2', 21) },
+        { "transportista sin código ni RUC", "ort06.field.required", d => d["transportista"] = new JsonObject() },
+        { "código de transportista de más de 64", "ort06.field.length", d => d["transportista"]!["codigo"] = new string('T', 65) },
+        { "RUC de transportista de más de 20", "ort06.field.length", d => d["transportista"]!["ruc"] = new string('2', 21) },
         { "operación no soportada", "ort06.operation.unsupported", d => d["tipoOperacion"] = "IMPO" },
         { "tipo de carga vacío", "ort06.field.required", d => d["tipoCarga"] = " " },
         { "categoría ausente", "ort06.field.required", d => d.Remove("categoriaCarga") },
@@ -83,17 +88,18 @@ public sealed class RucAndValidatorTest
     {
         var data = Samples.Mutate(d =>
         {
-            d["cliente"]!["ruc"] = "1";
+            d["cliente"]!.AsObject().Remove("codigo");
+            d["cliente"]!.AsObject().Remove("ruc");
             d.Remove("centroCosto");
             d["contenedores"]![0]!["cantidad"] = 0;
         });
 
         var error = Validator.ValidateModel(Samples.Request(data)).Error;
 
-        error.Code.Should().Be("ort06.customer.ruc.invalid");
-        error.Message.Should().Contain("RUC").And.Contain("centroCosto").And.Contain("contenedores[1]");
-        error.Flatten().Select(e => e.Code).Should().Contain(["ort06.customer.ruc.invalid", "ort06.field.required", "ort06.cargo.quantity.invalid"]);
-        error.Flatten().Should().Contain(e => e.Code == "ort06.customer.ruc.invalid" && e.Field == "cliente.ruc");
+        error.Code.Should().Be("ort06.field.required");
+        error.Message.Should().Contain("cliente").And.Contain("centroCosto").And.Contain("contenedores[1]");
+        error.Flatten().Select(e => e.Code).Should().Contain(["ort06.field.required", "ort06.cargo.quantity.invalid"]);
+        error.Flatten().Should().Contain(e => e.Code == "ort06.field.required" && e.Field == "cliente");
         error.Flatten().Should().Contain(e => e.Code == "ort06.field.required" && e.Field == "centroCosto");
     }
 
@@ -124,19 +130,30 @@ public sealed class RucAndValidatorTest
     }
 
     [Fact]
-    public void La_anulacion_solo_exige_la_clave_y_un_cliente_valido()
+    public void La_anulacion_solo_exige_la_clave_y_el_codigo_o_el_RUC_del_cliente()
     {
-        var cancel = Samples.Request(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" }, ["motivoAnulacion"] = "cliente cancela" }, OrderAction.Cancel);
+        var cancel = Samples.Request(Samples.CancelData("cliente cancela", code: null), OrderAction.Cancel);
 
         Validator.ValidateModel(cancel).IsSuccess.Should().BeTrue();
-        Validator.ValidateModel(Samples.Request(new JsonObject(), OrderAction.Cancel)).Error.Code.Should().Be("ort06.customer.ruc.invalid");
+        Validator.ValidateModel(Samples.Request(Samples.CancelData(ruc: null), OrderAction.Cancel)).IsSuccess.Should().BeTrue();
+        var missing = Validator.ValidateModel(Samples.Request(new JsonObject(), OrderAction.Cancel)).Error;
+        missing.Code.Should().Be("ort06.field.required");
+        missing.Field.Should().Be("cliente");
         Validator.ValidateModel(Samples.Request(cancel.Data is null ? new JsonObject() : JsonNode.Parse(cancel.Data.Value.GetRawText())!.AsObject(), OrderAction.Cancel, erp: null)).Error.Code.Should().Be("ort06.erp.missing");
+    }
+
+    [Fact]
+    public void La_validacion_ya_no_mira_el_digito_verificador_del_RUC_de_SIL_porque_el_que_viaja_sale_del_mapeo()
+    {
+        var data = Samples.Mutate(d => d["cliente"]!["ruc"] = "20100412448");
+
+        Validator.ValidateModel(Samples.Request(data)).IsSuccess.Should().BeTrue("el RUC de SIL es solo la llave del mapeo; el RUC mapeado lo comprueba la homologación (D-061)");
     }
 
     [Fact]
     public void Un_motivo_de_anulacion_demasiado_largo_se_rechaza()
     {
-        var cancel = Samples.Request(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" }, ["motivoAnulacion"] = new string('m', 501) }, OrderAction.Cancel);
+        var cancel = Samples.Request(Samples.CancelData(new string('m', 501)), OrderAction.Cancel);
 
         Validator.ValidateModel(cancel).Error.Code.Should().Be("ort06.cancel.reason.length");
     }

@@ -7,8 +7,9 @@ using Unimar.Xms.Infrastructure.Persistence.Entities;
 namespace Unimar.Xms.Infrastructure.Persistence;
 
 /// <summary>
-/// Contexto de XMS sobre SQL Server (D-003, ADR-0051): la correlación en <c>[xms_correlation]</c>, las equivalencias y los lugares en <c>[xms_homologation]</c> y el inbox y el outbox del
-/// bloque de mensajería en <c>[xms_messaging]</c>, en una sola base y una sola transacción.
+/// Contexto de XMS sobre SQL Server (D-003, ADR-0051): la correlación en <c>[xms_correlation]</c>, las equivalencias y los lugares en <c>[xms_homologation]</c>, los mapeos
+/// de terceros de cada adaptador en su propio esquema (<c>[xms_lgw_ort06]</c>, D-061) y el inbox y el outbox del bloque de mensajería en <c>[xms_messaging]</c>, en una sola
+/// base y una sola transacción.
 /// </summary>
 public sealed class XmsDbContext(DbContextOptions<XmsDbContext> options) : DbContext(options)
 {
@@ -32,6 +33,12 @@ public sealed class XmsDbContext(DbContextOptions<XmsDbContext> options) : DbCon
 
     /// <summary>Proyección de los lugares de MDM que XMS usa para armar la orden (D-011).</summary>
     public DbSet<LocationEntry> Locations => Set<LocationEntry>();
+
+    /// <summary>Mapeo de clientes de SIL al TMS de <c>LGW-ORT-06</c> (D-061), en <c>[xms_lgw_ort06]</c>.</summary>
+    public DbSet<Ort06CustomerMappingEntry> Ort06CustomerMappings => Set<Ort06CustomerMappingEntry>();
+
+    /// <summary>Mapeo de transportistas de SIL al TMS de <c>LGW-ORT-06</c> (D-061), en <c>[xms_lgw_ort06]</c>.</summary>
+    public DbSet<Ort06CarrierMappingEntry> Ort06CarrierMappings => Set<Ort06CarrierMappingEntry>();
 
     /// <summary>
     /// Opciones del proveedor: migraciones en este ensamblado e historia en <c>[xms_messaging]</c>. Sin reintento de EF: en el

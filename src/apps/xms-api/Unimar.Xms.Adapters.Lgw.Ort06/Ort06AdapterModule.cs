@@ -20,12 +20,12 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06;
 public sealed class Ort06AdapterModule : IAdapterModule, IProviderCallBudgetSource
 {
     /// <summary>
-    /// Llamadas HTTP que una orden hace en el peor caso (D-035). Con la sesión fría: LO-01 (sesión), CLI-01 (comprobar el cliente) y
-    /// ORT-06 = 3. Con la sesión vigente pero rechazada por LOGAWARE: CLI-01, ORT-06 (401), LO-01 (renovar el token) y el reenvío de
-    /// ORT-06 = 4. Un token recién emitido no se rechaza, así que 4 es el techo; si LOGAWARE lo desmintiera, lo cubre el
-    /// <c>OrderTimeout</c>, que no depende de este conteo.
+    /// Llamadas HTTP que una orden hace en el peor caso (D-035). Con la sesión fría: LO-01 (sesión), CLI-01 (comprobar el cliente),
+    /// PRO-01 (comprobar el transportista, si la orden lo trae, D-061) y ORT-06 = 4. Con la sesión vigente pero rechazada por LOGAWARE: la
+    /// primera llamada que la descubre (401), LO-01 (renovar el token) y su reenvío, más las otras dos = 5. Un token recién emitido no se
+    /// rechaza, así que 5 es el techo; si LOGAWARE lo desmintiera, lo cubre el <c>OrderTimeout</c>, que no depende de este conteo.
     /// </summary>
-    public const int MaxCallsPerOrder = 4;
+    public const int MaxCallsPerOrder = 5;
 
     /// <inheritdoc />
     public AdapterCode Code => AdapterCatalog.LogawareOrt06;
@@ -63,8 +63,10 @@ public sealed class Ort06AdapterModule : IAdapterModule, IProviderCallBudgetSour
         var connection = LogawareConnection.Create(runtime, services);
         return new AdapterComponents(
             new Ort06Validator(options),
-            new Ort06Homologator(services.GetRequiredService<IEquivalenceCatalog>(), services.GetRequiredService<ILocationDirectory>(), options),
-            new Ort06Prechecker(connection.Customers),
+            new Ort06Homologator(
+                new Ort06Sources(services.GetRequiredService<IEquivalenceCatalog>(), services.GetRequiredService<ILocationDirectory>(), services.GetRequiredService<IPartyMappings>()),
+                options),
+            new Ort06Prechecker(new Ort06Directories(connection.Customers, connection.Carriers)),
             Ort06Translator.Create(services.GetRequiredService<IFactory>()),
             connection.Session,
             new Ort06Gateway(connection.Api, runtime, services.GetRequiredService<ILogger<Ort06Gateway>>()),

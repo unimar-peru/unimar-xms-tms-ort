@@ -39,11 +39,11 @@ public sealed class ConfiguracionDePlazosTest
         var budget = new ProviderCallBudget(AdapterCatalog.LogawareOrt06, options.RateLimit.MaxWait, "Xms:Adapters:LGW-ORT-06:RateLimit:MaxWait", settings.CallTimeout, Ort06AdapterModule.MaxCallsPerOrder, settings.OrderTimeout);
 
         HandlerTimeoutPolicy.Problems(handler, [budget]).Should().BeEmpty();
-        budget.Effective.Should().Be(TimeSpan.FromSeconds(90), "el tope de la orden acota las cuatro llamadas (peor caso 240 s)");
+        budget.Effective.Should().Be(TimeSpan.FromSeconds(90), "el tope de la orden acota las cinco llamadas (peor caso 300 s)");
     }
 
     [Fact]
-    public void El_plazo_que_viaja_cubre_cuatro_llamadas_solo_gracias_al_tope_de_la_orden()
+    public void El_plazo_que_viaja_cubre_cinco_llamadas_solo_gracias_al_tope_de_la_orden()
     {
         var configuration = Shipped();
         var handler = TimeSpan.Parse(configuration["Messaging:Kafka:HandlerTimeout"]!, System.Globalization.CultureInfo.InvariantCulture);
@@ -51,7 +51,7 @@ public sealed class ConfiguracionDePlazosTest
         var settings = new AdapterSettingsCatalog(configuration.GetSection(XmsOptions.SectionName).Get<XmsOptions>()!).For(AdapterCatalog.LogawareOrt06);
         var sinTope = new ProviderCallBudget(AdapterCatalog.LogawareOrt06, options.RateLimit.MaxWait, "Xms:Adapters:LGW-ORT-06:RateLimit:MaxWait", settings.CallTimeout, Ort06AdapterModule.MaxCallsPerOrder, TimeSpan.FromHours(1));
 
-        HandlerTimeoutPolicy.Problems(handler, [sinTope]).Should().ContainSingle("sin OrderTimeout el peor caso (4 × 60 s) no cabe en el manejador");
+        HandlerTimeoutPolicy.Problems(handler, [sinTope]).Should().ContainSingle("sin OrderTimeout el peor caso (5 × 60 s) no cabe en el manejador");
     }
 
     [Fact]

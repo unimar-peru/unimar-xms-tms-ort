@@ -45,8 +45,14 @@ public sealed record HomologatedOrder
     /// <summary>Tipo de operación y clase de carga: lo que mira la selección de la plantilla de tramos (D-052).</summary>
     public required OperationProfile Profile { get; init; }
 
-    /// <summary>Documento del transportista (<c>transportistaDctoIdentidadNumero</c>), si SIL lo informa (propuesta).</summary>
+    /// <summary>
+    /// Documento del transportista (<c>transportistaDctoIdentidadNumero</c>) tal como LOGAWARE lo tiene registrado: sale del mapeo de XMS
+    /// del transportista que SIL envía (D-061); sin transportista, no se envía.
+    /// </summary>
     public string? CarrierDocument { get; init; }
+
+    /// <summary>La llave de SIL del transportista (código o RUC de SIL): va en los rechazos en lugar del documento (S-34).</summary>
+    public PartyKey? CarrierKey { get; init; }
 
     /// <summary>Temperatura en °C; solo con carga refrigerada y una temperatura numérica.</summary>
     public decimal? Temperature { get; init; }
@@ -60,8 +66,11 @@ public sealed record HomologatedOrder
     /// <summary>Expediente normalizado.</summary>
     public string? Expedient { get; init; }
 
-    /// <summary>RUC del cliente.</summary>
+    /// <summary>RUC del cliente tal como LOGAWARE lo tiene registrado: sale del mapeo de XMS, nunca del RUC de SIL (D-061).</summary>
     public required string CustomerRuc { get; init; }
+
+    /// <summary>La llave de SIL del cliente (código o RUC de SIL): va en los rechazos en lugar del documento (S-34).</summary>
+    public required PartyKey CustomerKey { get; init; }
 
     /// <summary>Contacto del cliente.</summary>
     public Ort06Contact? Contact { get; init; }
@@ -119,4 +128,21 @@ public sealed record HomologatedOrder
 
     /// <summary>Condiciones reefer.</summary>
     public Ort06Reefer? Reefer { get; init; }
+}
+
+/// <summary>
+/// La anulación «C» homologada: la clave la pone la solicitud; aquí va el cliente ya mapeado (<c>clienteDctoIdentidadNumero</c> es
+/// obligatorio en ORT-06 y es el documento de LOGAWARE, D-061) y el motivo. Viaja como el <c>data</c> de la solicitud y no sale del
+/// adaptador.
+/// </summary>
+public sealed record HomologatedCancellation
+{
+    /// <summary>La llave de SIL del cliente (código o RUC de SIL).</summary>
+    public required PartyKey CustomerKey { get; init; }
+
+    /// <summary>Documento del cliente tal como LOGAWARE lo tiene registrado (del mapeo de XMS).</summary>
+    public required string CustomerDocument { get; init; }
+
+    /// <summary>Motivo de la anulación, si lo hay.</summary>
+    public string? CancelReason { get; init; }
 }

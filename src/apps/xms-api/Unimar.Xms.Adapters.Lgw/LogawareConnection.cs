@@ -7,7 +7,7 @@ namespace Unimar.Xms.Adapters.Lgw;
 
 /// <summary>
 /// Las piezas de LOGAWARE que comparten sus adaptadores, armadas una vez por adaptador: transporte, proveedor de sesión (LO-01),
-/// cliente autenticado y comprobación del cliente (CLI-01). Un adaptador nuevo de LOGAWARE las reutiliza sin copiar código.
+/// cliente autenticado y comprobación del cliente (CLI-01) y del transportista (PRO-01). Un adaptador nuevo de LOGAWARE las reutiliza sin copiar código.
 /// </summary>
 public sealed class LogawareConnection : IDisposable
 {
@@ -32,6 +32,7 @@ public sealed class LogawareConnection : IDisposable
         Sessions = services.GetRequiredService<ISessionTokenProviders>().Get(runtime.Adapter.Value);
         Api = new LogawareApiClient(Transport, Sessions, runtime);
         Customers = new LogawareCustomerDirectory(Api, runtime);
+        Carriers = new LogawareCarrierDirectory(Api, runtime);
         Session = new LogawareSession(Sessions);
         Classifier = new LogawareErrorClassifier();
     }
@@ -50,6 +51,9 @@ public sealed class LogawareConnection : IDisposable
 
     /// <summary>Comprobación del cliente (CLI-01).</summary>
     public ICustomerDirectory Customers { get; }
+
+    /// <summary>Comprobación del transportista (PRO-01).</summary>
+    public ICarrierDirectory Carriers { get; }
 
     /// <summary>Puerto «sesión».</summary>
     public IProviderSession Session { get; }
