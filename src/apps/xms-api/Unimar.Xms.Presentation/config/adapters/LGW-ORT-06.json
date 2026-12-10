@@ -26,6 +26,7 @@
         "Endpoints": {
           "Login": "/api/Login/Login-01",
           "Customer": "/api/Customer/Customer-01",
+          "Carrier": "/api/Provider/Provider-01",
           "TransportOrder": "/api/TransportOrder/TransportOrder-06"
         },
         "Credentials": {
@@ -38,6 +39,7 @@
           "ExpiryMargin": "00:01:00"
         },
         "CustomerCacheTtl": "1.00:00:00",
+        "CarrierCacheTtl": "1.00:00:00",
         "WindowTolerance": "01:00:00",
         "Defaults": {
           "Modality": "L",

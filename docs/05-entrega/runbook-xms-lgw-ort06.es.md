@@ -5,7 +5,7 @@
 > **Fase:** 5 — Entrega y Operaciones
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.13.0
+> **Versión:** 0.14.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [plan de implementación](../02-diseno/plan-implementacion-xms-001.es.md) (paso 2e), [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md) y [Blueprint](../02-diseno/blueprint-xms-001.es.md) §6.5.3
 
@@ -115,9 +115,10 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 | `Session:RenewAfter` | 15 min | Renovación proactiva del token (dura 20 y no se renueva solo) |
 | `Session:ExpiryMargin` | 1 min | Margen antes de la expiración, si LO-01 la informa |
 | `CustomerCacheTtl` | 1 día | Caché de los RUC ya comprobados en CLI-01 |
+| `CarrierCacheTtl` | 1 día | Caché de los documentos de transportista ya comprobados en PRO-01 (D-061) |
 | `CallTimeout` | 30 s | Plazo de cada llamada HTTP y del circuit breaker. Mayor que cero; se valida al arrancar |
-| `CircuitBreaker:*` | 50 %, muestra mínima 5, ventana 30 s, pausa 30 s | Se validan al arrancar: proporción en (0, 1], muestra mínima ≥ 2, ventana y pausa ≥ 500 ms. Apertura del circuito (la muestra son llamadas HTTP reales a LOGAWARE: sesión, CLI-01 sin caché y ORT-06; un acierto de caché no cuenta, D-026) |
-| `RateLimit:PermitsPerSecond` | 5 | Llamadas por segundo en régimen sostenido a LOGAWARE (LO-01, CLI-01 sin caché y ORT-06 comparten un solo cubo por adaptador). **Propuesta, por confirmar con LogAware (SP-XMS-10)** |
+| `CircuitBreaker:*` | 50 %, muestra mínima 5, ventana 30 s, pausa 30 s | Se validan al arrancar: proporción en (0, 1], muestra mínima ≥ 2, ventana y pausa ≥ 500 ms. Apertura del circuito (la muestra son llamadas HTTP reales a LOGAWARE: sesión, CLI-01 y PRO-01 sin caché y ORT-06; un acierto de caché no cuenta, D-026) |
+| `RateLimit:PermitsPerSecond` | 5 | Llamadas por segundo en régimen sostenido a LOGAWARE (LO-01, CLI-01 y PRO-01 sin caché y ORT-06 comparten un solo cubo por adaptador). **Propuesta, por confirmar con LogAware (SP-XMS-10)** |
 | `RateLimit:Burst` | 5 | Llamadas seguidas que salen sin esperar con el cubo lleno (propuesta). Tras un 429 se reanuda sin ráfaga |
 | `RateLimit:MaxWait` | 30 s | Tope de espera de una llamada por su turno; pasado el tope falla como indisponibilidad transitoria (reintento en sitio, sin contar para el circuito). Mantenerlo corto: la espera retrasa a las demás órdenes de la partición |
 | `RateLimit:DefaultPause` y `RateLimit:MaxPause` | 30 s y 5 min | Pausa de todos los llamadores tras un 429 sin `Retry-After`, y tope de cualquier pausa (una cabecera desmedida no frena sin fin). Se validan al arrancar |
@@ -130,7 +131,7 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 | `Budget:*` | Vacío (no se envía `presupuesto`) | Objeto `presupuesto` de la v0.2: el seguimiento de UNILOG no indica ningún valor a enviar (G-025). Lo que se configure viaja tal cual; `CurrencyCode` de 3 letras y `Notes` hasta 500, se validan al arrancar |
 | `ContainerSpecs` | Volumen nominal por tipo; **sin peso estimado** | R-05; sin peso estimado, una orden sin peso se rechaza. Volumen en (0, 999999.99] y peso estimado, si se informa, en (0, 9999999999.99]; el estimado por cantidad también debe caber (D-038) |
 | `TokenPlacement` | `AuthorizationHeader` | Dónde viaja el token |
-| `Endpoints:*` | Rutas por analogía (LO-01, CLI-01) y la de ORT-06 del PDF | Se cierran con el Swagger. Relativas: empiezan por `/` y no llevan `://` (D-038) |
+| `Endpoints:*` | Rutas por analogía (LO-01, CLI-01 y `Carrier` = PRO-01 `/api/Provider/Provider-01`, G-043) y la de ORT-06 del PDF | Se cierran con el Swagger. Relativas: empiezan por `/` y no llevan `://` (D-038) |
 | `BaseUrl` | Sin valor (lo pone el entorno) | `https` obligatorio; `http` solo en loopback (D-038). El manejador HTTP no sigue redirecciones: un 307 o 308 del tercero no reenvía el token ni las credenciales |
 
 El reintento en sitio (3 más tope de tiempo) y la espera creciente son del bloque de mensajería (`Messaging:Kafka:*`, D-008).
@@ -139,7 +140,7 @@ El reintento en sitio (3 más tope de tiempo) y la espera creciente son del bloq
 
 | Qué | Valor | Para qué |
 | :--- | :--- | :--- |
-| `Xms:Adapters:LGW-ORT-06:OrderTimeout` | **90 s** (propuesta, por medir), en `config/adapters/LGW-ORT-06.json`. Entorno: `Xms__Adapters__LGW-ORT-06__OrderTimeout=00:01:30` | Tope de tiempo TOTAL de una orden en el adaptador: una orden hace hasta 4 llamadas (LO-01, CLI-01, ORT-06 y, ante un 401, la renovación del token y el reenvío) y el peor caso sería el producto de los máximos. Vencido, la orden falla como indisponibilidad reintentable |
+| `Xms:Adapters:LGW-ORT-06:OrderTimeout` | **90 s** (propuesta, por medir), en `config/adapters/LGW-ORT-06.json`. Entorno: `Xms__Adapters__LGW-ORT-06__OrderTimeout=00:01:30` | Tope de tiempo TOTAL de una orden en el adaptador: una orden hace hasta 5 llamadas (LO-01, CLI-01, PRO-01, ORT-06 y, ante un 401, la renovación del token y el reenvío) y el peor caso sería el producto de los máximos. Vencido, la orden falla como indisponibilidad reintentable |
 | `Messaging:Kafka:HandlerTimeout` | **120 s**, fijado en `appsettings.json` del host (el valor por omisión del paquete es 30 s, medido en `Unimar.Shells.Net.Messaging.Kafka` 0.1.0). Entorno: `Messaging__Kafka__HandlerTimeout=00:02:00` | Plazo de cada intento del manejador de una orden |
 | `Messaging:Kafka:MaxPollInterval` | **10 min**, fijado en `appsettings.json` (por omisión, 5 min). Entorno: `Messaging__Kafka__MaxPollInterval=00:10:00` | Lo exige el bloque: (3 reintentos + 1) × `HandlerTimeout` + backoff (~8,4 s) = ~488 s debe ser menor que este valor |
 
@@ -158,7 +159,7 @@ El reintento en sitio (3 más tope de tiempo) y la espera creciente son del bloq
 | `xms_orders_accepted_without_number_total` | Métrica | LOGAWARE aceptó sin devolver el n.° de ORT (B-15) | `XmsLogawareAceptoSinNumeroDeOrt` |
 | `unimar_sessions_logins_total{session_name, session_reason}` (antes `xms_session_logins_total`, D-047) | Métrica | Inicios de sesión correctos de la shell `Sessions`, por sesión (`session_name` = código del adaptador, p. ej. `LGW-ORT-06`) y motivo (`initial`, `proactive`, `reactive`). Se agrupa por adaptador con `session_name` | `XmsLogawareSesionesEnTormenta` (más de 5 en 5 min) |
 | `unimar_sessions_login_failures_total{session_name, session_reason}` (nueva, D-047) | Métrica | Inicios de sesión fallidos (LO-01 rechaza, no responde o no trae token). Antes no se contaba | — |
-| `xms_provider_calls_total{xms_call_outcome}` | Métrica | Llamadas por código de llamada interna (`LGW-LO-01`, `LGW-CLI-01`, `LGW-ORT-06`) y desenlace | `XmsLogawareLlamadasFallidas` |
+| `xms_provider_calls_total{xms_call_outcome}` | Métrica | Llamadas por código de llamada interna (`LGW-LO-01`, `LGW-CLI-01`, `LGW-PRO-01`, `LGW-ORT-06`) y desenlace | `XmsLogawareLlamadasFallidas` |
 | `unimar_resilience_ratelimit_exhausted_total` (antes `xms_provider_ratelimit_exhausted_total`, D-045) | Métrica | Llamadas cuya espera por el límite agotó `RateLimit:MaxWait` (D-033): la demanda supera el límite de forma sostenida. **No** alimenta el circuit breaker | `XmsLogawareEsperasDeLimitadorAgotadas` (> 0 durante 10 min) |
 | `unimar_resilience_ratelimit_waited_total`, `unimar_resilience_ratelimit_wait_seconds` y `unimar_resilience_ratelimit_paused_total` (antes `xms_provider_ratelimit_*`, D-045) | Métrica | Llamadas que esperaron su turno, cuánto esperaron y pausas por un 429 de LOGAWARE (D-033). Esperas sin agotarse son normales en una carga masiva; una pausa por 429 dice que el límite configurado supera al real | — |
 | `leadership_held{leadership_resource}` (recurso `xms:leader:<código>`) | Métrica (indicador de la shell `Leadership`) | 1 en la réplica que es líder del adaptador y consume; 0 en las que esperan (D-036, D-048). Con dos réplicas, **«una en 1 y otra en 0» es lo sano**; «todas en 0» es un adaptador que no consume | `XmsAdaptadorSinLider` (todas en 0 durante 5 min; crítica) |
@@ -169,7 +170,7 @@ El reintento en sitio (3 más tope de tiempo) y la espera creciente son del bloq
 | Registro «está en curso sin resultado» | Log | Advertencia, una vez por orden y versión, con `orderId`, `transactionId` y desde cuándo | — |
 | Línea de error del borde | Log | Una sola por fallo, con `stage` (`validate`, `homologate`, `precheck`, `translate`, `call`) y `probableCause` | — |
 
-Todo se filtra por `unimar.adapter.code` (`LGW-ORT-06`), por familia (`LGW-ORT`) o por sistema (`LGW`). Las llamadas internas llevan su propio código en la traza (`LGW-LO-01`, `LGW-CLI-01`) y `xms.call.parent` con el adaptador que las origina. Para reconstruir la vida de una orden se parte del `transactionId`, del `erpCodigo` o del n.° de ORT y se sigue la tabla `xms_correlation.OrderCorrelations` y los registros con ese localizador.
+Todo se filtra por `unimar.adapter.code` (`LGW-ORT-06`), por familia (`LGW-ORT`) o por sistema (`LGW`). Las llamadas internas llevan su propio código en la traza (`LGW-LO-01`, `LGW-CLI-01`, `LGW-PRO-01`) y `xms.call.parent` con el adaptador que las origina. Para reconstruir la vida de una orden se parte del `transactionId`, del `erpCodigo` o del n.° de ORT y se sigue la tabla `xms_correlation.OrderCorrelations` y los registros con ese localizador.
 
 ## 4. Procedimientos (propuesta)
 
@@ -321,6 +322,7 @@ El escenario de cada orden lo elige su `erpCodigo` (`SIM-REJECT-…`, `SIM-PLANN
 
 | Versión | Fecha | Autor | Cambios |
 | :--- | :--- | :--- | :--- |
+| 0.14.0 | 2026-12-10 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Mapeo de cliente y transportista en XMS (D-061): tablas `[xms_lgw_ort06].[Sil_Logaware_Clientes]` y `[Sil_Logaware_Transportistas]` (las carga el negocio, por código SIL o RUC; sin fila vigente la orden se rechaza con `ort06.homologation.missing`), comprobación del transportista por PRO-01 (`LGW-PRO-01`, `CarrierCacheTtl`, rechazo `ort06.carrier.not_found`) y hasta 5 llamadas por orden |
 | 0.12.0 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Tres ambientes `Development`, `Uat` y `Production` (D-051): archivo versionado de cada uno sin secretos, secretos solo por entorno, guarda de arranque en `Uat` y `Production` (secreto ausente o LOGAWARE apuntando a un simulador no arranca) y pendientes G-019 a G-021 |
 | 0.13.0 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Valores por omisión de la v0.2 (`Modality` `L`, `DeliveryInOneTrip` `false`) y parámetro `Budget` (D-052); rechazos nuevos `ort06.operation.unsupported` con el tipo y `ort06.reefer.temperature.invalid` |
 | 0.11.0 | 2026-11-20 | aarroyo, con el agente `unimar-dev-backend-dotnet` | El indicador de líder pasa a la métrica de la shell `Leadership` 0.1.1 (D-048, cierra G-015): `xms_leader_held{unimar_adapter_code}` se retira y es `leadership_held{leadership_resource="xms:leader:<código>"}`; `XmsAdaptadorSinLider` conserva su semántica sobre ella |

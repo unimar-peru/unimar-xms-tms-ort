@@ -45,6 +45,7 @@ public static class DependencyInjection
             services.AddScoped<ICancellationStore, UnconfiguredCancellationStore>();
             services.AddSingleton<IEquivalenceCatalog, UnconfiguredEquivalenceCatalog>();
             services.AddSingleton<ILocationDirectory, UnconfiguredLocationDirectory>();
+            services.AddSingleton<IPartyMappings, UnconfiguredPartyMappings>();
             return services;
         }
 
@@ -59,6 +60,8 @@ public static class DependencyInjection
         services.AddHostedService<StaleOrderWatchdog>();
         services.AddSingleton<IEquivalenceCatalog, EfEquivalenceCatalog>();
         services.AddSingleton<ILocationDirectory, EfLocationDirectory>();
+        services.AddSingleton(PartyMappingTables.Default);
+        services.AddSingleton<IPartyMappings, EfPartyMappings>();
         services.AddXmsMessaging(configuration);
         return services;
     }

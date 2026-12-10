@@ -79,8 +79,9 @@ public sealed class RateLimitedTransportTest
     [Theory]
     [InlineData("LGW-LO-01")]
     [InlineData("LGW-CLI-01")]
+    [InlineData("LGW-PRO-01")]
     [InlineData("LGW-ORT-06")]
-    public async Task Las_tres_llamadas_de_LOGAWARE_piden_turno_al_limitador_con_la_clave_del_adaptador(string code)
+    public async Task Las_llamadas_de_LOGAWARE_piden_turno_al_limitador_con_la_clave_del_adaptador(string code)
     {
         var limiter = new FakeLimiter();
         var call = new LogawareCall(AdapterCode.Parse(code), Kit.Adapter, "/x");

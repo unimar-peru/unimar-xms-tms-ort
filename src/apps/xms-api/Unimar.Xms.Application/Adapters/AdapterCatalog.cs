@@ -4,7 +4,7 @@ namespace Unimar.Xms.Application.Adapters;
 
 /// <summary>
 /// Los adaptadores del catálogo de XMS (CAT-XMS-001, propuesta). Un adaptador nuevo se añade aquí con su fila ANTES de
-/// crear su proyecto. <c>LGW-LO-01</c> y <c>LGW-CLI-01</c> son llamadas internas de <c>LGW-ORT-06</c>, no adaptadores;
+/// crear su proyecto. <c>LGW-LO-01</c>, <c>LGW-CLI-01</c> y <c>LGW-PRO-01</c> son llamadas internas de <c>LGW-ORT-06</c>, no adaptadores;
 /// <c>LGW-ORT-03</c> y <c>LGW-ORT-07</c> están reservados y no se registran hasta construirse.
 /// </summary>
 public static class AdapterCatalog
