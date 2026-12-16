@@ -175,6 +175,7 @@ internal sealed class Harness : IAsyncDisposable
         services.AddLogawareOrt06Adapter(options);
         services.AddSingleton<IEquivalenceCatalog>(catalog);
         services.AddSingleton<ILocationDirectory>(catalog);
+        services.AddSingleton<IPartyMappings>(catalog);
         // Los pasos como los resuelve producción (D-044): con el proxy de Aop, para que [StageAspect] marque la etapa del fallo.
         services.AddXmsApplication();
         services.AddKeyedSingleton<Unimar.Shells.Net.Aop.Aspects.ILogger>(typeof(Unimar.Xms.Application.Aop.IXmsLogger), new SilentAopLogger());

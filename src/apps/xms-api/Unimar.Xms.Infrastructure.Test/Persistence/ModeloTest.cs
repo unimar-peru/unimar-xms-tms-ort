@@ -49,18 +49,47 @@ public sealed class ModeloTest
     }
 
     [Fact]
-    public void Las_migraciones_existen_en_orden_la_inicial_la_de_homologacion_la_del_indice_y_la_de_envios_y_anulaciones()
+    public void Las_migraciones_existen_en_orden_la_inicial_la_de_homologacion_la_del_indice_la_de_envios_y_anulaciones_y_la_de_mapeos()
     {
         var context = TestHost.Context();
 
         var migrations = context.Database.GetMigrations().ToList();
 
-        migrations.Should().HaveCount(5);
+        migrations.Should().HaveCount(6);
         migrations[0].Should().EndWith("InicialCorrelacionYMensajeria");
         migrations[1].Should().EndWith("AgregarHomologacion");
         migrations[2].Should().EndWith("AgregarIndiceOrdenesEnCurso");
         migrations[3].Should().EndWith("AgregarEnviosYAnulaciones");
         migrations[4].Should().EndWith("AgregarClienteDeLaAnulacion");
+        migrations[5].Should().EndWith("AgregarMapeosClienteTransportistaOrt06");
+    }
+
+    [Theory]
+    [InlineData(typeof(Unimar.Xms.Infrastructure.Persistence.Entities.Ort06CustomerMappingEntry), "Sil_Logaware_Clientes")]
+    [InlineData(typeof(Unimar.Xms.Infrastructure.Persistence.Entities.Ort06CarrierMappingEntry), "Sil_Logaware_Transportistas")]
+    public void Cada_mapeo_de_tercero_es_una_tabla_propia_del_adaptador_con_codigo_y_RUC_de_SIL_unicos_y_opcionales(Type entity, string table)
+    {
+        var model = TestHost.Context().GetService<Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel>().Model;
+
+        var mapping = model.FindEntityType(entity)!;
+
+        mapping.GetSchema().Should().Be("xms_lgw_ort06", "D-061: una tabla por mapeo en el esquema del adaptador");
+        mapping.GetTableName().Should().Be(table);
+        mapping.FindPrimaryKey()!.Properties.Select(p => p.Name).Should().Equal("Id");
+        var code = mapping.FindProperty("SilCode")!;
+        code.GetMaxLength().Should().Be(64);
+        code.IsUnicode().Should().BeFalse();
+        code.IsNullable.Should().BeTrue("una fila puede tener solo el RUC de SIL");
+        code.GetCollation().Should().Be("Latin1_General_100_BIN2", "los códigos se comparan exactos");
+        var taxId = mapping.FindProperty("SilTaxId")!;
+        taxId.GetMaxLength().Should().Be(20);
+        taxId.IsNullable.Should().BeTrue("una fila puede tener solo el código SIL");
+        mapping.GetIndexes().Should().Contain(i => i.IsUnique && i.Properties.Single().Name == "SilCode" && i.GetFilter() == "[SilCode] IS NOT NULL");
+        mapping.GetIndexes().Should().Contain(i => i.IsUnique && i.Properties.Single().Name == "SilTaxId" && i.GetFilter() == "[SilTaxId] IS NOT NULL");
+        mapping.GetCheckConstraints().Should().ContainSingle().Which.Sql.Should().Be("[SilCode] IS NOT NULL OR [SilTaxId] IS NOT NULL");
+        mapping.FindProperty("TargetDocument")!.GetMaxLength().Should().Be(20, "lo que admite *DctoIdentidadNumero en ORT-06");
+        mapping.FindProperty("TargetErpCode")!.IsNullable.Should().BeTrue();
+        mapping.GetForeignKeys().Should().BeEmpty();
     }
 
     [Fact]

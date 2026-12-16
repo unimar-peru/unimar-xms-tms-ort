@@ -13,7 +13,7 @@ public enum TokenPlacement
 }
 
 /// <summary>
-/// Rutas de las APIs de LOGAWARE. Solo la de ORT-06 consta en el PDF v3; las de LO-01 y CLI-01 son <b>propuesta</b> por analogía y
+/// Rutas de las APIs de LOGAWARE. Solo la de ORT-06 consta en el PDF v3; las de LO-01, CLI-01 y PRO-01 son <b>propuesta</b> por analogía y
 /// se cierran contra el Swagger (B-02), por eso viven en configuración.
 /// </summary>
 public sealed class LogawareEndpoints
@@ -23,6 +23,9 @@ public sealed class LogawareEndpoints
 
     /// <summary>Consulta de cliente CLI-01 (propuesta).</summary>
     public string Customer { get; set; } = "/api/Customer/Customer-01";
+
+    /// <summary>Consulta de proveedores PRO-01, con la que se comprueba el transportista (propuesta, B-02).</summary>
+    public string Carrier { get; set; } = "/api/Provider/Provider-01";
 
     /// <summary>Orden de transporte ORT-06 (consta en el PDF v3).</summary>
     public string TransportOrder { get; set; } = "/api/TransportOrder/TransportOrder-06";
@@ -75,6 +78,9 @@ public class LogawareOptions
     /// <summary>Vigencia de un RUC ya comprobado en CLI-01 (caché diaria, R-09).</summary>
     public TimeSpan CustomerCacheTtl { get; set; } = TimeSpan.FromHours(24);
 
+    /// <summary>Vigencia del documento de un transportista ya comprobado en PRO-01 (caché diaria, como la del cliente).</summary>
+    public TimeSpan CarrierCacheTtl { get; set; } = TimeSpan.FromHours(24);
+
     /// <summary>
     /// Límite de llamadas a LOGAWARE del adaptador (<c>RateLimit</c>, D-033, D-045): lo aplica el limitador de la shell Resilience
     /// (GCRA con espera ordenada, tope <c>MaxWait</c> y pausa por <c>Retry-After</c>). <b>Todos los valores son propuesta</b>: LogAware no
@@ -94,9 +100,9 @@ public class LogawareOptions
             problems.Add("Credentials:UsernameRef y Credentials:PasswordRef deben ser referencias (env:NOMBRE o file:/ruta), nunca el valor.");
         }
 
-        if (Session.RenewAfter <= TimeSpan.Zero || CustomerCacheTtl <= TimeSpan.Zero)
+        if (Session.RenewAfter <= TimeSpan.Zero || CustomerCacheTtl <= TimeSpan.Zero || CarrierCacheTtl <= TimeSpan.Zero)
         {
-            problems.Add("Session:RenewAfter y CustomerCacheTtl deben ser positivos.");
+            problems.Add("Session:RenewAfter, CustomerCacheTtl y CarrierCacheTtl deben ser positivos.");
         }
 
         if (Session.ExpiryMargin < TimeSpan.Zero)
@@ -130,6 +136,7 @@ public class LogawareOptions
         {
             ("Endpoints:Login", Endpoints.Login),
             ("Endpoints:Customer", Endpoints.Customer),
+            ("Endpoints:Carrier", Endpoints.Carrier),
             ("Endpoints:TransportOrder", Endpoints.TransportOrder),
         }.Where(endpoint => !IsRelativePath(endpoint.Path)).Select(endpoint => $"{endpoint.Key} debe ser una ruta relativa (empezar por / y sin «://»)."),
     ];

@@ -45,6 +45,8 @@ public sealed class OptionsAndSecretsTest
     [InlineData("Login", "http://otro-host/api/Login")]
     [InlineData("Customer", "https://otro-host/x")]
     [InlineData("Customer", "//otro-host/x")]
+    [InlineData("Carrier", "https://otro-host/proveedores")]
+    [InlineData("Carrier", "api/Provider/Provider-01")]
     [InlineData("TransportOrder", "/api/../x://y")]
     [InlineData("TransportOrder", "")]
     public void Una_ruta_que_no_es_relativa_hace_fallar_la_configuracion_con_la_clave(string endpoint, string path)
@@ -55,6 +57,7 @@ public sealed class OptionsAndSecretsTest
             {
                 case "Login": o.Endpoints.Login = path; break;
                 case "Customer": o.Endpoints.Customer = path; break;
+                case "Carrier": o.Endpoints.Carrier = path; break;
                 default: o.Endpoints.TransportOrder = path; break;
             }
         });
@@ -90,6 +93,7 @@ public sealed class OptionsAndSecretsTest
     {
         Kit.Options("http://localhost", o => o.Session.RenewAfter = TimeSpan.Zero).Problems().Should().NotBeEmpty();
         Kit.Options("http://localhost", o => o.CustomerCacheTtl = TimeSpan.FromSeconds(-1)).Problems().Should().NotBeEmpty();
+        Kit.Options("http://localhost", o => o.CarrierCacheTtl = TimeSpan.Zero).Problems().Should().ContainSingle().Which.Should().Contain("CarrierCacheTtl");
     }
 
     [Theory]

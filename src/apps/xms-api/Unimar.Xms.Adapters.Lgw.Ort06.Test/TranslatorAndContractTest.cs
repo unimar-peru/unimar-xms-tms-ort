@@ -19,7 +19,7 @@ public sealed class TranslatorAndContractTest
     private static async Task<JsonObject> TranslatedAsync(JsonObject? data = null, string? erp = "SIM-ACC-001")
     {
         var catalog = Samples.Catalog();
-        var homologated = await new Ort06Homologator(catalog, catalog, Samples.Options()).HomologateAsync(Samples.Request(data ?? Samples.Data(), erp: erp), Cancel);
+        var homologated = await Samples.Homologator(catalog, Samples.Options()).HomologateAsync(Samples.Request(data ?? Samples.Data(), erp: erp), Cancel);
         var call = Ort06Translator.Default.Translate(homologated.Value);
         call.IsSuccess.Should().BeTrue();
         call.Value.Operation.Should().Be("TransportOrder-06");
@@ -190,16 +190,16 @@ public sealed class TranslatorAndContractTest
     }
 
     [Fact]
-    public void La_anulacion_C_lleva_la_clave_el_cliente_y_el_motivo_en_notas()
+    public async Task La_anulacion_C_lleva_la_clave_el_cliente_mapeado_y_el_motivo_en_notas()
     {
-        var cancel = Samples.Request(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" }, ["motivoAnulacion"] = " Cliente cancela " }, OrderAction.Cancel);
+        var cancel = await Samples.Homologator(Samples.Catalog()).HomologateAsync(Samples.Request(Samples.CancelData(" Cliente cancela "), OrderAction.Cancel), Cancel);
 
-        var call = Ort06Translator.Default.Translate(cancel);
+        var call = Ort06Translator.Default.Translate(cancel.Value);
 
         var header = Header(JsonNode.Parse(call.Value.Body)!.AsObject());
         header["evento"]!.GetValue<string>().Should().Be("C");
         header["erpCodigo"]!.GetValue<string>().Should().Be("SIM-ACC-001");
-        header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20100412447");
+        header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20100412447", "el RUC del mapeo de CLI-0001 (D-061)");
         header["notas"]!.GetValue<string>().Should().Be("Cliente cancela");
         PropertyNames(header).Should().BeEquivalentTo("clienteDctoIdentidadNumero", "erpCodigo", "evento", "notas");
         OrtContract.Check(JsonDocument.Parse(header.ToJsonString()).RootElement).Should().BeEmpty("cumple lo que ORT-06 exige para anular");
@@ -208,7 +208,9 @@ public sealed class TranslatorAndContractTest
     [Fact]
     public void Una_anulacion_sin_datos_legibles_o_una_orden_no_homologada_no_se_traducen()
     {
-        Ort06Translator.Default.Translate(Samples.Request(data: null, action: OrderAction.Cancel)).Error.Code.Should().Be("ort06.data.unreadable");
+        Ort06Translator.Default.Translate(Samples.Request(data: null, action: OrderAction.Cancel)).Error.Code.Should().Be("ort06.homologated.unreadable");
+        Ort06Translator.Default.Translate(Samples.Request(Samples.CancelData(), OrderAction.Cancel)).Error.Code.Should()
+            .Be("ort06.homologated.unreadable", "una anulación sin homologar no lleva el documento de LOGAWARE y no se manda el RUC de SIL");
         Ort06Translator.Default.Translate(Samples.Request(Samples.Data())).Error.Code.Should().Be("ort06.homologated.unreadable");
         Ort06Translator.Default.Translate(Samples.Request(data: null)).Error.Code.Should().Be("ort06.homologated.unreadable");
         FluentActions.Invoking(() => Ort06Translator.Default.Translate(null!)).Should().Throw<ArgumentNullException>();
@@ -248,7 +250,7 @@ public sealed class TranslatorAndContractTest
     public async Task Los_acentos_viajan_tal_cual_y_no_como_secuencias_de_escape()
     {
         var catalog = Samples.Catalog();
-        var homologated = await new Ort06Homologator(catalog, catalog, Samples.Options()).HomologateAsync(Samples.Request(Samples.Data()), Cancel);
+        var homologated = await Samples.Homologator(catalog, Samples.Options()).HomologateAsync(Samples.Request(Samples.Data()), Cancel);
 
         var body = Ort06Translator.Default.Translate(homologated.Value).Value.Body;
 

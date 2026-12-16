@@ -50,7 +50,8 @@ public sealed class UpsertTranslation(RouteTemplateSelector selector) : IActionT
 }
 
 /// <summary>
-/// Anulación «C» (R-02, RF-XMS-006): la misma orden por su <c>erpCodigo</c> con el evento <c>C</c>. El motivo viaja en
+/// Anulación «C» (R-02, RF-XMS-006): la misma orden por su <c>erpCodigo</c> con el evento <c>C</c> y el documento del cliente ya mapeado por
+/// la homologación (<c>clienteDctoIdentidadNumero</c> es obligatorio y es el de LOGAWARE, no el RUC de SIL, D-061). El motivo viaja en
 /// <c>notas</c> del mismo mensaje (propuesta: ORT-06 no documenta un campo de motivo, B-12).
 /// </summary>
 public sealed class CancelTranslation : IActionTranslation
@@ -58,24 +59,41 @@ public sealed class CancelTranslation : IActionTranslation
     /// <summary>Evento de anulación de ORT-06.</summary>
     public const string CancelEvent = "C";
 
+    /// <summary>Error de una anulación homologada que no se puede leer: un defecto del adaptador, no de SIL.</summary>
+    public static readonly Error Unreadable = new("ort06.homologated.unreadable", "La anulación homologada no se pudo leer para traducirla.");
+
     /// <inheritdoc />
     public Result<Ort06Envelope> Translate(OrderRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var data = Ort06OrderDataReader.Read(request);
-        if (data.IsFailure)
+        var cancellation = Read(request);
+        if (cancellation is null)
         {
-            return Result<Ort06Envelope>.Failure(data.Error);
+            return Result<Ort06Envelope>.Failure(Unreadable);
         }
 
         var header = new Ort06Header
         {
-            CustomerDocument = data.Value.Customer?.Ruc,
+            CustomerDocument = cancellation.CustomerDocument,
             ErpCodigo = request.Receipt.ErpCodigo?.Value,
             Event = CancelEvent,
-            Notes = TextNormalizer.Clean(data.Value.CancelReason),
+            Notes = TextNormalizer.Clean(cancellation.CancelReason),
         };
         return Result<Ort06Envelope>.Success(new Ort06Envelope { Header = [header] });
+    }
+
+    // Sin el documento mapeado no hay anulación que traducir: una solicitud sin homologar no lleva el cliente de LOGAWARE.
+    private static HomologatedCancellation? Read(OrderRequest request)
+    {
+        try
+        {
+            var cancellation = request.Data is { ValueKind: JsonValueKind.Object } data ? data.Deserialize<HomologatedCancellation>(Ort06OrderDataReader.Options) : null;
+            return string.IsNullOrEmpty(cancellation?.CustomerDocument) ? null : cancellation;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }
 

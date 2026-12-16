@@ -23,6 +23,7 @@ public sealed class ModuleTest
         services.AddLogawareOrt06Adapter(options);
         services.AddSingleton<IEquivalenceCatalog>(catalog);
         services.AddSingleton<ILocationDirectory>(catalog);
+        services.AddSingleton<IPartyMappings>(catalog);
         return services.BuildServiceProvider();
     }
 
@@ -127,9 +128,9 @@ public sealed class ModuleTest
         budget.WaitKey.Should().Be("Xms:Adapters:LGW-ORT-06:RateLimit:MaxWait");
         budget.CallTimeout.Should().Be(TimeSpan.FromSeconds(30), "el plazo de la llamada es el de AdapterSettings");
         budget.Total.Should().Be(TimeSpan.FromSeconds(42));
-        budget.MaxCallsPerOrder.Should().Be(4, "LO-01, CLI-01, ORT-06 y, ante un 401, la renovación (LO-01) y el reenvío de ORT-06");
+        budget.MaxCallsPerOrder.Should().Be(5, "LO-01, CLI-01, PRO-01, ORT-06 y, ante un 401, la renovación (LO-01) y el reenvío de la llamada rechazada");
         budget.OrderTimeout.Should().Be(TimeSpan.FromSeconds(90), "el tope por omisión de la orden (D-035)");
-        budget.WorstCasePerOrder.Should().Be(TimeSpan.FromSeconds(168));
+        budget.WorstCasePerOrder.Should().Be(TimeSpan.FromSeconds(210));
         budget.Effective.Should().Be(TimeSpan.FromSeconds(90));
     }
 }

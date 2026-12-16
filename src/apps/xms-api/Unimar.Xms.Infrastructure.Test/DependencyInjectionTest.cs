@@ -77,6 +77,9 @@ public sealed class DependencyInjectionTest
             .Should().ThrowAsync<InvalidOperationException>().WithMessage("*ConnectionStrings:Xms*equivalencia*");
         await FluentActions.Awaiting(() => provider.GetRequiredService<ILocationDirectory>().ResolveAsync([], CancellationToken.None))
             .Should().ThrowAsync<InvalidOperationException>().WithMessage("*ConnectionStrings:Xms*lugares*");
+        var query = new PartyMappingQuery(new PartyMappingRoute(TestHost.Eco, "SIL", "LOGAWARE"), PartyKind.Customer, new PartyKey(PartyKeyType.SilCode, "CLI-0001"));
+        await FluentActions.Awaiting(() => provider.GetRequiredService<IPartyMappings>().ResolveAsync(query, CancellationToken.None))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*ConnectionStrings:Xms*cliente*transportista*");
     }
 
     [Fact]
@@ -88,5 +91,6 @@ public sealed class DependencyInjectionTest
 
         services.Single(d => d.ServiceType == typeof(IEquivalenceCatalog)).Lifetime.Should().Be(ServiceLifetime.Singleton);
         services.Single(d => d.ServiceType == typeof(ILocationDirectory)).Lifetime.Should().Be(ServiceLifetime.Singleton);
+        services.Single(d => d.ServiceType == typeof(IPartyMappings)).Lifetime.Should().Be(ServiceLifetime.Singleton);
     }
 }

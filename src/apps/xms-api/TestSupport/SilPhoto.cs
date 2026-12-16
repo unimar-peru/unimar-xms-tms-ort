@@ -30,7 +30,8 @@ public sealed record SilPhotoSpec
 
 /// <summary>
 /// Arma un <c>ServiceOrderSent</c> (AsyncAPI 0.8.0 de SIL) desde el modelo interno de ORT-06: el camino inverso de
-/// <c>ServiceOrderSentReader</c> (tabla de verdad del contrato de LGW-ORT-06 §6). Lo que la foto de SIL no lleva (contacto, peso,
+/// <c>ServiceOrderSentReader</c> (tabla de verdad del contrato de LGW-ORT-06 §6). El código del cliente y el transportista terrestre son
+/// propuesta a SIL (D-061) y solo van si el modelo interno los trae. Lo que la foto de SIL no lleva (contacto, peso,
 /// volumen, temperatura, retiro del vacío e ingreso a puerto) se pierde, como en la realidad.
 /// </summary>
 public static class SilPhoto
@@ -78,9 +79,7 @@ public static class SilPhoto
         ["operationType"] = Text(data, "tipoOperacion"),
         ["bookingNumber"] = Text(data, "booking"),
         ["site"] = Code(Text(data, "centroCosto")),
-        ["customer"] = data["cliente"]?["ruc"] is { } ruc
-            ? new JsonObject { ["code"] = "CLI-1", ["name"] = "Cliente", ["taxIdentifier"] = new JsonObject { ["type"] = "PE-RUC", ["number"] = ruc.DeepClone(), ["countryCode"] = "PE" } }
-            : null,
+        ["customer"] = Party(data["cliente"], "Cliente"),
         ["carrier"] = Named(data["maritimo"]?["naviera"]),
         ["vessel"] = Named(data["maritimo"]?["nave"]),
         ["voyage"] = data["maritimo"]?["viaje"] is { } voyage ? new JsonObject { ["number"] = voyage.DeepClone(), ["portCalls"] = new JsonArray() } : null,
@@ -101,7 +100,31 @@ public static class SilPhoto
         ["fillingPlace"] = Code(Text(data["ubicaciones"], "planta")),
         ["fillingAt"] = data["citas"]?["llenado"]?["inicio"]?.DeepClone(),
         ["observations"] = data["notas"]?.DeepClone(),
+        // D-061: el transportista terrestre es propuesta a SIL; solo va si el modelo interno lo trae.
+        ["carrier"] = Party(data["transportista"], "Transportista"),
     };
+
+    // Un tercero como lo enviaría SIL: el código (propuesta, D-061) solo si el modelo interno lo trae, y el RUC como identificador tributario.
+    private static JsonObject? Party(JsonNode? party, string name)
+    {
+        if (party is null)
+        {
+            return null;
+        }
+
+        var photo = new JsonObject { ["name"] = name };
+        if (Text(party, "codigo") is { } code)
+        {
+            photo["code"] = code;
+        }
+
+        if (Text(party, "ruc") is { } ruc)
+        {
+            photo["taxIdentifier"] = new JsonObject { ["type"] = "PE-RUC", ["number"] = ruc, ["countryCode"] = "PE" };
+        }
+
+        return photo;
+    }
 
     private static JsonArray Groups(JsonObject data)
     {

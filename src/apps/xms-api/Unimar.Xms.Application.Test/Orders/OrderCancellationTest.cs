@@ -116,7 +116,7 @@ public sealed class OrderCancellationTest
         await world.AcceptedOrderAsync();
         await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
 
-        var again = await world.Cancellation.CancelAsync(new CancellationCommand("otra-clave", Samples.DispatchId), CancellationToken.None);
+        var again = await world.Cancellation.CancelAsync(new CancellationCommand("otra-clave", Samples.DispatchId) { Caller = "sil-api" }, CancellationToken.None);
 
         again.Should().Be(new CancellationResult.Accepted("ORT-1"), "el TMS dice que ya estaba anulada: 200, no 409");
         world.Calls.Should().HaveCount(2);

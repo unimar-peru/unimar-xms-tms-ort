@@ -46,6 +46,7 @@ public static class DependencyInjection
             services.AddSingleton<IEquivalenceCatalog, UnconfiguredEquivalenceCatalog>();
             services.AddSingleton<ILocationDirectory, UnconfiguredLocationDirectory>();
             services.AddScoped<ILocationProjectionStore, UnconfiguredLocationProjectionStore>();
+            services.AddSingleton<IPartyMappings, UnconfiguredPartyMappings>();
             return services;
         }
 
@@ -61,6 +62,8 @@ public static class DependencyInjection
         services.AddSingleton<IEquivalenceCatalog, EfEquivalenceCatalog>();
         services.AddSingleton<ILocationDirectory, EfLocationDirectory>();
         services.AddScoped<ILocationProjectionStore, EfLocationProjectionStore>();
+        services.AddSingleton(PartyMappingTables.Default);
+        services.AddSingleton<IPartyMappings, EfPartyMappings>();
         services.AddXmsMessaging(configuration);
         return services;
     }

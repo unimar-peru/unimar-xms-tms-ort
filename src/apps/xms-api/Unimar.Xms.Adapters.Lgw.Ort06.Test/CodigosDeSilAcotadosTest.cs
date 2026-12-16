@@ -66,7 +66,7 @@ public sealed class CodigosDeSilAcotadosTest
         var huge = new string('Q', 5_000);
         var catalog = Samples.Catalog();
         var data = Samples.Mutate(d => d["tipoCarga"] = huge);
-        var homologator = new Ort06Homologator(catalog, catalog, Samples.Options());
+        var homologator = Samples.Homologator(catalog, Samples.Options());
 
         var result = await homologator.HomologateAsync(Samples.Request(data), Cancel);
 
@@ -79,7 +79,7 @@ public sealed class CodigosDeSilAcotadosTest
     {
         var catalog = Samples.Catalog();
         var data = Samples.Mutate(d => d["ubicaciones"]!["planta"] = new string('P', 5_000));
-        var homologator = new Ort06Homologator(catalog, catalog, Samples.Options());
+        var homologator = Samples.Homologator(catalog, Samples.Options());
 
         var result = await homologator.HomologateAsync(Samples.Request(data), Cancel);
 

@@ -25,11 +25,11 @@ public sealed record Ort06OrderData
     [JsonPropertyName("booking")]
     public string? Booking { get; init; }
 
-    /// <summary>Cliente de la orden.</summary>
+    /// <summary>Cliente de la orden, tal como lo identifica SIL (D-061).</summary>
     [JsonPropertyName("cliente")]
     public Ort06Customer? Customer { get; init; }
 
-    /// <summary>Transportista de la orden (propuesta a SIL, F-003); opcional.</summary>
+    /// <summary>Transportista terrestre de la orden (propuesta a SIL, F-003, D-061); opcional: sin él no se envía transportista.</summary>
     [JsonPropertyName("transportista")]
     public Ort06Carrier? Carrier { get; init; }
 
@@ -94,10 +94,18 @@ public sealed record Ort06OrderData
     public Ort06Reefer? Reefer { get; init; }
 }
 
-/// <summary>Cliente de la orden.</summary>
+/// <summary>
+/// Cliente de la orden (F-002, D-061): cómo lo identifica SIL. Ninguno de los dos datos viaja a LOGAWARE: la homologación los mapea al
+/// cliente de LOGAWARE con la tabla propia de XMS (<c>[xms_lgw_ort06].[Sil_Logaware_Clientes]</c>), por el código si lo hay y, si no, por
+/// el RUC.
+/// </summary>
 public sealed record Ort06Customer
 {
-    /// <summary>RUC de 11 dígitos con dígito verificador.</summary>
+    /// <summary>Código interno del cliente en SIL (<c>job.customer.code</c>, propuesta a SIL); hasta 64 caracteres.</summary>
+    [JsonPropertyName("codigo")]
+    public string? Code { get; init; }
+
+    /// <summary>RUC con que SIL envía al cliente (<c>job.customer.taxIdentifier</c> de tipo <c>PE-RUC</c>): la llave de respaldo.</summary>
     [JsonPropertyName("ruc")]
     public string? Ruc { get; init; }
 
@@ -106,12 +114,20 @@ public sealed record Ort06Customer
     public Ort06Contact? Contact { get; init; }
 }
 
-/// <summary>Transportista: su número de identificación legal (<c>transportistaDctoIdentidadNumero</c>, STRING 20).</summary>
+/// <summary>
+/// Transportista terrestre de la orden (F-003, D-061): <c>sentOrder.transport.carrier</c>, <b>propuesta a SIL</b> (no es
+/// <c>job.carrier</c>, la naviera). La homologación lo mapea al documento que LOGAWARE tiene registrado
+/// (<c>transportistaDctoIdentidadNumero</c>) con la tabla propia de XMS (<c>[xms_lgw_ort06].[Sil_Logaware_Transportistas]</c>).
+/// </summary>
 public sealed record Ort06Carrier
 {
-    /// <summary>Número de identificación legal (RUC u otro documento).</summary>
-    [JsonPropertyName("documento")]
-    public string? Document { get; init; }
+    /// <summary>Código interno del transportista en SIL; hasta 64 caracteres.</summary>
+    [JsonPropertyName("codigo")]
+    public string? Code { get; init; }
+
+    /// <summary>RUC con que SIL envía al transportista: la llave de respaldo.</summary>
+    [JsonPropertyName("ruc")]
+    public string? Ruc { get; init; }
 }
 
 /// <summary>Contacto: nombre, un solo correo y celular sin guiones.</summary>

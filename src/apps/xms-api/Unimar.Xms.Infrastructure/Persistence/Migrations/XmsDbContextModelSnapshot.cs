@@ -406,6 +406,126 @@ namespace Unimar.Xms.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Locations", "xms_homologation");
                 });
+
+            modelBuilder.Entity("Unimar.Xms.Infrastructure.Persistence.Entities.Ort06CarrierMappingEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("SilCode")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("SilTaxId")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("TargetDocument")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("TargetErpCode")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("TargetName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SilCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Sil_Logaware_Transportistas_SilCode")
+                        .HasFilter("[SilCode] IS NOT NULL");
+
+                    b.HasIndex("SilTaxId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Sil_Logaware_Transportistas_SilTaxId")
+                        .HasFilter("[SilTaxId] IS NOT NULL");
+
+                    b.ToTable("Sil_Logaware_Transportistas", "xms_lgw_ort06", t =>
+                        {
+                            t.HasCheckConstraint("CK_Sil_Logaware_Transportistas_Llave", "[SilCode] IS NOT NULL OR [SilTaxId] IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Unimar.Xms.Infrastructure.Persistence.Entities.Ort06CustomerMappingEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("SilCode")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("SilTaxId")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("TargetDocument")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("TargetErpCode")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("TargetName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SilCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Sil_Logaware_Clientes_SilCode")
+                        .HasFilter("[SilCode] IS NOT NULL");
+
+                    b.HasIndex("SilTaxId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Sil_Logaware_Clientes_SilTaxId")
+                        .HasFilter("[SilTaxId] IS NOT NULL");
+
+                    b.ToTable("Sil_Logaware_Clientes", "xms_lgw_ort06", t =>
+                        {
+                            t.HasCheckConstraint("CK_Sil_Logaware_Clientes_Llave", "[SilCode] IS NOT NULL OR [SilTaxId] IS NOT NULL");
+                        });
+                });
 #pragma warning restore 612, 618
         }
     }

@@ -22,7 +22,7 @@ El `transactionId` de las semillas es `TX-2026-SEMBRADA` (el alfabeto de los loc
 
 ## Incremento 2 — semillas de `LGW-ORT-06` y simulador de LOGAWARE
 
-- [`lgw-ort06-homologacion.sql`](./lgw-ort06-homologacion.sql) carga (idempotente) las equivalencias SIL → LOGAWARE de XMS y la proyección de lugares de MDM, con **datos ficticios**; es la **única fuente** que usan dev-infra y las pruebas de extremo a extremo.
+- [`lgw-ort06-homologacion.sql`](./lgw-ort06-homologacion.sql) carga (idempotente) las equivalencias SIL → LOGAWARE de XMS, la proyección de lugares de MDM y los mapeos de cliente y transportista (D-061, tablas `xms_lgw_ort06.Sil_Logaware_Clientes` y `Sil_Logaware_Transportistas`), con **datos ficticios**; es la **única fuente** que usan dev-infra y las pruebas de extremo a extremo.
 - [`sembrar-lgw-ort06.sh`](./sembrar-lgw-ort06.sh) carga esas tablas y publica en `sil.job.event` todos los casos del adaptador como `ServiceOrderSent`; con `XMS_SEMILLAS_MAPA` anotan el `ce_id` de cada envío, que es la clave del acuse (D-057); [`../e2e-lgw-ort06.sh`](../e2e-lgw-ort06.sh) levanta todo (infraestructura, esquema, simulador y host), siembra y verifica.
 - [`../simulador-logaware.sh`](../simulador-logaware.sh) levanta el simulador (`up`, `down`, `status`, `reset`, `expirar`). El escenario de cada orden lo elige su `erpCodigo`: `SIM-REJECT-…`, `SIM-PLANNED-…`, `SIM-500-…`, `SIM-500ONCE-…`, `SIM-TIMEOUT-…`, `SIM-LATE-…`, `SIM-NONUM-…`, `SIM-GARBAGE-…`, `SIM-429-…` (429 con `Retry-After` de 1 s la primera vez y acepta después; `Simulator__RetryAfter`, `Simulator__RetryAfterAsDate` y `Simulator__OmitRetryAfter` cambian la cabecera); cualquier otro se acepta.
 
@@ -46,7 +46,8 @@ El `transactionId` de las semillas es `TX-2026-SEMBRADA` (el alfabeto de los loc
 | Booking de más de 20 caracteres (`BOOKINGLARGO`) | `booking` largo | `aceptada`; `carga[].dctoRef` (STRING 20) se omite y el booking viaja completo en `dctoReferenciaB` |
 | Tipo de operación sin plantilla de tramos (`IMPO`) | `tipoOperacion` `IMPO` | `rechazada` con `ort06.operation.unsupported`, sin llamar (selección por Factory, D-052) |
 | Temperatura que no es número (`TEMPMALA`) | carga refrigerada con `reefer.temperatura` «abc» | `rechazada` con `ort06.reefer.temperature.invalid`, sin llamar |
-| Dato obligatorio vacío, RUC inválido, RUC que LOGAWARE no conoce, sin equivalencia, lugar dado de baja, valor que no cabe | un caso por cada uno | `rechazada` con su código, sin llamar a ORT-06 |
+| Dato obligatorio vacío, cliente mapeado a un RUC inválido, cliente o transportista mapeado a un documento que LOGAWARE no conoce (CLI-01 / PRO-01), cliente sin mapeo o con el mapeo dado de baja, sin equivalencia, lugar dado de baja, valor que no cabe | un caso por cada uno | `rechazada` con su código, sin llamar a ORT-06 |
+| Cliente sin código SIL (`SOLORUC`) y transportista terrestre en `transport.carrier` (`CONTRANSP`, propuesta a SIL) | mapeo por RUC de SIL; mapeo por código | `aceptada`; viajan los documentos de LOGAWARE de las tablas de mapeo, nunca los de SIL (D-061) |
 | Mensaje envenenado y contrato ajeno | cuerpo que no es JSON; `ce_type` ajeno | DLQ sin bloquear la partición; ignorado y confirmado |
 
 El vencimiento del token se prueba con `simulador-logaware.sh expirar` (o con `Simulator__TokenLifetime=00:00:30`).

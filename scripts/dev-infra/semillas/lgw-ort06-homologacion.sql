@@ -58,3 +58,48 @@ WHEN MATCHED THEN
 WHEN NOT MATCHED THEN
     INSERT (PlaceCode, Name, Address, Ubigeo, Latitude, Longitude, ErpCode, Active, UpdatedAt)
     VALUES (source.PlaceCode, source.Name, source.Address, source.Ubigeo, source.Latitude, source.Longitude, source.ErpCode, source.Active, @now);
+
+-- D-061: mapeo de cliente y de transportista SIL -> LOGAWARE, una tabla por mapeo en el esquema del adaptador. La llave es el código
+-- SIL si el evento lo trae y, si no, el RUC de SIL (SilTaxId); TargetDocument es lo único que viaja a LOGAWARE. Casos que cubren:
+--   CLI-0001 / TRA-0001 (código y RUC)                         -> el documento sale del mapeo por código
+--   CLI-000245 (ejemplo del AsyncAPI 0.8.0, RUC 20512345678)   -> el RUC de SIL no es el de LOGAWARE: viaja 20512345671
+--   RUC 20601234565 sin código (cliente y transportista)       -> respaldo por RUC de SIL
+--   TRA-0002 (solo código)                                     -> fila sin RUC de SIL
+--   CLI-BAJA / TRA-BAJA (inactivas)                            -> rechazo ort06.homologation.missing aunque la fila exista
+--   CLI-RUCMALO (RUC mapeado con dígito verificador inválido)  -> rechazo ort06.customer.ruc.invalid (origen xms-homologation)
+--   CLI-NOLGW / TRA-NOLGW (documento que LOGAWARE no conoce)   -> rechazo ort06.customer.not_found (CLI-01) / ort06.carrier.not_found (PRO-01)
+-- La comparación es por la llave de la fila: el código si lo tiene; si no, el RUC de SIL.
+MERGE [xms_lgw_ort06].[Sil_Logaware_Clientes] AS target
+USING (VALUES
+    ('CLI-0001',    '20100412447', '20100412447', 'ERP-CLI-0001', 'CLIENTE DE PRUEBA SAC',        1),
+    ('CLI-000245',  '20512345678', '20512345671', 'ERP-CLI-0245', 'AGROEXPORT DEL NORTE SAC',     1),
+    (NULL,          '20601234565', '20512345671', NULL,           'CLIENTE SOLO RUC SAC',         1),
+    ('CLI-NOLGW',   '20100000009', '20100000009', NULL,           'CLIENTE QUE LOGAWARE NO TIENE', 1),
+    ('CLI-RUCMALO', '20100412448', '20100412448', NULL,           'CLIENTE CON RUC MAL MAPEADO',  1),
+    ('CLI-BAJA',    NULL,          '20100412447', NULL,           'CLIENTE DADO DE BAJA',         0)
+) AS source (SilCode, SilTaxId, TargetDocument, TargetErpCode, TargetName, Active)
+ON (source.SilCode IS NOT NULL AND target.SilCode = source.SilCode)
+   OR (source.SilCode IS NULL AND target.SilCode IS NULL AND target.SilTaxId = source.SilTaxId)
+WHEN MATCHED THEN
+    UPDATE SET SilTaxId = source.SilTaxId, TargetDocument = source.TargetDocument, TargetErpCode = source.TargetErpCode,
+               TargetName = source.TargetName, Active = source.Active, UpdatedAt = @now
+WHEN NOT MATCHED THEN
+    INSERT (SilCode, SilTaxId, TargetDocument, TargetErpCode, TargetName, Active, UpdatedAt)
+    VALUES (source.SilCode, source.SilTaxId, source.TargetDocument, source.TargetErpCode, source.TargetName, source.Active, @now);
+
+MERGE [xms_lgw_ort06].[Sil_Logaware_Transportistas] AS target
+USING (VALUES
+    ('TRA-0001',  '20512345671', '20512345671', 'ERP-TRA-0001', 'TRANSPORTES DE PRUEBA SAC',          1),
+    ('TRA-0002',  NULL,          '20601234565', NULL,           'TRANSPORTES SOLO CODIGO SAC',        1),
+    (NULL,        '20601234565', '20601234565', NULL,           'TRANSPORTES SOLO RUC SAC',           1),
+    ('TRA-NOLGW', '20600000005', '20600000005', NULL,           'TRANSPORTISTA QUE LOGAWARE NO TIENE', 1),
+    ('TRA-BAJA',  NULL,          '20512345671', NULL,           'TRANSPORTISTA DADO DE BAJA',         0)
+) AS source (SilCode, SilTaxId, TargetDocument, TargetErpCode, TargetName, Active)
+ON (source.SilCode IS NOT NULL AND target.SilCode = source.SilCode)
+   OR (source.SilCode IS NULL AND target.SilCode IS NULL AND target.SilTaxId = source.SilTaxId)
+WHEN MATCHED THEN
+    UPDATE SET SilTaxId = source.SilTaxId, TargetDocument = source.TargetDocument, TargetErpCode = source.TargetErpCode,
+               TargetName = source.TargetName, Active = source.Active, UpdatedAt = @now
+WHEN NOT MATCHED THEN
+    INSERT (SilCode, SilTaxId, TargetDocument, TargetErpCode, TargetName, Active, UpdatedAt)
+    VALUES (source.SilCode, source.SilTaxId, source.TargetDocument, source.TargetErpCode, source.TargetName, source.Active, @now);

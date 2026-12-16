@@ -33,7 +33,7 @@ public sealed class LogawareHostFactory(string bootstrapServers, string connecti
         ["Xms:Adapters:LGW-ORT-06:Enabled"] = "true",
         ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = simulatorUrl,
         ["Xms:Adapters:LGW-ORT-06:CallTimeout"] = "00:00:05",
-        // El breaker mide llamadas HTTP reales: sesión, CLI-01 sin caché y ORT-06. Con 4 de muestra mínima, un solo 5xx no abre el
+        // El breaker mide llamadas HTTP reales: sesión, CLI-01 y PRO-01 sin caché (PRO-01 solo si la orden trae transportista) y ORT-06. Con 4 de muestra mínima, un solo 5xx no abre el
         // circuito (la orden que se recupera sigue acertando) y tres intentos fallidos seguidos sí.
         ["Xms:Adapters:LGW-ORT-06:CircuitBreaker:MinimumThroughput"] = "4",
         ["Xms:Adapters:LGW-ORT-06:CircuitBreaker:SamplingDuration"] = "00:00:01",
@@ -143,7 +143,10 @@ public sealed class LogawareWaitExhaustedBrokerCollection : ICollectionFixture<L
     public const string Name = "LogawareWaitExhaustedBroker";
 }
 
-/// <summary>Las semillas del E2E de LGW-ORT-06: las mismas formas que publica <c>scripts/dev-infra/semillas/sembrar-lgw-ort06.sh</c>.</summary>
+/// <summary>
+/// Las semillas del E2E de LGW-ORT-06: las mismas formas que publica <c>scripts/dev-infra/semillas/sembrar-lgw-ort06.sh</c>. El cliente
+/// CLI-0001 tiene mapeo en <c>lgw-ort06-homologacion.sql</c> (D-061); la orden de ejemplo no trae transportista terrestre.
+/// </summary>
 public static class LogawareSeeds
 {
     public static string NewOrderId() => $"ORD-{Guid.NewGuid():N}";
@@ -158,8 +161,7 @@ public static class LogawareSeeds
               "tipoOperacion": "EXPO",
               "expediente": "exp-2026-0001",
               "booking": "bkg 123456",
-              "cliente": { "ruc": "20100412447", "contacto": { "nombre": "Juan Perez", "correo": "jperez@cliente.pe", "celular": "999-123-456" } },
-              "transportista": { "documento": "20512345671" },
+              "cliente": { "codigo": "CLI-0001", "ruc": "20100412447", "contacto": { "nombre": "Juan Perez", "correo": "jperez@cliente.pe", "celular": "999-123-456" } },
               "tipoCarga": "REFRIGERADA", "categoriaCarga": "AGRO", "tipoServicio": "EXPO", "centroCosto": "CALLAO",
               "prioridad": "media", "valorReferencial": 150000.5, "refrigerada": true,
               "contenedores": [ { "tipoIso": "40RH", "cantidad": 2, "pesoKg": 52000.5 }, { "tipoIso": "20GP", "cantidad": 1, "pesoKg": 21000 } ],

@@ -83,6 +83,10 @@ public sealed class BreakerSamplingTest
     [InlineData("LGW-LO-01", HttpStatusCode.OK, 0)]
     [InlineData("LGW-LO-01", HttpStatusCode.Unauthorized, 1)]
     [InlineData("LGW-LO-01", HttpStatusCode.BadRequest, 1)]
+    [InlineData("LGW-CLI-01", HttpStatusCode.NotFound, 0)]
+    [InlineData("LGW-PRO-01", HttpStatusCode.NotFound, 0)]
+    [InlineData("LGW-PRO-01", HttpStatusCode.Forbidden, 0)]
+    [InlineData("LGW-PRO-01", HttpStatusCode.InternalServerError, 1)]
     public async Task La_orden_y_el_inicio_de_sesion_cuentan_403_404_y_el_rechazo_de_credenciales_como_indisponibilidad(string code, HttpStatusCode status, int failures)
     {
         var breaker = new RecordingBreaker();

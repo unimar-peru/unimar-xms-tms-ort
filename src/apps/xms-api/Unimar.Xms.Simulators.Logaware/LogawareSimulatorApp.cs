@@ -5,8 +5,9 @@ namespace Unimar.Xms.Simulators.Logaware;
 
 /// <summary>
 /// El simulador de LOGAWARE como aplicación web mínima: <c>POST /api/Login/Login-01</c> (LO-01),
-/// <c>POST /api/Customer/Customer-01</c> (CLI-01) y <c>POST /api/TransportOrder/TransportOrder-06</c> (ORT-06). Las rutas de LO-01 y
-/// CLI-01 son <b>propuesta</b> del adaptador (el PDF v3 solo documenta la de ORT-06): se cierran contra el Swagger (B-02). Los
+/// <c>POST /api/Customer/Customer-01</c> (CLI-01), <c>POST /api/Provider/Provider-01</c> (PRO-01) y
+/// <c>POST /api/TransportOrder/TransportOrder-06</c> (ORT-06). Las rutas de LO-01, CLI-01 y PRO-01 son <b>propuesta</b> del
+/// adaptador (el PDF v3 solo documenta la de ORT-06): se cierran contra el Swagger (B-02). Los
 /// endpoints <c>/sim/*</c> son de control y consulta para pruebas y para quien opera el entorno local.
 /// </summary>
 public static class LogawareSimulatorApp
@@ -16,6 +17,12 @@ public static class LogawareSimulatorApp
 
     /// <summary>Ruta de CLI-01 (propuesta).</summary>
     public const string CustomerPath = "/api/Customer/Customer-01";
+
+    /// <summary>Ruta de PRO-01, la consulta de proveedores con que se comprueba el transportista (propuesta).</summary>
+    public const string CarrierPath = "/api/Provider/Provider-01";
+
+    /// <summary>Documento con el que CLI-01 y PRO-01 responden 500: el fallo técnico de una consulta de maestros.</summary>
+    public const string FailingDocument = "20555555555";
 
     /// <summary>Ruta de ORT-06 (consta en el PDF v3).</summary>
     public const string TransportOrderPath = "/api/TransportOrder/TransportOrder-06";
@@ -42,7 +49,8 @@ public static class LogawareSimulatorApp
             await next().ConfigureAwait(false);
         });
         MapLogin(app, options, state);
-        MapCustomer(app, options, state);
+        MapLookup(app, new Lookup(CustomerPath, options.KnownCustomers, "cliente", "El cliente no existe en LOGAWARE.", options), state);
+        MapLookup(app, new Lookup(CarrierPath, options.KnownCarriers, "proveedor", "El proveedor no existe en LOGAWARE.", options), state);
         MapTransportOrder(app, options, state);
         MapControl(app, state);
         TestUms.Map(app, time);
@@ -67,24 +75,25 @@ public static class LogawareSimulatorApp
                 : Results.Json(new { token });
         });
 
-    private static void MapCustomer(WebApplication app, SimulatorOptions options, SimulatorState state) =>
-        app.MapPost(CustomerPath, async (HttpRequest request) =>
+    // CLI-01 y PRO-01 tienen la misma forma (propuesta): existe si el documento es conocido; 404 si no; 500 con el documento que falla.
+    private static void MapLookup(WebApplication app, Lookup lookup, SimulatorState state) =>
+        app.MapPost(lookup.Path, async (HttpRequest request) =>
         {
             var body = await Body.ReadAsync(request).ConfigureAwait(false);
-            if (Auth.Check(request, new SimCall(body, options, state)) is { } denied)
+            if (Auth.Check(request, new SimCall(body, lookup.Options, state)) is { } denied)
             {
                 return denied;
             }
 
-            var ruc = body is { } json && json.TryGetProperty("numeroIdentificacion", out var value) ? value.GetString() : null;
-            if (ruc == "20555555555")
+            var document = body is { } json && json.TryGetProperty("numeroIdentificacion", out var value) ? value.GetString() : null;
+            if (document == FailingDocument)
             {
                 return Results.StatusCode(StatusCodes.Status500InternalServerError);
             }
 
-            return ruc is not null && options.KnownCustomers.Contains(ruc)
-                ? Results.Json(new { resultado = true, cliente = new { numeroIdentificacion = ruc } })
-                : Replies.Error(StatusCodes.Status404NotFound, "El cliente no existe en LOGAWARE.");
+            return document is not null && lookup.Known.Contains(document)
+                ? Results.Json(new Dictionary<string, object> { ["resultado"] = true, [lookup.Entity] = new { numeroIdentificacion = document } })
+                : Replies.Error(StatusCodes.Status404NotFound, lookup.NotFound);
         });
 
     private static void MapTransportOrder(WebApplication app, SimulatorOptions options, SimulatorState state) =>
@@ -129,6 +138,14 @@ public static class LogawareSimulatorApp
         return reader.ReadToEnd();
     }
 }
+
+/// <summary>Una consulta de existencia de maestros del simulador (CLI-01, PRO-01).</summary>
+/// <param name="Path">Ruta.</param>
+/// <param name="Known">Documentos que reconoce.</param>
+/// <param name="Entity">Nombre del objeto de la respuesta.</param>
+/// <param name="NotFound">Mensaje del 404.</param>
+/// <param name="Options">Parámetros del simulador (autenticación).</param>
+internal sealed record Lookup(string Path, HashSet<string> Known, string Entity, string NotFound, SimulatorOptions Options);
 
 /// <summary>Lo que el manejador de ORT-06 necesita de una llamada.</summary>
 /// <param name="Body">Cuerpo JSON.</param>

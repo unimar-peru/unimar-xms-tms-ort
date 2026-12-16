@@ -9,6 +9,7 @@ using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Application.Resilience;
 using Unimar.Xms.Domain.Common;
 using Unimar.Xms.Domain.Orders;
+using Unimar.Xms.Simulators.Logaware;
 
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Test;
 
@@ -50,28 +51,102 @@ public sealed class PipelineWithSimulatorTest
     }
 
     [Fact]
-    public async Task Un_RUC_con_digito_verificador_invalido_no_llama_a_ninguna_API()
+    public async Task Un_cliente_mapeado_a_un_RUC_con_digito_verificador_invalido_no_llama_a_ninguna_API()
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"]!["ruc"] = "20100412448")));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"]!["codigo"] = "CLI-RUCMALO")));
 
-        Rejected(outcome).Code.Should().Be("ort06.customer.ruc.invalid");
+        var rejected = Rejected(outcome);
+        rejected.Code.Should().Be("ort06.customer.ruc.invalid");
+        rejected.Origin.Should().Be(RejectionOrigin.XmsHomologation, "el RUC que viaja sale del mapeo de XMS: lo comprueba la homologación (D-061)");
         harness.Simulator.State.Logins.Should().Be(0);
     }
 
     [Fact]
-    public async Task Un_RUC_valido_que_no_existe_en_LOGAWARE_se_rechaza_por_CLI_01_sin_llamar_a_ORT_06()
+    public async Task Un_cliente_sin_mapeo_vigente_no_llama_a_ninguna_API_y_nunca_viaja_el_RUC_de_SIL()
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"]!["ruc"] = "20100000009")));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"]!["codigo"] = "CLI-BAJA")));
+
+        var rejected = Rejected(outcome);
+        rejected.Code.Should().Be("ort06.homologation.missing");
+        rejected.Errors.Should().ContainSingle().Which.Field.Should().Be("cliente");
+        harness.Simulator.State.Logins.Should().Be(0);
+        harness.Simulator.State.Orders.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_cliente_mapeado_a_un_RUC_que_no_existe_en_LOGAWARE_se_rechaza_por_CLI_01_sin_llamar_a_ORT_06()
+    {
+        await using var harness = await Harness.StartAsync();
+
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"]!["codigo"] = "CLI-NOLGW")));
 
         var rejected = Rejected(outcome);
         rejected.Code.Should().Be("ort06.customer.not_found");
-        rejected.Reason.Should().NotContain("20100000009", "un RUC puede ser de una persona natural (S-34)");
+        rejected.Reason.Should().Contain("CLI-NOLGW").And.NotContain("20100000009", "el RUC de LOGAWARE no se cita (S-34)");
         harness.Simulator.State.Orders.Should().BeEmpty("no sale ninguna llamada a ORT-06 (CA-XMS-005)");
         harness.Simulator.State.Logins.Should().Be(1, "CLI-01 sí necesita sesión");
+    }
+
+    [Fact]
+    public async Task Un_transportista_mapeado_que_no_existe_en_LOGAWARE_se_rechaza_por_PRO_01_sin_llamar_a_ORT_06()
+    {
+        await using var harness = await Harness.StartAsync();
+
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["transportista"]!["codigo"] = "TRA-NOLGW")));
+
+        var rejected = Rejected(outcome);
+        rejected.Code.Should().Be("ort06.carrier.not_found");
+        rejected.Origin.Should().Be(RejectionOrigin.Provider);
+        rejected.Errors.Should().ContainSingle().Which.Field.Should().Be("transportista");
+        rejected.Reason.Should().Contain("TRA-NOLGW").And.NotContain("20600000005", "el documento no se cita (S-34)");
+        harness.Simulator.State.Orders.Should().BeEmpty("el mapeo no se da por bueno: no sale ninguna llamada a ORT-06");
+        harness.Simulator.State.Arrivals.Should().Contain(a => a.Path == LogawareSimulatorApp.CarrierPath, "el transportista se comprueba en PRO-01");
+    }
+
+    [Fact]
+    public async Task Un_cliente_y_un_transportista_inexistentes_en_LOGAWARE_se_rechazan_juntos()
+    {
+        await using var harness = await Harness.StartAsync();
+
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d =>
+        {
+            d["cliente"]!["codigo"] = "CLI-NOLGW";
+            d["transportista"]!["codigo"] = "TRA-NOLGW";
+        })));
+
+        Rejected(outcome).Errors.Select(e => e.Code).Should().BeEquivalentTo("ort06.customer.not_found", "ort06.carrier.not_found");
+    }
+
+    [Fact]
+    public async Task Sin_transportista_no_se_consulta_PRO_01_ni_viaja_el_transportista()
+    {
+        await using var harness = await Harness.StartAsync();
+
+        Accepted(await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d.Remove("transportista")))));
+
+        harness.Simulator.State.Arrivals.Should().NotContain(a => a.Path == LogawareSimulatorApp.CarrierPath);
+        harness.Simulator.State.LastBodyOf("SIM-ACC-001").Should().NotContain("transportistaDctoIdentidadNumero");
+    }
+
+    [Fact]
+    public async Task Con_transportista_viajan_los_documentos_mapeados_y_no_los_RUC_de_SIL()
+    {
+        await using var harness = await Harness.StartAsync();
+
+        Accepted(await harness.RunAsync(Samples.Sent(Samples.Mutate(d =>
+        {
+            d["cliente"]!["codigo"] = "CLI-000245";
+            d["cliente"]!["ruc"] = "20512345678";
+        }))));
+
+        var header = JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!["cabecera"]![0]!;
+        header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671", "el RUC de LOGAWARE de CLI-000245, no el de SIL");
+        header["transportistaDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671", "el documento de LOGAWARE de TRA-0001");
+        harness.Simulator.State.Arrivals.Should().Contain(a => a.Path == LogawareSimulatorApp.CarrierPath);
     }
 
     [Fact]
@@ -121,6 +196,31 @@ public sealed class PipelineWithSimulatorTest
 
         Accepted(outcome).OrtNumber.Should().Be(created.OrtNumber);
         harness.Simulator.State.Find("SIM-ACC-001")!.Cancelled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_anulacion_C_lleva_el_documento_mapeado_del_cliente_y_no_el_RUC_de_SIL()
+    {
+        await using var harness = await Harness.StartAsync();
+        var customer = new JsonObject { ["codigo"] = "CLI-000245", ["ruc"] = "20512345678" };
+        Accepted(await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"] = customer.DeepClone()))));
+
+        Accepted(await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = customer.DeepClone() }, OrderAction.Cancel)));
+
+        var header = JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!["cabecera"]![0]!;
+        header["evento"]!.GetValue<string>().Should().Be("C");
+        header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671", "D-061: la anulación usa el documento mapeado");
+    }
+
+    [Fact]
+    public async Task La_anulacion_de_un_cliente_sin_mapeo_se_rechaza_sin_llamar_a_LOGAWARE()
+    {
+        await using var harness = await Harness.StartAsync();
+
+        var outcome = await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["codigo"] = "CLI-DESCONOCIDO", ["ruc"] = "20100412447" } }, OrderAction.Cancel));
+
+        Rejected(outcome).Code.Should().Be("ort06.homologation.missing");
+        harness.Simulator.State.Logins.Should().Be(0);
     }
 
     [Fact]
@@ -413,7 +513,7 @@ public sealed class PipelineWithSimulatorTest
         }
 
         var codes = seen.Where(a => a.OperationName == "xms.provider.call").Select(a => (string?)a.GetTagItem("unimar.adapter.code")).ToList();
-        codes.Should().Contain(["LGW-LO-01", "LGW-CLI-01", "LGW-ORT-06"]);
+        codes.Should().Contain(["LGW-LO-01", "LGW-CLI-01", "LGW-PRO-01", "LGW-ORT-06"]);
         seen.Where(a => a.OperationName == "xms.provider.call").Should().OnlyContain(a => (string?)a.GetTagItem("unimar.adapter.system") == "LGW");
         seen.Where(a => a.OperationName == "xms.provider.call").Should().OnlyContain(a => (string?)a.GetTagItem("xms.call.parent") == "LGW-ORT-06");
         var steps = seen.Where(a => a.OperationName == "xms.pipeline.step").Select(a => (string?)a.GetTagItem("xms.pipeline.step")).ToList();

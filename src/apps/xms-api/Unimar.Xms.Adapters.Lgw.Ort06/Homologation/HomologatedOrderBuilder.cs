@@ -3,7 +3,7 @@ using Unimar.Xms.Application.Homologation;
 
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
 
-/// <summary>Las equivalencias y los lugares ya resueltos de una orden.</summary>
+/// <summary>Las equivalencias, los lugares y los terceros ya resueltos de una orden.</summary>
 /// <param name="CargoType">Tipo de carga.</param>
 /// <param name="CargoCategory">Categoría de carga.</param>
 /// <param name="ServiceType">Tipo de servicio, si la orden lo trae.</param>
@@ -16,7 +16,11 @@ public sealed record ResolvedCatalogs(
     Equivalence? ServiceType,
     Equivalence Unit,
     Equivalence CostCenter,
-    TripPlaces Places);
+    TripPlaces Places)
+{
+    /// <summary>El cliente y, si SIL lo envía, el transportista, mapeados a LOGAWARE (D-061).</summary>
+    public required ResolvedParties Parties { get; init; }
+}
 
 /// <summary>Arma la <see cref="HomologatedOrder"/>: aplica normalización, valores por omisión, estimación de peso y volumen y ventanas.</summary>
 public static class HomologatedOrderBuilder
@@ -35,7 +39,8 @@ public static class HomologatedOrderBuilder
         return Identity(input, resolved, lines) with
         {
             Profile = ProfileOf(data),
-            CarrierDocument = TextNormalizer.Clean(data.Carrier?.Document),
+            CarrierDocument = resolved.Parties.Carrier?.Mapping.TargetDocument,
+            CarrierKey = resolved.Parties.Carrier?.Key,
             Temperature = Ort06Temperature.ToSend(refrigerated, data.Reefer?.Temperature),
             Budget = options.Budget is { IsEmpty: false } budget ? budget : null,
             Refrigerated = refrigerated,
@@ -64,8 +69,9 @@ public static class HomologatedOrderBuilder
             Profile = ProfileOf(data),
             Booking = TextNormalizer.Upper(data.Booking),
             Expedient = TextNormalizer.Upper(data.Expedient),
-            CustomerRuc = data.Customer!.Ruc!,
-            Contact = Contact(data.Customer.Contact),
+            CustomerRuc = resolved.Parties.Customer.Mapping.TargetDocument,
+            CustomerKey = resolved.Parties.Customer.Key,
+            Contact = Contact(data.Customer?.Contact),
             CargoType = new CodeName(resolved.CargoType.TargetCode, resolved.CargoType.TargetName),
             CargoCategory = new CodeName(resolved.CargoCategory.TargetCode, resolved.CargoCategory.TargetName),
             ServiceTypeName = resolved.ServiceType?.TargetName,

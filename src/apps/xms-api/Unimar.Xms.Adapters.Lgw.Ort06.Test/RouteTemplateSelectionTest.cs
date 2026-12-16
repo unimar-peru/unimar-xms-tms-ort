@@ -27,7 +27,7 @@ public sealed class RouteTemplateSelectionTest
     private static async Task<HomologatedOrder> OrderAsync(Action<JsonObject>? change = null)
     {
         var catalog = Samples.Catalog();
-        var result = await new Ort06Homologator(catalog, catalog, Samples.Options()).HomologateAsync(Samples.Request(Samples.Mutate(change ?? (_ => { }))), Cancel);
+        var result = await Samples.Homologator(catalog, Samples.Options()).HomologateAsync(Samples.Request(Samples.Mutate(change ?? (_ => { }))), Cancel);
         return HomologatedOrderReader.Read(result.Value)!;
     }
 
@@ -77,7 +77,7 @@ public sealed class RouteTemplateSelectionTest
     public async Task El_traductor_rechaza_un_tipo_sin_plantilla_antes_de_armar_el_cuerpo()
     {
         using var provider = Provider();
-        var homologated = await new Ort06Homologator(Samples.Catalog(), Samples.Catalog(), Samples.Options())
+        var homologated = await Samples.Homologator(Samples.Catalog())
             .HomologateAsync(Samples.Request(Samples.Mutate(d => d["tipoOperacion"] = "IMPO")), Cancel);
 
         var call = Ort06Translator.Create(provider.GetRequiredService<IFactory>()).Translate(homologated.Value);

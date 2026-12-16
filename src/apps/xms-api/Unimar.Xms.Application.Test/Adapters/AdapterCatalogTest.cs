@@ -23,7 +23,7 @@ public sealed class AdapterCatalogTest
     {
         var codes = AdapterCatalog.Registrations.Select(r => r.Code.ToString());
 
-        codes.Should().NotContain(["LGW-LO-01", "LGW-CLI-01"]);
+        codes.Should().NotContain(["LGW-LO-01", "LGW-CLI-01", "LGW-PRO-01"]);
     }
 
     [Fact]
