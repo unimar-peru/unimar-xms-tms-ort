@@ -10,6 +10,7 @@ using Unimar.Shells.Net.Messaging.Outbox.EfCore.SqlServer;
 using Unimar.Xms.Application.Adapters;
 using Unimar.Xms.Application.Correlation;
 using Unimar.Xms.Application.Health;
+using Unimar.Xms.Application.Homologation;
 using Unimar.Xms.Application.Messaging;
 using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Application.Pipeline;
@@ -85,6 +86,23 @@ public static class XmsMessaging
     }
 
     /// <summary>
+    /// D-011: la suscripción de la proyección de lugares de MDM, en su propio grupo sin adaptador (<see cref="MdmPartyStateContract.ConsumerGroup"/>),
+    /// leída desde el principio para reconstruirla. Como los adaptadores (D-036), la consume solo el líder, con su propio candado
+    /// (<see cref="LocationLeaderResource"/>); no entra al registro de los adaptadores.
+    /// </summary>
+    public static KafkaSubscriptionRegistry LocationSubscriptions() => AddLocationSubscription(new KafkaSubscriptionRegistry());
+
+    /// <summary>Recurso del candado de líder de la proyección de lugares.</summary>
+    public const string LocationLeaderResource = "xms.mdm-locations";
+
+    /// <summary>Si el grupo es el de la proyección de lugares, que no deriva de un adaptador.</summary>
+    public static bool IsLocationGroup(string group) => string.Equals(group, MdmPartyStateContract.ConsumerGroup, StringComparison.Ordinal);
+
+    private static KafkaSubscriptionRegistry AddLocationSubscription(KafkaSubscriptionRegistry registry) =>
+        registry.AddOrderedConsumer<MdmPartyState>(
+            MdmPartyStateContract.ConsumerGroup, MdmPartyStateContract.Topic, MdmPartyStateContract.EventType, Confluent.Kafka.AutoOffsetReset.Earliest);
+
+    /// <summary>
     /// Las suscripciones de UN adaptador (su grupo, nada más): lo que consume el líder de ese adaptador (D-036), que tiene su propio
     /// anfitrión de consumo para poder arrancarlo y pararlo sin tocar a los demás.
     /// </summary>
@@ -110,7 +128,8 @@ public static class XmsMessaging
 
         // Lo propio de XMS va ANTES: el bloque lo añade con TryAdd y respeta lo que ya está.
         services.TryAddSingleton(new IntegrationMessageRegistry().AddXmsContracts());
-        services.TryAddSingleton(sp => Subscriptions(sp.GetRequiredService<AdapterRuntime>(), sp.GetRequiredService<AdapterSettingsCatalog>()));
+        // El registro del bloque: de él saca el tipo de cada mensaje. Lleva los grupos de los adaptadores y el de la proyección de lugares (D-011).
+        services.TryAddSingleton(sp => AddLocationSubscription(Subscriptions(sp.GetRequiredService<AdapterRuntime>(), sp.GetRequiredService<AdapterSettingsCatalog>())));
         services.TryAddSingleton<IMessagingFeature>(XmsMessagingFeature.Instance);
         services.TryAddSingleton<IMessageFailureClassifier, XmsFailureClassifier>();
         services.TryAddSingleton<ConsumptionGuard>();

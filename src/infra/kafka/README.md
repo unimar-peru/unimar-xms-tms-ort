@@ -15,6 +15,7 @@ Sin `replicas`: el factor de replicación lo pone el bróker de cada entorno (AD
 | Topic | Grupo | Qué recibe | Retención |
 | :--- | :--- | :--- | :--- |
 | `dlq.xms-lgw-ort-06` | `xms-lgw-ort-06` | Lo que el adaptador `LGW-ORT-06` no pudo procesar de `sil.job.event` tras tres reintentos en sitio, o lo permanente; antes sale el acuse `failed` ([D-057](../../../DECISIONS.md#decisiones-locales)) ([D-008](../../../DECISIONS.md#decisiones-locales)) | `delete`, 30 días |
+| `dlq.xms-mdm-locations` | `xms-mdm-locations` | Lo que la proyección de lugares de MDM no pudo procesar de `mdm.party.state` tras tres reintentos en sitio, o lo permanente ([D-011](../../../DECISIONS.md#decisiones-locales)) | `delete`, 30 días |
 
 El grupo y la DLQ salen del código del adaptador ([D-006](../../../DECISIONS.md#decisiones-locales)): `xms-<código en minúsculas>` y `dlq.xms-<código en minúsculas>`. Un adaptador nuevo trae su DLQ aquí, y una prueba de arquitectura comprueba que el nombre derivado cumple la convención.
 

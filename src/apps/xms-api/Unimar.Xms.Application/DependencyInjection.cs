@@ -61,6 +61,8 @@ public static class DependencyInjection
         services.TryAddScoped<AcknowledgementOutbox>();
         services.TryAddScoped<DeliveryFailures>();
         services.TryAddScoped<IIntegrationEventHandler<ServiceOrderSent>, ServiceOrderSentHandler>();
+        // D-011: la proyección de lugares de MDM (mdm.party.state), que hasta ahora nada alimentaba.
+        services.TryAddScoped<IIntegrationEventHandler<Homologation.MdmPartyState>, Homologation.MdmPartyLocationsHandler>();
         return services;
     }
 }
