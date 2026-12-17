@@ -30,7 +30,8 @@ internal sealed class LeaderGatedConsumers(IOptions<KafkaOptions> kafka, LeaderE
             return;
         }
 
-        var running = elections.ForEnabledAdapters().Select(election => RunAsync(election, stoppingToken)).ToList();
+        // D-011: además de un candado por adaptador, uno para la proyección de lugares de MDM.
+        var running = elections.ForEnabledAdapters().Append(elections.ForLocations()).Select(election => RunAsync(election, stoppingToken)).ToList();
         await Task.WhenAll(running).ConfigureAwait(false);
     }
 
@@ -66,6 +67,31 @@ internal sealed class LeaderElectionFactory(IServiceProvider services)
     {
         var runtime = services.GetRequiredService<AdapterRuntime>();
         return [.. runtime.RequireEnabled(services.GetRequiredService<AdapterSettingsCatalog>()).Select(binding => Create(binding))];
+    }
+
+    /// <summary>
+    /// D-011: la elección de la proyección de lugares de MDM, con su propio candado y los tiempos por omisión: solo el líder consume
+    /// <c>mdm.party.state</c> (como los adaptadores, D-036).
+    /// </summary>
+    public LeaderElection ForLocations()
+    {
+        var loggers = services.GetRequiredService<ILoggerFactory>();
+        var work = new HostedServiceLeaderWork(
+            () => ActivatorUtilities.CreateInstance<KafkaConsumerHost>(services, XmsMessaging.LocationSubscriptions()), loggers.CreateLogger<HostedServiceLeaderWork>());
+        var settings = new LeaderSettings();
+        var options = new LeaderElectionOptions
+        {
+            Resource = XmsMessaging.LocationLeaderResource,
+            AcquireInterval = settings.AcquireInterval,
+            HeartbeatInterval = settings.HeartbeatInterval,
+            HeartbeatTimeout = settings.HeartbeatTimeout,
+            DemotionTimeout = HostedServiceLeaderWork.StopTimeout,
+        };
+        return new LeaderElection(options, services.GetRequiredService<ILeaderLock>(), work)
+        {
+            Time = services.GetRequiredService<TimeProvider>(),
+            Logger = loggers.CreateLogger("Unimar.Xms.Leadership.MdmLocations"),
+        };
     }
 
     /// <summary>Los valores de la elección de un adaptador: el recurso deriva de su código y los tiempos, de <c>Xms:Adapters:código:Leader</c>.</summary>

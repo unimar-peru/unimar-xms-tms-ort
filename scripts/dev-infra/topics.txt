@@ -9,3 +9,7 @@ xms.tms-order.event|1|delete|604800000
 # DLQ por adaptador (D-006: dlq.xms-<código>). ECO-TST-00 es el adaptador de eco, solo de pruebas.
 dlq.xms-eco-tst-00|1|delete|2592000000
 dlq.xms-lgw-ort-06|1|delete|2592000000
+# Entrada de la proyección de lugares (D-011): el estado de la Party de MDM; en la suite lo declara MDM, aquí existe solo para el entorno local.
+mdm.party.state|3|compact|
+# DLQ de la proyección de lugares (grupo xms-mdm-locations).
+dlq.xms-mdm-locations|1|delete|2592000000

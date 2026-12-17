@@ -6,6 +6,7 @@ using Unimar.Shells.Net.Messaging;
 using Unimar.Shells.Net.Resilience;
 using Unimar.Xms.Application.Adapters;
 using Unimar.Xms.Application.Correlation;
+using Unimar.Xms.Application.Homologation;
 using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Application.Pipeline;
 using Unimar.Xms.Application.Resilience;
@@ -33,6 +34,7 @@ public sealed class DependencyInjectionTest
         services.AddSingleton<IStaleOrderReader>(new NoStaleOrders());
         services.AddSingleton<IDispatchStore>(new InMemoryDispatchStore());
         services.AddSingleton<ICancellationStore>(new InMemoryCancellationStore());
+        services.AddScoped<ILocationProjectionStore, NoLocations>();
         services.AddSingleton<IAdapterModule>(new TestModule(Samples.Eco, Samples.Components()));
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         using var scope = provider.CreateScope();
@@ -64,5 +66,11 @@ public sealed class DependencyInjectionTest
         using var provider = services.BuildServiceProvider();
 
         provider.GetServices<IPipelineStep>().Should().HaveCount(5);
+    }
+
+    /// <summary>Solo hace falta que exista: la proyección de lugares se prueba en <c>MdmPartyLocationsTest</c>.</summary>
+    private sealed class NoLocations : ILocationProjectionStore
+    {
+        public Task UpsertAsync(IReadOnlyList<ProjectedLocation> locations, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

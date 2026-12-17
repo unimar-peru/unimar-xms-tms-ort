@@ -82,7 +82,9 @@ public sealed class XmsMessagingTest
 
         provider.GetRequiredService<IMessageFailureClassifier>().Should().BeOfType<XmsFailureClassifier>();
         provider.GetRequiredService<IKafkaRecordProcessor>().Should().BeOfType<FailureAcknowledgingProcessor>();
-        provider.GetRequiredService<KafkaSubscriptionRegistry>().Subscriptions.Should().ContainSingle();
+        // El grupo del adaptador encendido y, desde D-011, el de la proyección de lugares de MDM.
+        provider.GetRequiredService<KafkaSubscriptionRegistry>().Subscriptions.Select(sub => sub.Group)
+            .Should().HaveCount(2).And.Contain(Unimar.Xms.Application.Homologation.MdmPartyStateContract.ConsumerGroup);
         provider.GetRequiredService<IntegrationMessageRegistry>().Registrations.Should().HaveCount(4);
         scope.ServiceProvider.GetRequiredService<IResultPublisher>().Should().BeOfType<OutboxResultPublisher>();
         scope.ServiceProvider.GetRequiredService<OutboxWriter>().Should().NotBeNull();

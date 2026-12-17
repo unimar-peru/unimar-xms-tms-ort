@@ -43,6 +43,15 @@ internal sealed class AdapterGroupRecordProcessor(
     public async Task<bool> ProcessAsync(string group, ConsumeResult<string, byte[]> record, int attempt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(record);
+
+        // D-011: la proyección de lugares de MDM no es de un adaptador: sin ámbito de adaptador ni localizador, directo al bloque.
+        if (XmsMessaging.IsLocationGroup(group))
+        {
+            var type = CloudEventEnvelope.Read(record.Message.Headers, CloudEventEnvelope.TypeHeader);
+            return (type is null || string.Equals(type, Application.Homologation.MdmPartyStateContract.EventType, StringComparison.Ordinal))
+                && await inner.ProcessAsync(group, record, attempt, cancellationToken).ConfigureAwait(false);
+        }
+
         var adapter = AdapterNaming.CodeOfGroup(group);
         if (adapter.IsFailure)
         {
