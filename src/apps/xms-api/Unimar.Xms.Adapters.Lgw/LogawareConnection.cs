@@ -75,10 +75,11 @@ public sealed class LogawareConnection : IDisposable
             throw new InvalidOperationException($"Configuración inválida de LOGAWARE para {runtime.Adapter}: {string.Join(" ", problems)}");
         }
 
+        // Sin BaseAddress: cada llamada lleva su URL absoluta (LogawareRoutes), que conserva el prefijo de BaseUrl y permite que
+        // LO-01 vaya a su propio host. Sin redirecciones: un 307/308 no reenvía el token ni las credenciales a otro host (D-038).
         var handler = runtime.Handler ?? new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), AllowAutoRedirect = false };
         var http = new HttpClient(handler, disposeHandler: runtime.Handler is null)
         {
-            BaseAddress = new Uri(runtime.Options.BaseUrl),
             Timeout = Timeout.InfiniteTimeSpan,
         };
         return new LogawareConnection(http, runtime, services);

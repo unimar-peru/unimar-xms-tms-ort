@@ -54,11 +54,14 @@ groups:
   - name: xms-logaware
     rules:
       # Incremento 2 (LGW-ORT-06). Los contadores salen del medidor `Unimar.Xms`: xms.orders.accepted_without_number y xms.provider.calls; los inicios de sesión salen del medidor `Unimar.Shells.Net.Sessions` (unimar.sessions.logins, D-047).
+      # Informativa por decisión del propietario (2026-12-18): el contrato documentado de ORT-06 (Swagger de test-api) responde solo
+      # {"isSuccess": true}, sin número de ORT, así que aceptar sin número es lo esperado y no una anomalía. Se conserva para ver cuántas
+      # órdenes llegan sin número (y detectar si LOGAWARE empieza a devolverlo en data.numero).
       - alert: XmsLogawareAceptoSinNumeroDeOrt
         expr: increase(xms_orders_accepted_without_number_total[15m]) > 0
-        labels: { severity: warning }
+        labels: { severity: info }
         annotations:
-          summary: "LOGAWARE aceptó una orden sin devolver el número de ORT (B-15): se publicó igual, soporte debe confirmarlo"
+          summary: "LOGAWARE aceptó órdenes sin número de ORT (lo esperado según el Swagger de ORT-06): se publicaron con ORT nula; informativa, sin acción salvo que el TMS sí devuelva el número"
       - alert: XmsLogawareSesionesEnTormenta
         expr: sum by (session_name) (increase(unimar_sessions_logins_total[5m])) > 5
         labels: { severity: warning }

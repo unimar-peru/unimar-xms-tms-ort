@@ -5,7 +5,7 @@
 > **Fase:** 5 — Entrega y Operaciones
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.14.0
+> **Versión:** 0.16.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [plan de implementación](../02-diseno/plan-implementacion-xms-001.es.md) (paso 2e), [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md) y [Blueprint](../02-diseno/blueprint-xms-001.es.md) §6.5.3
 
@@ -22,8 +22,9 @@ El adaptador viene **apagado**. Lo enciende el entorno, no el archivo.
 | Qué | Cómo | Dónde |
 | :--- | :--- | :--- |
 | Configuración común | `Unimar.Xms.Presentation/config/adapters/LGW-ORT-06.json` (o `.yaml`; un solo formato, D-012) | Versionado; **sin secretos** |
-| Encender y apuntar al TMS | `Xms__Adapters__LGW-ORT-06__Enabled=true` y `Xms__Adapters__LGW-ORT-06__BaseUrl=<URL del TMS>` | Entorno |
-| Credenciales de LO-01 | `Credentials:UsernameRef` y `Credentials:PasswordRef` del archivo apuntan a `env:XMS_LGW_USER` y `env:XMS_LGW_PASSWORD` (o `file:/ruta` para un secreto montado) | **Los valores solo en el almacén de secretos del entorno** (S-43) |
+| Encender y apuntar al TMS | `Xms__Adapters__LGW-ORT-06__Enabled=true`, `Xms__Adapters__LGW-ORT-06__BaseUrl=<URL de la API con su prefijo>` (en el entorno de pruebas de LOGAWARE, `https://unimar.logaware.net/test-api`) y `Xms__Adapters__LGW-ORT-06__LoginUrl=<URL absoluta de LO-01>` (otro host: `…/lms-mobile/api/LoginWebAPI`). Las dos del mismo lado: ambas remotas o ambas en loopback | Entorno; **nunca** en el archivo (el archivo deja `LoginUrl` vacía a propósito) |
+| Contacto por omisión de ORT-06 | `Xms__Adapters__LGW-ORT-06__DefaultContact__Mail` (obligatorio en la práctica), `Xms__Adapters__LGW-ORT-06__DefaultContact__Name` y `Xms__Adapters__LGW-ORT-06__DefaultContact__Mobile`. Viaja en `contactoMail`, `contactoNombre` y `contactoCelular` cuando la orden de SIL no trae contacto (hoy `ServiceOrderSent` nunca lo trae). **Sin `Mail`, LOGAWARE rechaza el alta** con «El campo 'Correo de contacto' no tiene un formato válido.» (prueba real del 2026-12-18) | Entorno; el archivo lo deja vacío. Correo válido de hasta 60 caracteres, nombre hasta 20 y celular hasta 20 dígitos: si no, el host no arranca |
+| Credenciales de LO-01 | `Credentials:UsernameRef`, `Credentials:PasswordRef` y `Credentials:CompanyCodeRef` del archivo apuntan a `env:XMS_LGW_USER`, `env:XMS_LGW_PASSWORD` y `env:XMS_LGW_COMPANY` (el código de compañía de LOGAWARE; `UNITST` en su entorno de pruebas), o a `file:/ruta` para un secreto montado | **Los valores solo en el almacén de secretos del entorno** (S-43) |
 | Base y Kafka | `ConnectionStrings__Xms`, `Messaging__Kafka__BootstrapServers` | Entorno |
 | Esquema | `Unimar.Xms.Migrator` antes de arrancar la API; la API no migra (D-015) | Despliegue |
 | Equivalencias y lugares | Tablas `xms_homologation.Equivalences` y `xms_homologation.Locations`; sin filas, **toda orden se rechaza** por «sin equivalencia». `Locations` se alimenta de `mdm.party.state` (grupo `xms-mdm-locations`, DLQ `dlq.xms-mdm-locations`): depósitos, sus establecimientos y lugares de llenado; las instalaciones portuarias siguen por SQL | Negocio y MDM |
@@ -37,7 +38,7 @@ El host falla **al arrancar**, con el mensaje que nombra la clave, en vez de que
 | Mensaje (empieza por) | Causa | Qué hacer |
 | :--- | :--- | :--- |
 | `Adaptadores encendidos (…) sin Messaging:Kafka:BootstrapServers` | Hay adaptadores encendidos y falta Kafka: no consumirían ninguna orden y el outbox quedaría `Pending` | Configurar `Messaging__Kafka__BootstrapServers` (y su seguridad). **No** poner la bandera en un entorno real |
-| `Configuración inválida de LOGAWARE para LGW-ORT-06: …` | `BaseUrl` no es `https` (solo `http` en loopback: `localhost`, `127.0.0.1`, `::1`, `*.localhost`), una ruta de `Endpoints:*` no es relativa (debe empezar por `/` y no contener `://` ni `//` inicial), `Session:ExpiryMargin` negativo, u opciones propias de ORT-06 fuera de rango (`WindowTolerance`, `Defaults:Priority`, `Defaults:CargoValue`, `ContainerSpecs:<ISO>`) | Corregir la clave que nombra el mensaje |
+| `Configuración inválida de LOGAWARE para LGW-ORT-06: …` | `BaseUrl` o `LoginUrl` falta o no es `https` (solo `http` en loopback: `localhost`, `127.0.0.1`, `::1`, `*.localhost`), lleva usuario, `?` o `#`, o una es de loopback y la otra no; `Credentials:CompanyCodeRef` no es una referencia; `Session:RejectedLoginCooldown` no es positivo; una ruta de `Endpoints:*` no es relativa (debe empezar por `/` y no contener `://`, `//` inicial ni `..`), `Session:ExpiryMargin` negativo, u opciones propias de ORT-06 fuera de rango (`WindowTolerance`, `Defaults:Priority`, `Defaults:CargoValue`, `ContainerSpecs:<ISO>`) | Corregir la clave que nombra el mensaje |
 | `Xms:Adapters:<CÓDIGO>:CallTimeout …` o `…:CircuitBreaker:<clave> …` | `CallTimeout` ≤ 0, `FailureRatio` fuera de (0, 1], `MinimumThroughput` < 2, `SamplingDuration` o `BreakDuration` < 500 ms | Corregir la clave |
 
 **Bandera `Xms:AllowInertConsumer` (solo desarrollo y pruebas).** `Xms__AllowInertConsumer=true` deja arrancar un host con adaptadores encendidos y sin Kafka: arranca **inerte** (no consume ni publica) y deja una advertencia en el registro con los adaptadores («Xms:AllowInertConsumer=true y sin Messaging:Kafka:BootstrapServers…»). Sirve para levantar la API sola en una máquina de desarrollo; **nunca** va en UAT ni en producción. Si aparece esa advertencia en un entorno real, es un error de despliegue: quitar la bandera y configurar Kafka.
@@ -78,7 +79,7 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 
 | Ambiente | Archivo que se suma a `appsettings.json` | Qué se exige al arrancar |
 | :--- | :--- | :--- |
-| `Development` | `appsettings.Development.json`: `AllowedHosts` abierto y `Xms:Adapters:LGW-ORT-06:BaseUrl` = `http://127.0.0.1:18080` (el simulador local); el adaptador sigue **apagado** | Nada. Los secretos locales viven en `scripts/dev-infra/.env` (ignorado por git) |
+| `Development` | `appsettings.Development.json`: `AllowedHosts` abierto, `Xms:Adapters:LGW-ORT-06:BaseUrl` = `http://127.0.0.1:18080/test-api` y `LoginUrl` = `http://127.0.0.1:18080/lms-mobile/api/LoginWebAPI` (el simulador local, con las rutas de LOGAWARE); el adaptador sigue **apagado** | Nada. Los secretos locales viven en `scripts/dev-infra/.env` (ignorado por git) |
 | `Uat` | `appsettings.Uat.json`: niveles de log y `AllowedHosts` vacío | La guarda de abajo y los hosts declarados (1.3) |
 | `Production` | `appsettings.Production.json`: lo mismo que `Uat` | La guarda de abajo y los hosts declarados (1.3) |
 
@@ -92,18 +93,18 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 | Base de XMS | `ConnectionStrings__Xms` | Siempre |
 | Servidores Kafka | `Messaging__Kafka__BootstrapServers` | Siempre |
 | Credencial de Kafka (mTLS; `SecurityProtocol` por omisión `Ssl`) | `Messaging__Kafka__SslCaLocation`, `Messaging__Kafka__SslCertificateLocation`, `Messaging__Kafka__SslKeyLocation` (y `SslKeyPassword` si la clave está cifrada): rutas montadas o referencias del almacén | Siempre. `Messaging__Kafka__SecurityProtocol=Plaintext` está **prohibido** en `Uat` y `Production`: el host no arranca |
-| Encender LGW-ORT-06 | `Xms__Adapters__LGW-ORT-06__Enabled=true` y `Xms__Adapters__LGW-ORT-06__BaseUrl=<URL de LogAware del ambiente>` | Para consumir órdenes |
-| Credenciales de LO-01 | `XMS_LGW_USER` y `XMS_LGW_PASSWORD` (las referencias `env:` ya vienen en `LGW-ORT-06.json`; `file:/ruta` para un secreto montado) | Con el adaptador encendido |
+| Encender LGW-ORT-06 | `Xms__Adapters__LGW-ORT-06__Enabled=true`, `Xms__Adapters__LGW-ORT-06__BaseUrl=<URL de la API de LogAware del ambiente>` y `Xms__Adapters__LGW-ORT-06__LoginUrl=<URL de LO-01 del ambiente>` | Para consumir órdenes |
+| Credenciales de LO-01 | `XMS_LGW_USER`, `XMS_LGW_PASSWORD` y `XMS_LGW_COMPANY` (las referencias `env:` ya vienen en `LGW-ORT-06.json`; `file:/ruta` para un secreto montado) | Con el adaptador encendido |
 
-**Guarda de arranque (fail fast).** En `Uat` y `Production`, antes de construir nada, el host comprueba lo de la tabla, prohíbe Kafka sin cifrar y **no arranca** si falta algo. Con el adaptador encendido, además rechaza una `BaseUrl` que apunte a la propia máquina o a un simulador (`localhost`, `127.0.0.1`, `::1`, `*.localhost`, `host.docker.internal`, `0.0.0.0`, o un host con `simulador`, `simulator`, `mock` o `fake`). El mensaje empieza por `Configuración incompleta o insegura con ASPNETCORE_ENVIRONMENT=<ambiente>:`, enumera las claves o referencias afectadas y **nunca imprime un valor**. En `Development` la guarda no exige nada.
+**Guarda de arranque (fail fast).** En `Uat` y `Production`, antes de construir nada, el host comprueba lo de la tabla, prohíbe Kafka sin cifrar y **no arranca** si falta algo. Con el adaptador encendido, además exige `BaseUrl` y `LoginUrl` y rechaza cualquiera de las dos que apunte a la propia máquina o a un simulador (`localhost`, `127.0.0.1`, `::1`, `*.localhost`, `host.docker.internal`, `0.0.0.0`, o un host con `simulador`, `simulator`, `mock` o `fake`). El mensaje empieza por `Configuración incompleta o insegura con ASPNETCORE_ENVIRONMENT=<ambiente>:`, enumera las claves o referencias afectadas y **nunca imprime un valor**. En `Development` la guarda no exige nada.
 
 | Mensaje (extracto) | Causa | Qué hacer |
 | :--- | :--- | :--- |
 | `Falta ConnectionStrings:Xms` | La variable no llegó | Inyectar `ConnectionStrings__Xms` desde el almacén del entorno |
 | `Falta Messaging:Kafka:BootstrapServers` o `…SslCaLocation` / `…SslCertificateLocation` / `…SslKeyLocation` | Kafka sin servidores o sin credencial de cliente | Inyectar las variables de la tabla |
 | `Messaging:Kafka:SecurityProtocol no puede ser Plaintext fuera de Development` | Se copió la configuración local (`AllowPlaintext`) | Quitar `SecurityProtocol=Plaintext` y `AllowPlaintext`; usar `Ssl` con la credencial |
-| `…:BaseUrl apunta a la propia máquina o a un simulador` | Se copió la configuración de `Development` o del E2E | Poner la URL de LogAware del ambiente |
-| `…Credentials:PasswordRef: la referencia «env:…» no resuelve a ningún valor` | Falta la variable o el archivo del secreto | Inyectar `XMS_LGW_USER` y `XMS_LGW_PASSWORD` (o el archivo `file:`) |
+| `Falta …:LoginUrl`, o `…:BaseUrl` / `…:LoginUrl apunta a la propia máquina o a un simulador` | Se copió la configuración de `Development` o del E2E, o falta la URL de LO-01 | Poner las URL de LogAware del ambiente |
+| `…Credentials:PasswordRef: la referencia «env:…» no resuelve a ningún valor` (o `UsernameRef`, `CompanyCodeRef`) | Falta la variable o el archivo del secreto | Inyectar `XMS_LGW_USER`, `XMS_LGW_PASSWORD` y `XMS_LGW_COMPANY` (o el archivo `file:`) |
 | `AllowedHosts vale «» con ASPNETCORE_ENVIRONMENT=Uat` | Sin hosts declarados (ADR-0258 D3) | Ver 1.3 |
 
 **Lo que sigue abierto (propuesta, sin ADR aceptado):** el almacén de secretos de UAT y PRODUCCIÓN (G-019), el despliegue de ambos ambientes y sus hosts públicos (G-020) y las URLs y credenciales de LOGAWARE y los clústeres Kafka de esos ambientes (G-021). Hasta entonces, `Uat` y `Production` solo se prueban con el host de pruebas, no están desplegados.
@@ -112,8 +113,9 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 
 | Parámetro | Por omisión | Qué gobierna |
 | :--- | :--- | :--- |
-| `Session:RenewAfter` | 15 min | Renovación proactiva del token (dura 20 y no se renueva solo) |
-| `Session:ExpiryMargin` | 1 min | Margen antes de la expiración, si LO-01 la informa |
+| `Session:RenewAfter` | 15 min | Renovación del token **solo si no se puede leer su vencimiento**: el token de LO-01 es un JWT de 30 minutos y la sesión se renueva por su `exp` |
+| `Session:ExpiryMargin` | 1 min | Margen antes del `exp` del token |
+| `Session:RejectedLoginCooldown` | 15 min (propuesta) | Tras un rechazo de credenciales de LO-01 (400, 401, 403 o `Successful` falso) no se intenta otro inicio de sesión durante este plazo: la cuenta de LOGAWARE **se bloquea por intentos fallidos**. Debe ser positivo; se valida al arrancar |
 | `CustomerCacheTtl` | 1 día | Caché de los RUC ya comprobados en CLI-01 |
 | `CarrierCacheTtl` | 1 día | Caché de los documentos de transportista ya comprobados en PRO-01 (D-061) |
 | `CallTimeout` | 30 s | Plazo de cada llamada HTTP y del circuit breaker. Mayor que cero; se valida al arrancar |
@@ -128,11 +130,12 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 | `Leader:HeartbeatInterval` y `Leader:HeartbeatTimeout` | 2 s y 2 s (propuesta, por medir) | Cada cuánto el líder comprueba que sigue teniendo el candado y en cuánto da la comprobación por fallida (entonces para el consumo). Mínimo 1 s cada uno. El relevo espera su suma (4 s) antes de consumir; no es configurable |
 | `WindowTolerance` | 60 min | Ventana cuando SIL solo trae la hora de la cita. Entre cero (excluido) y un día; se valida al arrancar |
 | `Defaults:*` | `L`, `BAJA`, 1 PEN, entrega en un viaje = `false` | Obligatorios de ORT-06 que SIL no tiene (R-16); `Modality` y `DeliveryInOneTrip` siguen el seguimiento v0.2 (F-008, F-023; D-052). `Priority` ∈ `ALTA`, `MEDIA`, `BAJA` y `CargoValue` entre 1 y 999999999.99; se validan al arrancar |
-| `Budget:*` | Vacío (no se envía `presupuesto`) | Objeto `presupuesto` de la v0.2: el seguimiento de UNILOG no indica ningún valor a enviar (G-025). Lo que se configure viaja tal cual; `CurrencyCode` de 3 letras y `Notes` hasta 500, se validan al arrancar |
+| `DefaultContact:*` (`Name`, `Mail`, `Mobile`) | Vacío (no se envía contacto por omisión) | Contacto de la cabecera cuando la orden no trae ninguno; si la orden trae uno, viaja el de la orden. `Mail` con formato de correo y hasta 60 caracteres, `Name` hasta 20 y `Mobile` hasta 20 dígitos (límites del Swagger); se valida al arrancar. LOGAWARE exige `contactoMail` aunque el Swagger lo declare opcional |
+| `Budget:*` | Vacío (no se envía `presupuesto`) | Elemento de la lista `presupuesto` del Swagger: el seguimiento de UNILOG no indica ningún valor a enviar (G-025). Lo que se configure viaja tal cual, con los indicadores como texto; si se configura algo, `CurrencyCode` (3 letras) es obligatoria, y `Notes` hasta 500; se validan al arrancar |
 | `ContainerSpecs` | Volumen nominal por tipo; **sin peso estimado** | R-05; sin peso estimado, una orden sin peso se rechaza. Volumen en (0, 999999.99] y peso estimado, si se informa, en (0, 9999999999.99]; el estimado por cantidad también debe caber (D-038) |
-| `TokenPlacement` | `AuthorizationHeader` | Dónde viaja el token |
-| `Endpoints:*` | Rutas por analogía (LO-01, CLI-01 y `Carrier` = PRO-01 `/api/Provider/Provider-01`, G-043) y la de ORT-06 del PDF | Se cierran con el Swagger. Relativas: empiezan por `/` y no llevan `://` (D-038) |
-| `BaseUrl` | Sin valor (lo pone el entorno) | `https` obligatorio; `http` solo en loopback (D-038). El manejador HTTP no sigue redirecciones: un 307 o 308 del tercero no reenvía el token ni las credenciales |
+| `Endpoints:*` | Las del Swagger: `Customer` = `/api/Client/Client-01` (CLI-01, `GET`), `Carrier` = `/api/Supplier/Supplier-01` (PRO-01, `GET`) y `TransportOrder` = `/api/TransportOrder/TransportOrder-06` | Relativas a `BaseUrl` y sin perder su prefijo: empiezan por `/` y no llevan `://` ni `..` (D-038). El token viaja siempre en `Authorization: Bearer` |
+| `BaseUrl` | Sin valor (lo pone el entorno) | URL de la API **con su prefijo** (`…/test-api`). `https` obligatorio; `http` solo en loopback (D-038). El manejador HTTP no sigue redirecciones: un 307 o 308 del tercero no reenvía el token ni las credenciales |
+| `LoginUrl` | Sin valor (lo pone el entorno) | URL absoluta de LO-01 (`PUT`), en otro host que la API. Mismas reglas que `BaseUrl` y del mismo lado (ambas remotas o ambas en loopback) |
 
 El reintento en sitio (3 más tope de tiempo) y la espera creciente son del bloque de mensajería (`Messaging:Kafka:*`, D-008).
 
@@ -156,9 +159,10 @@ El reintento en sitio (3 más tope de tiempo) y la espera creciente son del bloq
 | :--- | :--- | :--- | :--- |
 | `xms_kafka_dead_lettered_total` | Métrica | Una orden fue a `dlq.xms-lgw-ort-06` | `XmsDlqConMensajes` (crítica) |
 | `unimar_resilience_circuit_opened_total` (etiqueta `resilience_key` = código del adaptador; antes `xms_circuit_opened_total`, D-045) | Métrica | LOGAWARE falla de forma sostenida | `XmsCircuitBreakerAbierto` |
-| `xms_orders_accepted_without_number_total` | Métrica | LOGAWARE aceptó sin devolver el n.° de ORT (B-15) | `XmsLogawareAceptoSinNumeroDeOrt` |
+| `xms_orders_accepted_without_number_total` | Métrica | LOGAWARE aceptó sin devolver el n.° de ORT (B-15). Es lo **esperado**: el Swagger documenta la aceptación de ORT-06 como `{"isSuccess": true}`, sin número | `XmsLogawareAceptoSinNumeroDeOrt` (**informativa**) |
 | `unimar_sessions_logins_total{session_name, session_reason}` (antes `xms_session_logins_total`, D-047) | Métrica | Inicios de sesión correctos de la shell `Sessions`, por sesión (`session_name` = código del adaptador, p. ej. `LGW-ORT-06`) y motivo (`initial`, `proactive`, `reactive`). Se agrupa por adaptador con `session_name` | `XmsLogawareSesionesEnTormenta` (más de 5 en 5 min) |
-| `unimar_sessions_login_failures_total{session_name, session_reason}` (nueva, D-047) | Métrica | Inicios de sesión fallidos (LO-01 rechaza, no responde o no trae token). Antes no se contaba | — |
+| `unimar_sessions_login_failures_total{session_name, session_reason}` (nueva, D-047) | Métrica | Inicios de sesión fallidos (LO-01 rechaza, no responde, no trae token o está en enfriamiento). Antes no se contaba | — |
+| Registro de error «LOGAWARE rechazó las credenciales de LGW-ORT-06 en LO-01 … no se intenta otro inicio de sesión hasta …» | Log | Rechazo de credenciales: empieza el enfriamiento (`Session:RejectedLoginCooldown`). Una línea por rechazo, sin usuario ni compañía | — (ver 4.4) |
 | `xms_provider_calls_total{xms_call_outcome}` | Métrica | Llamadas por código de llamada interna (`LGW-LO-01`, `LGW-CLI-01`, `LGW-PRO-01`, `LGW-ORT-06`) y desenlace | `XmsLogawareLlamadasFallidas` |
 | `unimar_resilience_ratelimit_exhausted_total` (antes `xms_provider_ratelimit_exhausted_total`, D-045) | Métrica | Llamadas cuya espera por el límite agotó `RateLimit:MaxWait` (D-033): la demanda supera el límite de forma sostenida. **No** alimenta el circuit breaker | `XmsLogawareEsperasDeLimitadorAgotadas` (> 0 durante 10 min) |
 | `unimar_resilience_ratelimit_waited_total`, `unimar_resilience_ratelimit_wait_seconds` y `unimar_resilience_ratelimit_paused_total` (antes `xms_provider_ratelimit_*`, D-045) | Métrica | Llamadas que esperaron su turno, cuánto esperaron y pausas por un 429 de LOGAWARE (D-033). Esperas sin agotarse son normales en una carga masiva; una pausa por 429 dice que el límite configurado supera al real | — |
@@ -244,6 +248,7 @@ El resumen cuenta cuántos se leyeron, cuántos se republicaron y cuántos se om
 ### 4.4 La sesión con LOGAWARE falla
 
 - `XmsLogawareSesionesEnTormenta`: muchos inicios de sesión juntos. Causas posibles: dos procesos consumiendo a la vez (P-04: se desconoce si un nuevo inicio invalida el token anterior) o LO-01 que rechaza. Con el candado de líder (D-036) **no debería haber dos consumiendo**: comprobar en 4.8 que solo una réplica tiene `leadership_held` en 1 para el recurso del adaptador; si hay dos en 1, es un defecto del candado (revisar la base y el registro «perdió el candado de líder») y se deja **una** réplica mientras se corrige.
+- **Aviso: la cuenta de LOGAWARE se bloquea por intentos fallidos** (el umbral no está documentado). Tras un rechazo de credenciales (400, 401, 403 o `Successful` falso), XMS **no vuelve a intentar** durante `Session:RejectedLoginCooldown` (15 min): las órdenes fallan como indisponibilidad sin salir a LOGAWARE y queda un registro de error con la hora hasta la que espera. **No reiniciar el host en bucle ni probar credenciales a mano contra LOGAWARE:** cada intento cuenta para el bloqueo. Corregir `XMS_LGW_USER`, `XMS_LGW_PASSWORD` o `XMS_LGW_COMPANY` (el código de compañía también se valida), reiniciar **una vez** y, si persiste, pedir a LOGAWARE que revise o desbloquee la cuenta. Un 5xx o un plazo agotado de LO-01 no activan el enfriamiento.
 - Un inicio de sesión rechazado (credenciales mal cargadas o rotadas) es **infraestructura**, no un fallo de cada orden: abre el circuito en vez de llenar la DLQ. Revisar las referencias `env:` o `file:` y el valor en el almacén de secretos.
 - El token y las credenciales **nunca** aparecen en logs, trazas ni mensajes de rechazo; si aparecen, es un defecto grave (S-43, RNF-XMS-07).
 
@@ -260,7 +265,7 @@ Si la orden vuelve a quedar huérfana tras la reentrega, el motivo es de infraes
 
 ### 4.6 LOGAWARE aceptó sin número de ORT
 
-La orden se publica como aceptada con el número vacío y salta `XmsLogawareAceptoSinNumeroDeOrt`. Confirmar el n.° de ORT en el TMS (o por la conciliación por ORT-03, fuera de alcance de este adaptador) y, si es sistemático, cerrar B-15 con LogAware.
+Es lo **esperado**: el contrato documentado de ORT-06 (Swagger de test-api) responde solo `{"isSuccess": true}`. La orden se publica como aceptada con la ORT nula (SIL la admite), el contador `xms_orders_accepted_without_number_total` sube y `XmsLogawareAceptoSinNumeroDeOrt` salta como **informativa**: no requiere acción. Si hace falta el n.° de ORT, se confirma en el TMS (o por la conciliación por ORT-03, fuera de alcance de este adaptador). Si LOGAWARE empieza a devolverlo, XMS lo lee de `data.numero` y el contador deja de subir.
 
 ### 4.7 El límite de llamadas a LOGAWARE se agota o LOGAWARE responde 429
 
@@ -299,7 +304,7 @@ Cada adaptador encendido tiene su **candado de líder** en la base de XMS (recur
 ```bash
 bash scripts/dev-infra/dev-infra.sh up                          # Kafka + SQL Server + observabilidad
 bash scripts/dev-infra/migrar-local.sh                          # esquema
-bash scripts/dev-infra/simulador-logaware.sh up                 # LOGAWARE simulado (usuario y clave «simulador»)
+bash scripts/dev-infra/simulador-logaware.sh up                 # LOGAWARE simulado: APIs en /test-api, LO-01 en /lms-mobile/api/LoginWebAPI (usuario y clave «simulador», compañía UNITST; bloquea tras 3 fallos, /sim/reset desbloquea)
 bash scripts/dev-infra/e2e-lgw-ort06.sh                         # (también lo corre el pre-push, D-037) E2E local: todos los casos contra el simulador y, al final, dos réplicas con el candado de líder (kill -9 de la líder)
 bash scripts/dev-infra/simulador-logaware.sh expirar            # vence los tokens: prueba la re-autenticación
 bash scripts/dev-infra/dev-infra.sh instancia                   # qué instancia y qué puertos (XMS_DEV_INFRA_ID; sin él, los de siempre)
@@ -322,6 +327,8 @@ El escenario de cada orden lo elige su `erpCodigo` (`SIM-REJECT-…`, `SIM-PLANN
 
 | Versión | Fecha | Autor | Cambios |
 | :--- | :--- | :--- | :--- |
+| 0.16.0 | 2026-12-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Contacto por omisión de ORT-06 (`DefaultContact:*`, variables `Xms__Adapters__LGW-ORT-06__DefaultContact__Mail`, `__Name` y `__Mobile`): LOGAWARE rechazó un alta sin `contactoMail` en la prueba real contra UNITST |
+| 0.15.0 | 2026-12-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Contrato real de LOGAWARE (Swagger de test-api y prueba en vivo): `LoginUrl` y `XMS_LGW_COMPANY` para encender, `BaseUrl` con el prefijo `/test-api`, rutas del Swagger, token JWT de 30 minutos, enfriamiento `Session:RejectedLoginCooldown` con el **aviso de bloqueo de la cuenta**, guarda de arranque con `LoginUrl` y `CompanyCodeRef`, sin `TokenPlacement`, y la aceptación sin número como lo esperado con su alerta informativa |
 | 0.14.0 | 2026-12-10 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Mapeo de cliente y transportista en XMS (D-061): tablas `[xms_lgw_ort06].[Sil_Logaware_Clientes]` y `[Sil_Logaware_Transportistas]` (las carga el negocio, por código SIL o RUC; sin fila vigente la orden se rechaza con `ort06.homologation.missing`), comprobación del transportista por PRO-01 (`LGW-PRO-01`, `CarrierCacheTtl`, rechazo `ort06.carrier.not_found`) y hasta 5 llamadas por orden |
 | 0.12.0 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Tres ambientes `Development`, `Uat` y `Production` (D-051): archivo versionado de cada uno sin secretos, secretos solo por entorno, guarda de arranque en `Uat` y `Production` (secreto ausente o LOGAWARE apuntando a un simulador no arranca) y pendientes G-019 a G-021 |
 | 0.13.0 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Valores por omisión de la v0.2 (`Modality` `L`, `DeliveryInOneTrip` `false`) y parámetro `Budget` (D-052); rechazos nuevos `ort06.operation.unsupported` con el tipo y `ort06.reefer.temperature.invalid` |

@@ -23,20 +23,26 @@
           "DefaultPause": "00:00:30",
           "MaxPause": "00:05:00"
         },
+        "LoginUrl": "",
         "Endpoints": {
-          "Login": "/api/Login/Login-01",
-          "Customer": "/api/Customer/Customer-01",
-          "Carrier": "/api/Provider/Provider-01",
+          "Customer": "/api/Client/Client-01",
+          "Carrier": "/api/Supplier/Supplier-01",
           "TransportOrder": "/api/TransportOrder/TransportOrder-06"
         },
         "Credentials": {
           "UsernameRef": "env:XMS_LGW_USER",
-          "PasswordRef": "env:XMS_LGW_PASSWORD"
+          "PasswordRef": "env:XMS_LGW_PASSWORD",
+          "CompanyCodeRef": "env:XMS_LGW_COMPANY"
         },
-        "TokenPlacement": "AuthorizationHeader",
         "Session": {
           "RenewAfter": "00:15:00",
-          "ExpiryMargin": "00:01:00"
+          "ExpiryMargin": "00:01:00",
+          "RejectedLoginCooldown": "00:15:00"
+        },
+        "DefaultContact": {
+          "Name": "",
+          "Mail": "",
+          "Mobile": ""
         },
         "CustomerCacheTtl": "1.00:00:00",
         "CarrierCacheTtl": "1.00:00:00",

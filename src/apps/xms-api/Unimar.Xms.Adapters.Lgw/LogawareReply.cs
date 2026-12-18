@@ -29,9 +29,10 @@ public enum ReplyKind
 public sealed record ErrorRule(string Pattern, ReplyKind Kind, string Code);
 
 /// <summary>
-/// <b>Punto de ajuste explícito</b> de la clasificación de errores por texto (B-08): LOGAWARE responde mensajes de texto y no
-/// entrega catálogo de códigos. Las reglas son <b>propuesta</b>, van de la más específica a la más general y se ajustan aquí
-/// cuando el Swagger o la operación real las corrijan, sin tocar el resto del adaptador.
+/// <b>Punto de ajuste explícito</b> de la clasificación de errores por texto (B-08): LOGAWARE responde textos en <c>errors</c>
+/// (una lista de cadenas, según el Swagger) y no entrega catálogo de códigos. Las reglas son <b>propuesta</b> (los textos reales de
+/// error siguen siendo una pregunta abierta a LOGAWARE), van de la más específica a la más general y se ajustan aquí cuando la
+/// operación real las corrija, sin tocar el resto del adaptador.
 /// </summary>
 public sealed class LogawareErrorCatalog
 {
@@ -101,8 +102,8 @@ public sealed class LogawareErrorCatalog
 /// <param name="Kind">Tratamiento.</param>
 /// <param name="Status">Código HTTP.</param>
 /// <param name="Code">Código estable del motivo; vacío si fue éxito.</param>
-/// <param name="Messages">Mensajes de error de LOGAWARE, sin cuerpos completos.</param>
-/// <param name="Body">Cuerpo JSON de una respuesta 2xx, si lo hay.</param>
+/// <param name="Messages">Mensajes de <c>errors</c> de LOGAWARE, sin cuerpos completos.</param>
+/// <param name="Body">Cuerpo JSON de la respuesta, si lo hay (el sobre <c>{"errors", "data", "isSuccess"}</c>).</param>
 public sealed record LogawareReply(ReplyKind Kind, int Status, string Code, IReadOnlyList<string> Messages, JsonElement? Body)
 {
     /// <summary>Largo máximo del motivo que viaja a SIL.</summary>

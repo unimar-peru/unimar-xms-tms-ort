@@ -18,27 +18,27 @@ public sealed class RedireccionesTest : IAsyncDisposable
         return server;
     }
 
-    private static LogawareConnection Connect(LoopbackServer origin, TokenPlacement placement) =>
-        Kit.Connect(Kit.Runtime(Kit.Options(origin.BaseUrl, o => o.TokenPlacement = placement)));
+    // La API bajo /test-api y LO-01 en la raíz del mismo servidor de loopback, como el simulador.
+    private static LogawareConnection Connect(LoopbackServer origin) =>
+        Kit.Connect(Kit.Runtime(Kit.Options($"{origin.BaseUrl}/test-api", o => o.LoginUrl = $"{origin.BaseUrl}/lms-mobile/api/LoginWebAPI")));
 
-    private static LogawareCommand Order() =>
-        new(new LogawareCall(Kit.Adapter, Kit.Adapter, "/api/TransportOrder/TransportOrder-06"), Orders.Valid("SIM-REDIR-1"));
+    private static LogawareCommand Order(LogawareConnection connection) =>
+        new(new LogawareCall(Kit.Adapter, Kit.Adapter, HttpMethod.Post, connection.Runtime.Routes.Api("/api/TransportOrder/TransportOrder-06")), Orders.Valid("SIM-REDIR-1"));
 
     [Theory]
-    [InlineData(HttpStatusCode.TemporaryRedirect, TokenPlacement.BodyField)]
-    [InlineData(HttpStatusCode.PermanentRedirect, TokenPlacement.BodyField)]
-    [InlineData(HttpStatusCode.TemporaryRedirect, TokenPlacement.AuthorizationHeader)]
-    [InlineData(HttpStatusCode.Found, TokenPlacement.AuthorizationHeader)]
-    public async Task Una_redireccion_de_ORT_06_no_reenvia_el_token_a_otro_host(HttpStatusCode redirect, TokenPlacement placement)
+    [InlineData(HttpStatusCode.TemporaryRedirect)]
+    [InlineData(HttpStatusCode.PermanentRedirect)]
+    [InlineData(HttpStatusCode.Found)]
+    public async Task Una_redireccion_de_ORT_06_no_reenvia_el_token_a_otro_host(HttpStatusCode redirect)
     {
         var elsewhere = Start(_ => (200, null));
         var origin = Start(_ => ((int)redirect, $"{elsewhere.BaseUrl}/robado"));
-        using var connection = Connect(origin, placement);
+        using var connection = Connect(origin);
 
-        var reply = await connection.Api.PostAsync(Order(), new ProviderSession("tok-no-debe-salir"), Cancel);
+        var reply = await connection.Api.SendAsync(Order(connection), new ProviderSession("tok-no-debe-salir"), Cancel);
 
         reply.Kind.Should().NotBe(ReplyKind.Success);
-        origin.Requests.Should().ContainSingle();
+        origin.Requests.Should().ContainSingle().Which.Should().StartWith("/test-api/api/TransportOrder/TransportOrder-06");
         elsewhere.Requests.Should().BeEmpty("el manejador no sigue redirecciones: el token no sale hacia otro host");
     }
 
@@ -49,12 +49,12 @@ public sealed class RedireccionesTest : IAsyncDisposable
     {
         var elsewhere = Start(_ => (200, null));
         var origin = Start(_ => ((int)redirect, $"{elsewhere.BaseUrl}/robado"));
-        using var connection = Connect(origin, TokenPlacement.AuthorizationHeader);
+        using var connection = Connect(origin);
 
         var act = () => connection.Session.AcquireAsync(Cancel);
 
         await act.Should().ThrowAsync<Exception>();
-        origin.Requests.Should().NotBeEmpty();
+        origin.Requests.Should().NotBeEmpty().And.OnlyContain(r => r.StartsWith("/lms-mobile/api/LoginWebAPI", StringComparison.Ordinal));
         elsewhere.Requests.Should().BeEmpty("usuario y clave de LO-01 no salen hacia otro host");
     }
 

@@ -10,8 +10,9 @@ public sealed class OpcionesDeOrt06Test
     private static Ort06Options Valid(Action<Ort06Options>? change = null)
     {
         var options = Samples.Options();
-        options.BaseUrl = "https://logaware.example.com";
-        options.Credentials = new LogawareCredentials { UsernameRef = "env:U", PasswordRef = "env:P" };
+        options.BaseUrl = "https://logaware.example.com/test-api";
+        options.LoginUrl = "https://login.example.com/lms-mobile/api/LoginWebAPI";
+        options.Credentials = new LogawareCredentials { UsernameRef = "env:U", PasswordRef = "env:P", CompanyCodeRef = "env:C" };
         change?.Invoke(options);
         return options;
     }

@@ -9,7 +9,7 @@ using Unimar.Xms.Domain.Orders;
 namespace Unimar.Xms.Adapters.Lgw.Ort06;
 
 /// <summary>
-/// Puerto «llamar» de ORT-06 (RF-XMS-008, CA-XMS-014): <c>POST /api/TransportOrder/TransportOrder-06</c>. No duplica: la clave es el
+/// Puerto «llamar» de ORT-06 (RF-XMS-008, CA-XMS-014): <c>POST /api/TransportOrder/TransportOrder-06</c> bajo la URL base (con su prefijo). No duplica: la clave es el
 /// <c>erpCodigo</c> (upsert) y repetir la llamada tras un error de autenticación o un reintento lleva el mismo cuerpo. Un rechazo
 /// de LOGAWARE es un <b>resultado</b> con sus errores (no se reintenta); lo técnico es una excepción que clasifica el adaptador.
 /// </summary>
@@ -20,8 +20,8 @@ public sealed class Ort06Gateway(LogawareApiClient client, LogawareRuntime runti
     {
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(session);
-        var endpoint = new LogawareCall(runtime.Adapter, runtime.Adapter, runtime.Options.Endpoints.TransportOrder);
-        var reply = await client.PostAsync(new LogawareCommand(endpoint, call.Body), session, cancellationToken).ConfigureAwait(false);
+        var endpoint = new LogawareCall(runtime.Adapter, runtime.Adapter, HttpMethod.Post, runtime.Routes.Api(runtime.Options.Endpoints.TransportOrder));
+        var reply = await client.SendAsync(new LogawareCommand(endpoint, call.Body), session, cancellationToken).ConfigureAwait(false);
         return reply.Kind switch
         {
             ReplyKind.Success => Accepted(reply),
@@ -50,22 +50,50 @@ public sealed class Ort06Gateway(LogawareApiClient client, LogawareRuntime runti
         var number = Number(reply);
         if (number is null)
         {
-            // B-15: el número de ORT debe venir en la respuesta; sin él se publica igual y se alerta a soporte (CA-XMS-016).
+            // El Swagger documenta la aceptación de ORT-06 como {"isSuccess": true}, sin número de ORT (B-15, pregunta abierta a
+            // LOGAWARE): se publica con ORT nula, que SIL admite. El contador sigue midiendo cuántas llegan sin número; el registro
+            // baja a Information porque es la respuesta documentada, no una anomalía.
             XmsTelemetry.AcceptedWithoutNumber.Add(1, AdapterAttributes.Tags(runtime.Adapter));
-            logger.LogWarning("Alerta: LOGAWARE aceptó la orden sin número de ORT en la respuesta (B-15).");
+            logger.LogInformation("LOGAWARE aceptó la orden sin número de ORT en la respuesta (respuesta documentada de ORT-06, B-15): se publica con ORT nula.");
         }
 
         return new OrderAccepted(number);
     }
 
+    // Dónde puede venir el número, en orden: data.numero (data objeto), data (texto) o numero en la raíz. Ninguno está documentado:
+    // se leen los tres por si LOGAWARE lo añade, sin inventar uno solo.
     private static string? Number(LogawareReply reply)
     {
-        if (reply.Body is not { ValueKind: JsonValueKind.Object } body || !body.TryGetProperty("numero", out var value))
+        if (reply.Body is not { ValueKind: JsonValueKind.Object } body)
         {
             return null;
         }
 
-        var text = value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString();
+        if (body.TryGetProperty("data", out var data))
+        {
+            var fromData = data.ValueKind switch
+            {
+                JsonValueKind.Object when data.TryGetProperty("numero", out var nested) => Text(nested),
+                JsonValueKind.String or JsonValueKind.Number => Text(data),
+                _ => null,
+            };
+            if (fromData is not null)
+            {
+                return fromData;
+            }
+        }
+
+        return body.TryGetProperty("numero", out var root) ? Text(root) : null;
+    }
+
+    private static string? Text(JsonElement value)
+    {
+        var text = value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null,
+        };
         return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }
 }

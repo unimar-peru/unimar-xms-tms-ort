@@ -9,7 +9,7 @@ public enum Scenario
     /// <summary>Acepta con n.° de ORT.</summary>
     Accept = 0,
 
-    /// <summary>HTTP 200 con <c>resultado</c> falso y errores de negocio.</summary>
+    /// <summary>HTTP 200 con <c>isSuccess</c> falso y errores de negocio en <c>errors</c>.</summary>
     Reject = 1,
 
     /// <summary>Rechaza el cambio o la anulación: la orden ya está planificada.</summary>

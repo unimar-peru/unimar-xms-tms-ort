@@ -3,21 +3,14 @@ using System.Text.Json.Serialization;
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Translation;
 
 /// <summary>
-/// Cuerpo de <c>POST /api/TransportOrder/TransportOrder-06</c> tal como lo muestra el «Ejemplo de solicitud» de la versión
-/// actualizada del PDF v3 (v0.2 de la interfaz, págs. 59-61). Los nombres son los del PDF, con sus erratas
-/// (<c>ortRECLocalLongitud</c>); el formato de ORT-06 no sale de este adaptador (ACL). Solo se declaran los campos que XMS envía:
-/// los que el seguimiento marca «No soportado», sin valor por defecto, se omiten (contrato, trabajo de v0.2); <c>paquetes[]</c> no
-/// se envía hasta que SIL capture contenedores individuales (G-024).
+/// Cuerpo de <c>POST /api/TransportOrder/TransportOrder-06</c> según el esquema del Swagger de LOGAWARE
+/// (<c>TransportOrderTransportOperation.TransportOrderTransportOperationCriteriaModel</c>, <c>/test-api/swagger/v1/swagger.json</c>):
+/// un <b>objeto plano</b>, una orden por llamada, sin el envoltorio <c>{"cabecera": [...]}</c> del ejemplo del PDF v3. El esquema
+/// declara <c>additionalProperties: false</c>, así que solo viajan nombres del Swagger; el formato de ORT-06 no sale de este adaptador
+/// (ACL). Solo se declaran los campos que XMS envía: los que el seguimiento marca «No soportado», sin valor por defecto, se omiten;
+/// <c>paquetes[]</c> no se envía hasta que SIL capture contenedores individuales (G-024).
 /// </summary>
-public sealed record Ort06Envelope
-{
-    /// <summary>Cabeceras: una por orden.</summary>
-    [JsonPropertyName("cabecera")]
-    public required IReadOnlyList<Ort06Header> Header { get; init; }
-}
-
-/// <summary>Cabecera de la orden (nivel 1 del PDF).</summary>
-public sealed record Ort06Header
+public sealed record Ort06Order
 {
     /// <summary>RUC del cliente (R).</summary>
     [JsonPropertyName("clienteDctoIdentidadNumero")]
@@ -119,24 +112,27 @@ public sealed record Ort06Header
     [JsonPropertyName("evento")]
     public string? Event { get; init; }
 
-    /// <summary>Objeto <c>presupuesto</c> (v0.2); se omite si el seguimiento no indica ningún valor que enviar.</summary>
+    /// <summary>
+    /// <c>presupuesto</c>: en el Swagger es una <b>lista</b> de objetos (<c>TransportOrderBudgetCriteriaModel</c>); XMS envía a lo sumo
+    /// uno, y ninguno si el seguimiento no indica valor que enviar.
+    /// </summary>
     [JsonPropertyName("presupuesto")]
-    public Ort06Budget? Budget { get; init; }
+    public IReadOnlyList<Ort06Budget>? Budget { get; init; }
 
-    /// <summary>Líneas de carga de la orden.</summary>
-    [JsonPropertyName("carga")]
+    /// <summary>Líneas de carga de la orden (<c>cargas</c> en el Swagger; <c>carga</c> en el PDF v3).</summary>
+    [JsonPropertyName("cargas")]
     public IReadOnlyList<Ort06Cargo>? Cargo { get; init; }
 
-    /// <summary>Lugares de recojo.</summary>
-    [JsonPropertyName("recojo")]
+    /// <summary>Lugares de recojo (<c>localRecojos</c> en el Swagger; <c>recojo</c> en el PDF v3).</summary>
+    [JsonPropertyName("localRecojos")]
     public IReadOnlyList<Ort06Pickup>? Pickups { get; init; }
 
-    /// <summary>Lugares de entrega.</summary>
-    [JsonPropertyName("entrega")]
+    /// <summary>Lugares de entrega (<c>lugarEntregas</c> en el Swagger; <c>entrega</c> en el PDF v3).</summary>
+    [JsonPropertyName("lugarEntregas")]
     public IReadOnlyList<Ort06Delivery>? Deliveries { get; init; }
 
-    /// <summary>Tramos.</summary>
-    [JsonPropertyName("plan")]
+    /// <summary>Tramos (<c>planes</c> en el Swagger; <c>plan</c> en el PDF v3).</summary>
+    [JsonPropertyName("planes")]
     public IReadOnlyList<Ort06Leg>? Plan { get; init; }
 
     /// <summary>Datos adicionales <c>dato01</c> a <c>dato20</c> (R-10, posiciones propuestas).</summary>
@@ -145,9 +141,11 @@ public sealed record Ort06Header
 }
 
 /// <summary>
-/// Objeto <c>presupuesto</c> de la cabecera (v0.2, F-097 y F-028 a F-036). Todo es opcional y <b>propuesta</b>: el seguimiento de
-/// UNILOG no indica hoy ningún valor que enviar, así que por omisión el objeto no viaja; lo que se configure en
-/// <c>Xms:Adapters:LGW-ORT-06:Budget</c> viaja tal cual.
+/// Un elemento de <c>presupuesto</c> (Swagger: <c>TransportOrderBudgetCriteriaModel</c>, con <c>presupuestoMonedaAbreviatura</c>
+/// obligatoria y los ocho indicadores como <b>texto</b>, no booleanos). Todo es <b>propuesta</b>: el seguimiento de UNILOG no indica
+/// hoy ningún valor que enviar y LOGAWARE no ha dicho qué valores admiten los indicadores (pregunta abierta), así que por omisión
+/// no viaja; lo que se configure en <c>Xms:Adapters:LGW-ORT-06:Budget</c> viaja tal cual. <c>presupuestoVenta</c> y
+/// <c>presupuestoCompra</c> no se envían.
 /// </summary>
 public sealed record Ort06Budget
 {
@@ -161,42 +159,42 @@ public sealed record Ort06Budget
 
     /// <summary>Creación automática de la liquidación de venta.</summary>
     [JsonPropertyName("liquidacionVentaCreacionAutomatica")]
-    public bool? SalesSettlementAutoCreate { get; init; }
+    public string? SalesSettlementAutoCreate { get; init; }
 
     /// <summary>Aprobación automática de la liquidación de venta.</summary>
     [JsonPropertyName("liquidacionVentaAprobacionAutomatica")]
-    public bool? SalesSettlementAutoApprove { get; init; }
+    public string? SalesSettlementAutoApprove { get; init; }
 
     /// <summary>Creación automática de la orden de venta.</summary>
     [JsonPropertyName("ordenVentaCreacionAutomatica")]
-    public bool? SalesOrderAutoCreate { get; init; }
+    public string? SalesOrderAutoCreate { get; init; }
 
     /// <summary>Aprobación automática de la orden de venta.</summary>
     [JsonPropertyName("ordenVentaAprobacionAutomatica")]
-    public bool? SalesOrderAutoApprove { get; init; }
+    public string? SalesOrderAutoApprove { get; init; }
 
     /// <summary>Creación automática de la liquidación de compra.</summary>
     [JsonPropertyName("liquidacionCompraCreacionAutomatica")]
-    public bool? PurchaseSettlementAutoCreate { get; init; }
+    public string? PurchaseSettlementAutoCreate { get; init; }
 
     /// <summary>Aprobación automática de la liquidación de compra.</summary>
     [JsonPropertyName("liquidacionCompraAprobacionAutomatica")]
-    public bool? PurchaseSettlementAutoApprove { get; init; }
+    public string? PurchaseSettlementAutoApprove { get; init; }
 
     /// <summary>Creación automática de la orden de compra.</summary>
     [JsonPropertyName("ordenCompraCreacionAutomatica")]
-    public bool? PurchaseOrderAutoCreate { get; init; }
+    public string? PurchaseOrderAutoCreate { get; init; }
 
     /// <summary>Aprobación automática de la orden de compra.</summary>
     [JsonPropertyName("ordenCompraAprobacionAutomatica")]
-    public bool? PurchaseOrderAutoApprove { get; init; }
+    public string? PurchaseOrderAutoApprove { get; init; }
 
     /// <summary>Si ningún campo trae valor: en ese caso el objeto no se envía.</summary>
     [JsonIgnore]
     public bool IsEmpty => this == new Ort06Budget();
 }
 
-/// <summary>Línea de carga de la cabecera.</summary>
+/// <summary>Línea de carga de la orden.</summary>
 public sealed record Ort06Cargo
 {
     /// <summary>Nombre: «Contenedor {tipo y clase ISO}» (sin «Lleno» ni «Vacío», D-052).</summary>
@@ -263,8 +261,8 @@ public sealed record Ort06Pickup
     [JsonPropertyName("localRecojoLatitud")]
     public required string Latitude { get; init; }
 
-    /// <summary>Longitud: la tabla del PDF repite el atributo de la latitud y el ejemplo usa <c>ortRECLocalLongitud</c> (B-16, por confirmar).</summary>
-    [JsonPropertyName("ortRECLocalLongitud")]
+    /// <summary>Longitud: <c>localRecojoLongitud</c> en el Swagger, obligatoria (el ejemplo del PDF usaba <c>ortRECLocalLongitud</c>, B-16). «No soportado»; <c>0.0</c> (F-058).</summary>
+    [JsonPropertyName("localRecojoLongitud")]
     public required string Longitude { get; init; }
 
     /// <summary>Inicio de la ventana, <c>YYYY-MM-DDTHH:MM</c>.</summary>

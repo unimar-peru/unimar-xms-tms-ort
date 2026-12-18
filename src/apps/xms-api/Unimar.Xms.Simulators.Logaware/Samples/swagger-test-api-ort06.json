@@ -1,0 +1,898 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "Logaware Web Api",
+    "description": "ASP.NET Core Web API",
+    "contact": {
+      "name": "Logaware",
+      "url": "https://www.logaware.com/"
+    },
+    "version": "v1"
+  },
+  "servers": [
+    {
+      "url": "/test-api"
+    }
+  ],
+  "paths": {
+    "/api/TransportOrder/TransportOrder-06": {
+      "post": {
+        "tags": [
+          "TransportOrder"
+        ],
+        "operationId": "TransportOrder-06",
+        "requestBody": {
+          "content": {
+            "application/json-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransportOrderTransportOperation.TransportOrderTransportOperationCriteriaModel"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransportOrderTransportOperation.TransportOrderTransportOperationCriteriaModel"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransportOrderTransportOperation.TransportOrderTransportOperationCriteriaModel"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransportOrderTransportOperation.TransportOrderTransportOperationCriteriaModel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Responses.SuccessResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Responses.SuccessResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Responses.SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Responses.ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Responses.ErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Responses.ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Responses.ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "isSuccess": {
+            "type": "boolean",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "Responses.SuccessResponse": {
+        "type": "object",
+        "properties": {
+          "isSuccess": {
+            "type": "boolean",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderAssetClasificationCriteriaModel": {
+        "type": "object",
+        "properties": {
+          "clasificacionVehicular": {
+            "maxLength": 50,
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderTransportOperation.CargoDistributionCriteriaModel": {
+        "required": [
+          "cantidad",
+          "nombre",
+          "peso",
+          "volumen"
+        ],
+        "type": "object",
+        "properties": {
+          "nombre": {
+            "maxLength": 60,
+            "type": "string"
+          },
+          "cantidad": {
+            "maximum": 999999.99,
+            "minimum": 0.1,
+            "type": "number",
+            "format": "double"
+          },
+          "peso": {
+            "maximum": 999999.99,
+            "minimum": 0.1,
+            "type": "number",
+            "format": "double"
+          },
+          "volumen": {
+            "maximum": 999999.99,
+            "minimum": 0.01,
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderTransportOperation.PackageCriteriaModel": {
+        "required": [
+          "etiqueta",
+          "tipoUnidad"
+        ],
+        "type": "object",
+        "properties": {
+          "etiqueta": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "tipoUnidad": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "peso": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "volumen": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "largo": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "ancho": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "alto": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "sigla": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "serie": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "precintoA": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "precintoB": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "fragil": {
+            "maxLength": 5,
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderTransportOperation.TransportOrderAdditionalDataCriteriaModel": {
+        "type": "object",
+        "properties": {
+          "dato01": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato02": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato03": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato04": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato05": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato06": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato07": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato08": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato09": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato10": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato11": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato12": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato13": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato14": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato15": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato16": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato17": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato18": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato19": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          },
+          "dato20": {
+            "maxLength": 200,
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderTransportOperation.TransportOrderBudgetCriteriaModel": {
+        "required": [
+          "presupuestoMonedaAbreviatura"
+        ],
+        "type": "object",
+        "properties": {
+          "presupuestoMonedaAbreviatura": {
+            "type": "string"
+          },
+          "presupuestoNotas": {
+            "type": "string",
+            "nullable": true
+          },
+          "liquidacionVentaCreacionAutomatica": {
+            "type": "string",
+            "nullable": true
+          },
+          "liquidacionVentaAprobacionAutomatica": {
+            "type": "string",
+            "nullable": true
+          },
+          "ordenVentaCreacionAutomatica": {
+            "type": "string",
+            "nullable": true
+          },
+          "ordenVentaAprobacionAutomatica": {
+            "type": "string",
+            "nullable": true
+          },
+          "liquidacionCompraCreacionAutomatica": {
+            "type": "string",
+            "nullable": true
+          },
+          "liquidacionCompraAprobacionAutomatica": {
+            "type": "string",
+            "nullable": true
+          },
+          "ordenCompraCreacionAutomatica": {
+            "type": "string",
+            "nullable": true
+          },
+          "ordenCompraAprobacionAutomatica": {
+            "type": "string",
+            "nullable": true
+          },
+          "presupuestoVenta": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransportOrderTransportOperation.TransportOrderBudgetSaleServiceCriteriaModel"
+            },
+            "nullable": true
+          },
+          "presupuestoCompra": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransportOrderTransportOperation.TransportOrderBudgetPurchaseServiceCriteriaModel"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderTransportOperation.TransportOrderBudgetPurchaseServiceCriteriaModel": {
+        "required": [
+          "servicioCompraCodigo"
+        ],
+        "type": "object",
+        "properties": {
+          "servicioCompraNombre": {
+            "maxLength": 60,
+            "type": "string",
+            "nullable": true
+          },
+          "servicioCompraCodigo": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "parametro": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "servicioUndMedidaAbreviatura": {
+            "type": "string",
+            "nullable": true
+          },
+          "servicioCompraCantidad": {
+            "type": "number",
+            "format": "double"
+          },
+          "servicioCompraValorUnitario": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderTransportOperation.TransportOrderBudgetSaleServiceCriteriaModel": {
+        "required": [
+          "servicioVentaCodigo"
+        ],
+        "type": "object",
+        "properties": {
+          "servicioVentaNombre": {
+            "maxLength": 60,
+            "type": "string",
+            "nullable": true
+          },
+          "servicioVentaCodigo": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "parametro": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "servicioUndMedidaAbreviatura": {
+            "type": "string",
+            "nullable": true
+          },
+          "servicioVentaCantidad": {
+            "type": "number",
+            "format": "double"
+          },
+          "servicioVentaValorUnitario": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderTransportOperation.TransportOrderTransportOperationCriteriaModel": {
+        "required": [
+          "categoriaCargaCodigoERP",
+          "categoriaCargaNombre",
+          "centroCostoCodigo",
+          "clienteDctoIdentidadNumero",
+          "entregaTotalUnViaje",
+          "ftlltl",
+          "prioridadNombre",
+          "puntoaPunto",
+          "tipoCargaCodigoERP",
+          "tipoCargaNombre",
+          "valor"
+        ],
+        "type": "object",
+        "properties": {
+          "clienteDctoIdentidadNumero": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "erpCodigo": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "transportistaDctoIdentidadNumero": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "dctoReferenciaA": {
+            "type": "string",
+            "nullable": true
+          },
+          "dctoReferenciaB": {
+            "type": "string",
+            "nullable": true
+          },
+          "aireAcondicionado": {
+            "type": "boolean"
+          },
+          "temperatura": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "ftlltl": {
+            "maxLength": 1,
+            "minLength": 1,
+            "type": "string"
+          },
+          "valor": {
+            "maximum": 999999999.99,
+            "minimum": 1,
+            "type": "number",
+            "format": "double"
+          },
+          "categoriaCargaCodigoERP": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "categoriaCargaNombre": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "tipoCargaCodigoERP": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "tipoCargaNombre": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "tipoServicioNombre": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "prioridadNombre": {
+            "type": "string"
+          },
+          "contratoClienteGUID": {
+            "maxLength": 36,
+            "type": "string",
+            "nullable": true
+          },
+          "centroCostoCodigo": {
+            "maxLength": 30,
+            "type": "string"
+          },
+          "contactoNombre": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "encargadoNroIdentificacion": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "contactoMail": {
+            "maxLength": 60,
+            "type": "string",
+            "format": "email",
+            "nullable": true
+          },
+          "contactoCelular": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "puntoaPunto": {
+            "type": "boolean"
+          },
+          "entregaTotalUnViaje": {
+            "type": "boolean"
+          },
+          "fechaInicioReq": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fechaFinReq": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "notas": {
+            "type": "string",
+            "nullable": true
+          },
+          "evento": {
+            "type": "string",
+            "nullable": true
+          },
+          "presupuesto": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransportOrderTransportOperation.TransportOrderBudgetCriteriaModel"
+            },
+            "nullable": true
+          },
+          "clasificacionActivo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransportOrderAssetClasificationCriteriaModel"
+            },
+            "nullable": true
+          },
+          "cargas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransportOrderTransportOperation.TranstOrderCargoCriteriaModel"
+            },
+            "nullable": true
+          },
+          "localRecojos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransportOrderTransportOperation.TranstOrderPickupCriteriaModel"
+            },
+            "nullable": true
+          },
+          "lugarEntregas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransportOrderTransportOperation.TranstOrderDeliveryCriteriaModel"
+            },
+            "nullable": true
+          },
+          "planes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransportOrderTransportOperation.TranstOperationCargoDistributionCriteriaModel"
+            },
+            "nullable": true
+          },
+          "paquetes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransportOrderTransportOperation.PackageCriteriaModel"
+            },
+            "nullable": true
+          },
+          "datosAdicionales": {
+            "$ref": "#/components/schemas/TransportOrderTransportOperation.TransportOrderAdditionalDataCriteriaModel"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderTransportOperation.TranstOperationCargoDistributionCriteriaModel": {
+        "required": [
+          "localEntregaNombre",
+          "localEntregaVentanaHorariaFin",
+          "localEntregaVentanaHorariaInicio",
+          "localRecojoNombre",
+          "localRecojoVentanaHorariaFin",
+          "localRecojoVentanaHorariaInicio"
+        ],
+        "type": "object",
+        "properties": {
+          "localRecojoNombre": {
+            "maxLength": 60,
+            "type": "string"
+          },
+          "localRecojoVentanaHorariaInicio": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "localRecojoVentanaHorariaFin": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "localEntregaNombre": {
+            "maxLength": 60,
+            "type": "string"
+          },
+          "localEntregaVentanaHorariaInicio": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "localEntregaVentanaHorariaFin": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cargas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransportOrderTransportOperation.CargoDistributionCriteriaModel"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderTransportOperation.TranstOrderCargoCriteriaModel": {
+        "required": [
+          "cantidad",
+          "nombre",
+          "peso",
+          "undCantidadNombre",
+          "volumen"
+        ],
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "maxLength": 15,
+            "type": "string",
+            "nullable": true
+          },
+          "nombre": {
+            "maxLength": 60,
+            "type": "string"
+          },
+          "dctoRef": {
+            "type": "string",
+            "nullable": true
+          },
+          "undCantidadNombre": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "cantidad": {
+            "maximum": 999999.99,
+            "minimum": 0.1,
+            "type": "number",
+            "format": "double"
+          },
+          "peso": {
+            "maximum": 999999.99,
+            "minimum": 0.1,
+            "type": "number",
+            "format": "double"
+          },
+          "largo": {
+            "type": "number",
+            "format": "double"
+          },
+          "ancho": {
+            "type": "number",
+            "format": "double"
+          },
+          "altura": {
+            "type": "number",
+            "format": "double"
+          },
+          "volumen": {
+            "maximum": 999999.99,
+            "minimum": 0.01,
+            "type": "number",
+            "format": "double"
+          },
+          "notas": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderTransportOperation.TranstOrderDeliveryCriteriaModel": {
+        "required": [
+          "localEntregaDireccion",
+          "localEntregaLatitud",
+          "localEntregaLongitud",
+          "localEntregaNombre",
+          "localEntregaUbigeo",
+          "ventanaHorariaFin",
+          "ventanaHorariaInicio"
+        ],
+        "type": "object",
+        "properties": {
+          "localEntregaNombre": {
+            "maxLength": 60,
+            "type": "string"
+          },
+          "localEntregaCodigo": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "localEntregaDireccion": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "localEntregaUbigeo": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "localEntregaLatitud": {
+            "maxLength": 25,
+            "type": "string"
+          },
+          "localEntregaLongitud": {
+            "maxLength": 25,
+            "type": "string"
+          },
+          "ventanaHorariaInicio": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ventanaHorariaFin": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "contactoNombre": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "contactoMail": {
+            "maxLength": 60,
+            "type": "string",
+            "nullable": true
+          },
+          "contactoCelular": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransportOrderTransportOperation.TranstOrderPickupCriteriaModel": {
+        "required": [
+          "localRecojoDireccion",
+          "localRecojoLatitud",
+          "localRecojoLongitud",
+          "localRecojoNombre",
+          "localRecojoUbigeo",
+          "ventanaHorariaFin",
+          "ventanaHorariaInicio"
+        ],
+        "type": "object",
+        "properties": {
+          "localRecojoNombre": {
+            "maxLength": 60,
+            "type": "string"
+          },
+          "localRecojoCodigo": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "localRecojoDireccion": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "localRecojoUbigeo": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "localRecojoLatitud": {
+            "maxLength": 25,
+            "type": "string"
+          },
+          "localRecojoLongitud": {
+            "maxLength": 25,
+            "type": "string"
+          },
+          "ventanaHorariaInicio": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ventanaHorariaFin": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "contactoNombre": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          },
+          "contactoMail": {
+            "maxLength": 60,
+            "type": "string",
+            "nullable": true
+          },
+          "contactoCelular": {
+            "maxLength": 20,
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

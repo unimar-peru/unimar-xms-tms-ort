@@ -40,4 +40,10 @@ public sealed record LogawareRuntime(AdapterCode Adapter, LogawareOptions Option
 
     /// <summary>Manejador HTTP; <c>null</c> usa uno de producción con reciclaje de conexiones. Lo reemplazan las pruebas.</summary>
     public HttpMessageHandler? Handler { get; init; }
+
+    /// <summary>
+    /// Las URL absolutas de LOGAWARE (API con su prefijo y LO-01) según <see cref="Options"/>. Se calculan al pedirlas, así que
+    /// siguen a las opciones de esta instancia también tras un <c>with</c>; solo se piden con la configuración ya validada.
+    /// </summary>
+    public LogawareRoutes Routes => new(Options);
 }

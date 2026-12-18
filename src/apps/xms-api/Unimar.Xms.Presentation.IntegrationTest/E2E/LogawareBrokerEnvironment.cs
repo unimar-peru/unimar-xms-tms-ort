@@ -18,7 +18,7 @@ namespace Unimar.Xms.Presentation.IntegrationTest.E2E;
 public sealed record LogawareLimits(double PermitsPerSecond, int Burst, TimeSpan MaxWait, TimeSpan HandlerTimeout);
 
 /// <summary>El host de XMS con <c>LGW-ORT-06</c> encendido contra el simulador de LOGAWARE, con esperas y circuito cortos.</summary>
-public sealed class LogawareHostFactory(string bootstrapServers, string connectionString, string simulatorUrl, LogawareLimits? limits = null) : XmsHostFactory(bootstrapServers, connectionString)
+public sealed class LogawareHostFactory(string bootstrapServers, string connectionString, RunningSimulator simulator, LogawareLimits? limits = null) : XmsHostFactory(bootstrapServers, connectionString)
 {
     public const int RateLimitPerSecond = 10;
     public const int RateLimitBurst = 3;
@@ -31,7 +31,9 @@ public sealed class LogawareHostFactory(string bootstrapServers, string connecti
     protected override IReadOnlyDictionary<string, string> AdapterSettings() => new Dictionary<string, string>
     {
         ["Xms:Adapters:LGW-ORT-06:Enabled"] = "true",
-        ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = simulatorUrl,
+        // Como en LOGAWARE: las APIs bajo /test-api y LO-01 en su propia URL.
+        ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = simulator.ApiBaseUrl,
+        ["Xms:Adapters:LGW-ORT-06:LoginUrl"] = simulator.LoginUrl,
         ["Xms:Adapters:LGW-ORT-06:CallTimeout"] = "00:00:05",
         // El breaker mide llamadas HTTP reales: sesión, CLI-01 y PRO-01 sin caché (PRO-01 solo si la orden trae transportista) y ORT-06. Con 4 de muestra mínima, un solo 5xx no abre el
         // circuito (la orden que se recupera sigue acertando) y tres intentos fallidos seguidos sí.
@@ -65,6 +67,7 @@ public class LogawareBrokerEnvironment : BrokerEnvironment
     public const string LogawareDeadLetterTopic = "dlq.xms-lgw-ort-06";
     public const string UserVariable = "XMS_LGW_USER";
     public const string PasswordVariable = "XMS_LGW_PASSWORD";
+    public const string CompanyVariable = "XMS_LGW_COMPANY";
 
     private readonly ConcurrentDictionary<string, int> _openTransactionsWhenCalled = new(StringComparer.Ordinal);
 
@@ -95,10 +98,13 @@ public class LogawareBrokerEnvironment : BrokerEnvironment
 
     public override async ValueTask InitializeAsync()
     {
-        Simulator = await RunningSimulator.StartAsync(new SimulatorOptions { LateDelay = TimeSpan.FromMilliseconds(200), RetryAfter = TimeSpan.FromSeconds(2), OnOrderReceived = SampleOpenTransactionsAsync });
+        // Con el número de ORT en data.numero: el acuse lo lleva y las pruebas lo comparan con el del simulador; la aceptación
+        // documentada (solo isSuccess) la ejerce el escenario NONUM.
+        Simulator = await RunningSimulator.StartAsync(new SimulatorOptions { LateDelay = TimeSpan.FromMilliseconds(200), RetryAfter = TimeSpan.FromSeconds(2), OnOrderReceived = SampleOpenTransactionsAsync, OrtNumberInReply = true });
         // Las credenciales llegan por referencia (env:), como en producción; el simulador solo acepta estas, de prueba.
         Environment.SetEnvironmentVariable(UserVariable, "simulador");
         Environment.SetEnvironmentVariable(PasswordVariable, "simulador");
+        Environment.SetEnvironmentVariable(CompanyVariable, "UNITST");
         await base.InitializeAsync();
     }
 
@@ -108,7 +114,7 @@ public class LogawareBrokerEnvironment : BrokerEnvironment
         await Simulator.DisposeAsync();
     }
 
-    protected override XmsHostFactory CreateHost() => new LogawareHostFactory(BootstrapServers, ConnectionString, Simulator.BaseUrl);
+    protected override XmsHostFactory CreateHost() => new LogawareHostFactory(BootstrapServers, ConnectionString, Simulator);
 
     protected override async Task SeedAsync()
     {
@@ -132,7 +138,7 @@ public sealed class LogawareWaitExhaustedBrokerEnvironment : LogawareBrokerEnvir
 {
     public static readonly LogawareLimits Limits = new(PermitsPerSecond: 2, Burst: 1, MaxWait: TimeSpan.FromMilliseconds(300), HandlerTimeout: TimeSpan.FromSeconds(20));
 
-    protected override XmsHostFactory CreateHost() => new LogawareHostFactory(BootstrapServers, ConnectionString, Simulator.BaseUrl, Limits);
+    protected override XmsHostFactory CreateHost() => new LogawareHostFactory(BootstrapServers, ConnectionString, Simulator, Limits);
 }
 
 // Sin paralelismo: esta colección agota a propósito la espera del limitador y el Meter de XmsTelemetry es estático y compartido por todos los

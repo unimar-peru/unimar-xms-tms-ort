@@ -3,23 +3,19 @@ using System.Text.Json;
 namespace Unimar.Xms.Simulators.Logaware;
 
 /// <summary>
-/// ORT-06 del simulador: valida contra el PDF v3 (<see cref="OrtContract"/>), aplica el escenario que pide el <c>erpCodigo</c> y
-/// guarda la orden con upsert por <c>erpCodigo</c>: reenviar la misma clave actualiza y no crea otra orden.
+/// ORT-06 del simulador: recibe la orden <b>plana</b> del Swagger, aplica el escenario que pide el <c>erpCodigo</c>, la valida contra el
+/// esquema (<see cref="OrtContract"/>) y la guarda con upsert por <c>erpCodigo</c>: reenviar la misma clave actualiza y no crea otra orden.
 /// </summary>
 internal static class OrderHandler
 {
     public static async Task<IResult> HandleAsync(SimCall call, CancellationToken cancellationToken)
     {
-        if (call.Body is not { ValueKind: JsonValueKind.Object } root
-            || !root.TryGetProperty("cabecera", out var headers)
-            || headers.ValueKind != JsonValueKind.Array
-            || headers.GetArrayLength() == 0)
+        if (call.Body is not { ValueKind: JsonValueKind.Object } root)
         {
-            return Replies.Error(StatusCodes.Status400BadRequest, "cabecera: debe traer al menos un elemento.");
+            return Replies.Error(StatusCodes.Status400BadRequest, "El cuerpo debe ser una orden JSON plana.");
         }
 
-        var header = headers[0];
-        var erp = header.TryGetProperty("erpCodigo", out var value) ? value.GetString() : null;
+        var erp = Erp(root);
         var scenario = Scenarios.Of(erp);
         if (erp is not null)
         {
@@ -36,15 +32,28 @@ internal static class OrderHandler
             return failure;
         }
 
-        var errors = OrtContract.Check(header);
+        var errors = OrtContract.Check(root, call.Options.CancelRequiresFullOrder);
+        if (call.Options.RequireContactMail && !OrtContract.IsCancel(root) && !HasText(root, "contactoMail"))
+        {
+            errors.Add(ContactMailRequired);
+        }
         return errors.Count > 0
             ? Replies.Error(StatusCodes.Status400BadRequest, [.. errors])
-            : Apply(scenario, header, call.State);
+            : Apply(scenario, root, call);
     }
+
+    /// <summary>El texto con que LOGAWARE rechazó una orden sin correo de contacto (prueba real del 2026-12-18).</summary>
+    public const string ContactMailRequired = "El campo 'Correo de contacto' no tiene un formato válido.";
+
+    private static bool HasText(JsonElement order, string name) =>
+        order.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString());
+
+    private static string? Erp(JsonElement order) =>
+        order.TryGetProperty("erpCodigo", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static async Task<IResult?> ScenarioFailureAsync(Scenario scenario, SimCall call, CancellationToken cancellationToken)
     {
-        var erp = call.Body?.GetProperty("cabecera")[0].GetProperty("erpCodigo").GetString() ?? string.Empty;
+        var erp = call.Body is { } body ? Erp(body) ?? string.Empty : string.Empty;
         switch (scenario)
         {
             case Scenario.Unauthorized:
@@ -65,16 +74,17 @@ internal static class OrderHandler
             case Scenario.Garbage:
                 return Results.Text("<html>no es JSON</html>", "text/html");
             case Scenario.Reject:
-                return Results.Json(new { resultado = false, errores = new[] { "Dato obligatorio no válido: rechazo de negocio simulado." } });
+                return Replies.Error(StatusCodes.Status200OK, "Dato obligatorio no válido: rechazo de negocio simulado.");
             default:
                 return null;
         }
     }
 
-    private static IResult Apply(Scenario scenario, JsonElement header, SimulatorState state)
+    private static IResult Apply(Scenario scenario, JsonElement body, SimCall call)
     {
-        var erp = header.GetProperty("erpCodigo").GetString()!;
-        var cancel = OrtContract.IsCancel(header);
+        var state = call.State;
+        var erp = body.GetProperty("erpCodigo").GetString()!;
+        var cancel = OrtContract.IsCancel(body);
         if (scenario == Scenario.Planned && (cancel || state.Find(erp) is not null))
         {
             return Replies.Error(StatusCodes.Status400BadRequest, "La orden ya está planificada y no admite cambios.");
@@ -83,15 +93,17 @@ internal static class OrderHandler
         if (cancel)
         {
             return state.Cancel(erp) is { } cancelled
-                ? Results.Json(new { resultado = true, numero = cancelled.Number, errores = Array.Empty<string>() })
+                ? Acceptance(cancelled.Number, call.Options.OrtNumberInReply)
                 : Replies.Error(StatusCodes.Status400BadRequest, "La orden no existe.");
         }
 
         var order = state.Upsert(erp);
-        return scenario == Scenario.AcceptWithoutNumber
-            ? Results.Json(new { resultado = true, errores = Array.Empty<string>() })
-            : Results.Json(new { resultado = true, numero = order.Number, errores = Array.Empty<string>() });
+        return Acceptance(order.Number, call.Options.OrtNumberInReply && scenario != Scenario.AcceptWithoutNumber);
     }
+
+    // El Swagger documenta la aceptación como {"isSuccess": true}; el n.° en data.numero solo si se pide (pregunta abierta a LOGAWARE).
+    private static IResult Acceptance(string number, bool withNumber) =>
+        withNumber ? Replies.Ok(new { numero = number }) : Replies.Accepted();
 }
 
 /// <summary>HTTP 429 con <c>Retry-After</c> en segundos o como fecha HTTP, según el simulador.</summary>
@@ -107,7 +119,7 @@ internal sealed class TooManyRequestsResult(SimulatorOptions options, DateTimeOf
                 : ((int)Math.Ceiling(options.RetryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        await Results.Json(new { resultado = false, errores = new[] { "Demasiadas llamadas: se excedió el límite simulado." } }, statusCode: StatusCodes.Status429TooManyRequests)
+        await Replies.Error(StatusCodes.Status429TooManyRequests, "Demasiadas llamadas: se excedió el límite simulado.")
             .ExecuteAsync(httpContext).ConfigureAwait(false);
     }
 }

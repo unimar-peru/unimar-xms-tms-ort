@@ -17,13 +17,15 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         Xms:
           Adapters:
             LGW-ORT-06:
-              BaseUrl: "http://localhost:18080"
+              BaseUrl: "http://localhost:18080/test-api"
+              LoginUrl: "http://localhost:18080/lms-mobile/api/LoginWebAPI"
               Credentials:
                 UsernameRef: "env:XMS_LGW_USER"
                 PasswordRef: "file:/run/secrets/xms-lgw-password"
-              TokenPlacement: BodyField
+                CompanyCodeRef: "env:XMS_LGW_COMPANY"
               Session:
                 RenewAfter: "00:12:00"
+                RejectedLoginCooldown: "00:05:00"
               WindowTolerance: "00:45:00"
               RateLimit:
                 PermitsPerSecond: 2.5
@@ -59,7 +61,8 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         settings.Enabled.Should().BeFalse("encenderlo es decisión del entorno, no del archivo");
         settings.CallTimeout.Should().Be(TimeSpan.FromSeconds(30));
         options.BaseUrl.Should().BeEmpty("la URL del TMS la pone el entorno");
-        options.Problems().Should().ContainSingle().Which.Should().Contain("BaseUrl");
+        options.LoginUrl.Should().BeEmpty("la URL de LO-01 también la pone el entorno, nunca la real por omisión");
+        options.Problems().Should().HaveCount(2).And.Contain(p => p.StartsWith("BaseUrl", StringComparison.Ordinal)).And.Contain(p => p.StartsWith("LoginUrl", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -70,6 +73,7 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         SecretReference.IsReference(options.Credentials.UsernameRef).Should().BeTrue();
         SecretReference.IsReference(options.Credentials.PasswordRef).Should().BeTrue();
         options.Credentials.PasswordRef.Should().StartWith("env:");
+        options.Credentials.CompanyCodeRef.Should().Be("env:XMS_LGW_COMPANY", "el código de compañía (UNITST en pruebas) lo pone el entorno");
     }
 
     [Fact]
@@ -77,16 +81,22 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
     {
         var configuration = new ConfigurationBuilder()
             .AddXmsAdapterFiles(Path.Combine(AppContext.BaseDirectory, "config", "adapters"))
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = "https://tms.invalid" })
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = "https://tms.invalid/test-api",
+                ["Xms:Adapters:LGW-ORT-06:LoginUrl"] = "https://lms.tms.invalid/lms-mobile/api/LoginWebAPI",
+            })
             .Build();
 
         var options = Bind(configuration);
 
         options.Problems().Should().BeEmpty();
-        options.Session.RenewAfter.Should().Be(TimeSpan.FromMinutes(15), "renovación proactiva a los 15 de los 20 minutos (propuesta)");
+        options.Session.RenewAfter.Should().Be(TimeSpan.FromMinutes(15), "renovación si no se puede leer el exp del token de 30 minutos (propuesta)");
+        options.Session.RejectedLoginCooldown.Should().Be(TimeSpan.FromMinutes(15), "enfriamiento tras un rechazo de credenciales (propuesta)");
         options.CustomerCacheTtl.Should().Be(TimeSpan.FromDays(1), "caché diaria de CLI-01 (R-09)");
         options.CarrierCacheTtl.Should().Be(TimeSpan.FromDays(1), "caché diaria de PRO-01 (D-061)");
-        options.Endpoints.Carrier.Should().Be("/api/Provider/Provider-01");
+        options.Endpoints.Customer.Should().Be("/api/Client/Client-01", "ruta del Swagger");
+        options.Endpoints.Carrier.Should().Be("/api/Supplier/Supplier-01", "ruta del Swagger");
         options.WindowTolerance.Should().Be(TimeSpan.FromMinutes(60));
         options.Defaults.Priority.Should().Be("BAJA");
         options.Endpoints.TransportOrder.Should().Be("/api/TransportOrder/TransportOrder-06");
@@ -106,9 +116,11 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         File.WriteAllText(Path.Combine(_directory, "LGW-ORT-06.yaml"), Yaml);
         var options = Bind(new ConfigurationBuilder().AddXmsAdapterFiles(_directory).Build());
 
-        options.BaseUrl.Should().Be("http://localhost:18080");
-        options.TokenPlacement.Should().Be(TokenPlacement.BodyField);
+        options.BaseUrl.Should().Be("http://localhost:18080/test-api");
+        options.LoginUrl.Should().Be("http://localhost:18080/lms-mobile/api/LoginWebAPI");
+        options.Credentials.CompanyCodeRef.Should().Be("env:XMS_LGW_COMPANY");
         options.Session.RenewAfter.Should().Be(TimeSpan.FromMinutes(12));
+        options.Session.RejectedLoginCooldown.Should().Be(TimeSpan.FromMinutes(5));
         options.WindowTolerance.Should().Be(TimeSpan.FromMinutes(45));
         options.Defaults.Priority.Should().Be("MEDIA");
         options.Credentials.PasswordRef.Should().Be("file:/run/secrets/xms-lgw-password");
@@ -142,6 +154,7 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = "https://tms.invalid",
+                ["Xms:Adapters:LGW-ORT-06:LoginUrl"] = "https://lms.tms.invalid/lms-mobile/api/LoginWebAPI",
                 ["Xms:Adapters:LGW-ORT-06:RateLimit:PermitsPerSecond"] = "0",
             })
             .Build();

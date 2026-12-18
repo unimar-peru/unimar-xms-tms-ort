@@ -49,15 +49,15 @@ public sealed class BreakerSamplingTest
     }
 
     private static LogawareTransport Transport(StubHandler handler, RecordingBreaker breaker, TimeSpan? timeout = null) =>
-        new(new HttpClient(handler) { BaseAddress = new Uri("http://stub.invalid") }, timeout ?? TimeSpan.FromSeconds(5), breaker);
+        new(new HttpClient(handler), timeout ?? TimeSpan.FromSeconds(5), breaker);
 
-    private static readonly LogawareCall Call = new(LogawareCalls.Customer, Kit.Adapter, "/clientes");
+    private static readonly LogawareCall Call = new(LogawareCalls.Customer, Kit.Adapter, HttpMethod.Get, new Uri("http://stub.invalid/test-api/clientes"));
 
     [Theory]
     [InlineData(HttpStatusCode.OK, 0)]
     [InlineData(HttpStatusCode.BadRequest, 0)]
-    [InlineData(HttpStatusCode.Forbidden, 0)]
-    [InlineData(HttpStatusCode.NotFound, 0)]
+    [InlineData(HttpStatusCode.Forbidden, 1)]
+    [InlineData(HttpStatusCode.NotFound, 1)]
     [InlineData(HttpStatusCode.RequestTimeout, 1)]
     [InlineData(HttpStatusCode.TooManyRequests, 1)]
     [InlineData(HttpStatusCode.InternalServerError, 1)]
@@ -66,7 +66,7 @@ public sealed class BreakerSamplingTest
     {
         var breaker = new RecordingBreaker();
 
-        var reply = await Transport(StubHandler.Json(status, "{}"), breaker).PostAsync(Call, new LogawareRequest("{}"), Cancel);
+        var reply = await Transport(StubHandler.Json(status, "{}"), breaker).SendAsync(Call, new LogawareRequest("{}"), Cancel);
 
         reply.Status.Should().Be((int)status);
         breaker.Samples.Should().Be(1);
@@ -83,16 +83,18 @@ public sealed class BreakerSamplingTest
     [InlineData("LGW-LO-01", HttpStatusCode.OK, 0)]
     [InlineData("LGW-LO-01", HttpStatusCode.Unauthorized, 1)]
     [InlineData("LGW-LO-01", HttpStatusCode.BadRequest, 1)]
-    [InlineData("LGW-CLI-01", HttpStatusCode.NotFound, 0)]
-    [InlineData("LGW-PRO-01", HttpStatusCode.NotFound, 0)]
-    [InlineData("LGW-PRO-01", HttpStatusCode.Forbidden, 0)]
+    [InlineData("LGW-CLI-01", HttpStatusCode.NotFound, 1)]
+    [InlineData("LGW-CLI-01", HttpStatusCode.OK, 0)]
+    [InlineData("LGW-PRO-01", HttpStatusCode.NotFound, 1)]
+    [InlineData("LGW-PRO-01", HttpStatusCode.Forbidden, 1)]
+    [InlineData("LGW-PRO-01", HttpStatusCode.BadRequest, 0)]
     [InlineData("LGW-PRO-01", HttpStatusCode.InternalServerError, 1)]
-    public async Task La_orden_y_el_inicio_de_sesion_cuentan_403_404_y_el_rechazo_de_credenciales_como_indisponibilidad(string code, HttpStatusCode status, int failures)
+    public async Task Toda_llamada_cuenta_403_404_y_el_rechazo_de_credenciales_como_indisponibilidad(string code, HttpStatusCode status, int failures)
     {
         var breaker = new RecordingBreaker();
-        var call = new LogawareCall(AdapterCode.Parse(code), Kit.Adapter, "/x");
+        var call = new LogawareCall(AdapterCode.Parse(code), Kit.Adapter, HttpMethod.Post, new Uri("http://stub.invalid/x"));
 
-        await Transport(StubHandler.Json(status, "{}"), breaker).PostAsync(call, new LogawareRequest("{}"), Cancel);
+        await Transport(StubHandler.Json(status, "{}"), breaker).SendAsync(call, new LogawareRequest("{}"), Cancel);
 
         breaker.Failures.Should().Be(failures);
     }
@@ -103,7 +105,7 @@ public sealed class BreakerSamplingTest
         var breaker = new RecordingBreaker();
         var handler = new StubHandler((_, _) => throw new HttpRequestException("sin ruta"));
 
-        var act = () => Transport(handler, breaker).PostAsync(Call, new LogawareRequest("{}"), Cancel);
+        var act = () => Transport(handler, breaker).SendAsync(Call, new LogawareRequest("{}"), Cancel);
 
         await act.Should().ThrowAsync<LogawareUnavailableException>().WithMessage("*no se pudo conectar*");
         breaker.Failures.Should().Be(1);
@@ -119,7 +121,7 @@ public sealed class BreakerSamplingTest
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
 
-        var act = () => Transport(handler, breaker, TimeSpan.FromMilliseconds(100)).PostAsync(Call, new LogawareRequest("{}"), Cancel);
+        var act = () => Transport(handler, breaker, TimeSpan.FromMilliseconds(100)).SendAsync(Call, new LogawareRequest("{}"), Cancel);
 
         await act.Should().ThrowAsync<LogawareUnavailableException>().WithMessage("*dentro del plazo*");
         breaker.Failures.Should().Be(1);
@@ -131,7 +133,7 @@ public sealed class BreakerSamplingTest
         var breaker = new RecordingBreaker { Open = true };
         var handler = StubHandler.Json(HttpStatusCode.OK, "{}");
 
-        var act = () => Transport(handler, breaker).PostAsync(Call, new LogawareRequest("{}"), Cancel);
+        var act = () => Transport(handler, breaker).SendAsync(Call, new LogawareRequest("{}"), Cancel);
 
         await act.Should().ThrowAsync<CircuitOpenException>();
         handler.Calls.Should().Be(0);
@@ -142,7 +144,7 @@ public sealed class BreakerSamplingTest
     {
         var breaker = new RecordingBreaker();
         var time = new ManualTimeProvider(Kit.T0);
-        var handler = StubHandler.Json(HttpStatusCode.OK, """{"resultado":true}""");
+        var handler = StubHandler.Json(HttpStatusCode.OK, Kit.Envelope(new[] { new { identificador = "20100412447" } }));
         var runtime = Kit.Runtime(Kit.Options("http://stub.invalid"), time);
         var transport = Transport(handler, breaker);
         var sessions = Kit.Sessions(transport, runtime);

@@ -188,7 +188,7 @@ public sealed class MapeoDeTercerosTest
         order.CarrierDocument.Should().BeNull();
         order.CarrierKey.Should().BeNull();
         catalog.PartyRequests.Should().ContainSingle().Which.Kind.Should().Be(PartyKind.Customer);
-        var header = JsonNode.Parse(Ort06Translator.Default.Translate(Samples.Request(JsonNode.Parse(JsonSerializer.Serialize(order, Ort06OrderDataReader.Options))!.AsObject())).Value.Body)!["cabecera"]![0]!.AsObject();
+        var header = JsonNode.Parse(Ort06Translator.Default.Translate(Samples.Request(JsonNode.Parse(JsonSerializer.Serialize(order, Ort06OrderDataReader.Options))!.AsObject())).Value.Body)!.AsObject();
         header.ContainsKey("transportistaDctoIdentidadNumero").Should().BeFalse();
     }
 
@@ -197,7 +197,7 @@ public sealed class MapeoDeTercerosTest
     {
         var order = await HomologateAsync(Samples.Data());
 
-        var header = JsonNode.Parse(Ort06Translator.Default.Translate(Samples.Request(JsonNode.Parse(JsonSerializer.Serialize(order, Ort06OrderDataReader.Options))!.AsObject())).Value.Body)!["cabecera"]![0]!.AsObject();
+        var header = JsonNode.Parse(Ort06Translator.Default.Translate(Samples.Request(JsonNode.Parse(JsonSerializer.Serialize(order, Ort06OrderDataReader.Options))!.AsObject())).Value.Body)!.AsObject();
 
         header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20100412447");
         header["transportistaDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671");
@@ -233,7 +233,7 @@ public sealed class MapeoDeTercerosTest
         catalog.EquivalenceQueries.Should().Be(0, "la anulación no homologa catálogos");
         catalog.LocationQueries.Should().Be(0);
         catalog.PartyRequests.Should().ContainSingle().Which.Kind.Should().Be(PartyKind.Customer);
-        var header = JsonNode.Parse(Ort06Translator.Default.Translate(result.Value).Value.Body)!["cabecera"]![0]!;
+        var header = JsonNode.Parse(Ort06Translator.Default.Translate(result.Value).Value.Body)!;
         header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671");
     }
 

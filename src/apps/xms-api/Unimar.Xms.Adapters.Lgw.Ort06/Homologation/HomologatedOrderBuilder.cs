@@ -71,7 +71,7 @@ public static class HomologatedOrderBuilder
             Expedient = TextNormalizer.Upper(data.Expedient),
             CustomerRuc = resolved.Parties.Customer.Mapping.TargetDocument,
             CustomerKey = resolved.Parties.Customer.Key,
-            Contact = Contact(data.Customer?.Contact),
+            Contact = Contact(data.Customer?.Contact) ?? DefaultContact(options.DefaultContact),
             CargoType = new CodeName(resolved.CargoType.TargetCode, resolved.CargoType.TargetName),
             CargoCategory = new CodeName(resolved.CargoCategory.TargetCode, resolved.CargoCategory.TargetName),
             ServiceTypeName = resolved.ServiceType?.TargetName,
@@ -101,14 +101,29 @@ public static class HomologatedOrderBuilder
         }),
     ];
 
-    private static Ort06Contact? Contact(Ort06Contact? contact) => contact is null
-        ? null
-        : new Ort06Contact
+    // El contacto de la orden, normalizado; si no trae ningún dato, null para que entre el contacto por omisión.
+    private static Ort06Contact? Contact(Ort06Contact? contact)
+    {
+        if (contact is null)
+        {
+            return null;
+        }
+
+        var normalized = new Ort06Contact
         {
             Name = TextNormalizer.Clean(contact.Name),
             Mail = TextNormalizer.Clean(contact.Mail),
             Mobile = TextNormalizer.Digits(contact.Mobile),
         };
+        return IsEmpty(normalized) ? null : normalized;
+    }
+
+    // LOGAWARE exige contactoMail en la práctica (prueba real del 2026-12-18): sin contacto en la orden viaja el configurado.
+    private static Ort06Contact? DefaultContact(Ort06DefaultContact? configured) =>
+        configured is null ? null : Contact(new Ort06Contact { Name = configured.Name, Mail = configured.Mail, Mobile = configured.Mobile });
+
+    private static bool IsEmpty(Ort06Contact contact) =>
+        string.IsNullOrEmpty(contact.Name) && string.IsNullOrEmpty(contact.Mail) && string.IsNullOrEmpty(contact.Mobile);
 
     private static TripWindows Windows(Ort06Appointments citas, TimeSpan tolerance) =>
         new(Window(citas.DepotPickup!, tolerance), Window(citas.Filling!, tolerance), Window(citas.PortEntry!, tolerance));

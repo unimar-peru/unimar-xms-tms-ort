@@ -5,8 +5,9 @@ using Unimar.Xms.Simulators.Logaware;
 namespace Unimar.Xms.Simulators.Logaware.Test;
 
 /// <summary>
-/// El contrato ejecutable contra el «Ejemplo de solicitud» de la versión actualizada del PDF v3 (v0.2): presupuesto como objeto,
-/// temperatura, transportista, <c>dctoRef</c> de la carga y <c>paquetes[]</c>.
+/// El contrato ejecutable contra el esquema del Swagger de LOGAWARE (extracto literal incrustado en el simulador): orden plana,
+/// listas <c>cargas</c>, <c>localRecojos</c>, <c>lugarEntregas</c> y <c>planes</c>, <c>presupuesto</c> como lista con indicadores de
+/// texto y moneda obligatoria, máximos y mínimos numéricos, y rechazo de todo campo que el Swagger no declara.
 /// </summary>
 public sealed class ContratoDeLaVersionActualizadaTest : IAsyncLifetime
 {
@@ -27,49 +28,74 @@ public sealed class ContratoDeLaVersionActualizadaTest : IAsyncLifetime
         await _simulator.DisposeAsync();
     }
 
-    private static JsonElement ExampleHeader() => JsonDocument.Parse(LogawareSimulatorApp.Example()).RootElement.GetProperty("cabecera")[0].Clone();
-
     [Fact]
-    public void El_ejemplo_actualizado_trae_los_campos_nuevos_de_la_v0_2()
+    public void El_extracto_incrustado_es_el_de_ORT_06_del_Swagger_de_test_api()
     {
-        var header = ExampleHeader();
+        var swagger = JsonDocument.Parse(OrtContract.Swagger()).RootElement;
 
-        header.TryGetProperty("temperatura", out _).Should().BeTrue();
-        header.TryGetProperty("transportistaDctoIdentidadNumero", out _).Should().BeTrue();
-        header.GetProperty("presupuesto").ValueKind.Should().Be(JsonValueKind.Object);
-        header.GetProperty("presupuesto").EnumerateObject().Should().HaveCount(10);
-        header.TryGetProperty("paquetes", out var packages).Should().BeTrue();
-        packages.GetArrayLength().Should().Be(1);
-        header.GetProperty("carga")[0].TryGetProperty("dctoRef", out _).Should().BeTrue();
-        header.TryGetProperty("presupuestoNotas", out _).Should().BeFalse("en la v0.2 las notas del presupuesto están dentro del objeto");
+        swagger.GetProperty("servers")[0].GetProperty("url").GetString().Should().Be("/test-api");
+        swagger.GetProperty("paths").GetProperty("/api/TransportOrder/TransportOrder-06").GetProperty("post").GetProperty("operationId").GetString().Should().Be("TransportOrder-06");
+        OrtContract.RequiredOf(OrtContract.RequestSchema).Should().BeEquivalentTo(
+            "categoriaCargaCodigoERP", "categoriaCargaNombre", "centroCostoCodigo", "clienteDctoIdentidadNumero", "entregaTotalUnViaje", "ftlltl",
+            "prioridadNombre", "puntoaPunto", "tipoCargaCodigoERP", "tipoCargaNombre", "valor");
+        OrtContract.PropertiesOf(OrtContract.RequestSchema).Should().Contain(["cargas", "localRecojos", "lugarEntregas", "planes", "presupuesto"])
+            .And.NotContain(["cabecera", "carga", "recojo", "entrega", "plan"]);
     }
 
     [Fact]
-    public void El_contrato_acepta_el_ejemplo_del_proveedor_tal_cual()
+    public void El_contrato_acepta_el_ejemplo_UNITST_tal_cual()
     {
-        OrtContract.Check(ExampleHeader()).Should().BeEmpty();
+        OrtContract.Check(JsonDocument.Parse(LogawareSimulatorApp.Example()).RootElement).Should().BeEmpty();
     }
 
     public static TheoryData<string, string, string> Faults => new()
     {
-        { "temperatura como texto", """{"temperatura":"fría"}""", "temperatura" },
-        { "temperatura que no cabe en NUMERIC(8,2)", """{"temperatura":1000000}""", "temperatura" },
-        { "presupuesto que no es un objeto", """{"presupuesto":"PEN"}""", "presupuesto: debe ser un objeto" },
-        { "moneda de cuatro letras", """{"presupuesto":{"presupuestoMonedaAbreviatura":"PENS"}}""", "presupuestoMonedaAbreviatura: excede 3" },
-        { "indicador que no es booleano", """{"presupuesto":{"ordenVentaCreacionAutomatica":"si"}}""", "ordenVentaCreacionAutomatica: debe ser booleano" },
-        { "transportista de 21 caracteres", """{"transportistaDctoIdentidadNumero":"123456789012345678901"}""", "transportistaDctoIdentidadNumero: excede 20" },
+        { "campo que no existe en el Swagger", """{"ortRECLocalLongitud":"0.0"}""", "ortRECLocalLongitud: no existe en el esquema de ORT-06." },
+        { "envoltorio del PDF v3", """{"cabecera":[]}""", "cabecera: no existe en el esquema de ORT-06." },
+        { "temperatura como texto", """{"temperatura":"fría"}""", "temperatura: debe ser numérico." },
+        { "presupuesto que no es una lista", """{"presupuesto":{"presupuestoMonedaAbreviatura":"PEN"}}""", "presupuesto: debe ser una lista." },
+        { "presupuesto sin moneda", """{"presupuesto":[{"ordenVentaCreacionAutomatica":"S"}]}""", "presupuesto[0].presupuestoMonedaAbreviatura: obligatorio." },
+        { "indicador que no es texto", """{"presupuesto":[{"presupuestoMonedaAbreviatura":"PEN","ordenVentaCreacionAutomatica":true}]}""", "presupuesto[0].ordenVentaCreacionAutomatica: debe ser texto." },
+        { "transportista de 21 caracteres", """{"transportistaDctoIdentidadNumero":"123456789012345678901"}""", "transportistaDctoIdentidadNumero: excede 20 caracteres." },
+        { "ftlltl vacío", """{"ftlltl":""}""", "ftlltl: obligatorio." },
+        { "booleano como texto", """{"puntoaPunto":"false"}""", "puntoaPunto: debe ser booleano." },
+        { "datosAdicionales con un dato que no existe", """{"datosAdicionales":{"dato21":"x"}}""", "datosAdicionales.dato21: no existe en el esquema de ORT-06." },
+        { "obligatorio nulo", """{"centroCostoCodigo":null}""", "centroCostoCodigo: obligatorio." },
     };
 
     [Theory]
     [MemberData(nameof(Faults))]
-    public async Task El_contrato_rechaza_lo_que_la_v0_2_define_mal(string caso, string patch, string expected)
+    public async Task El_simulador_rechaza_lo_que_el_Swagger_no_admite(string caso, string patch, string expected)
     {
         var token = await _client.LoginAsync();
 
-        var reply = await _client.OrderAsync(Orders.Valid("E-V02", header => Merge(header, patch)), token);
+        var reply = await _client.OrderAsync(Orders.Valid("E-SW", order => Merge(order, patch)), token);
 
         reply.Status.Should().Be(400, caso);
-        reply.Json.GetProperty("errores").EnumerateArray().Select(e => e.GetString()).Should().Contain(e => e!.Contains(expected), caso);
+        reply.Errors.Should().Contain(expected, caso);
+    }
+
+    [Fact]
+    public async Task El_simulador_rechaza_un_campo_que_no_existe_en_el_Swagger()
+    {
+        var token = await _client.LoginAsync();
+
+        var reply = await _client.OrderAsync(Orders.Valid("E-SW-X", order => order["campoInventado"] = "x"), token);
+
+        reply.Status.Should().Be(400);
+        reply.Errors.Should().ContainSingle().Which.Should().Be("campoInventado: no existe en el esquema de ORT-06.");
+    }
+
+    [Fact]
+    public async Task Una_carga_con_peso_por_encima_del_maximo_del_Swagger_se_rechaza()
+    {
+        var token = await _client.LoginAsync();
+
+        var reply = await _client.OrderAsync(Orders.Valid("E-SW-P", order =>
+            order["cargas"] = new object[] { new { nombre = "Contenedor 40RH", undCantidadNombre = "Contenedor", cantidad = 50, peso = 1_100_000, volumen = 134.6 } }), token);
+
+        reply.Status.Should().Be(400);
+        reply.Errors.Should().Contain("cargas[0].peso: mayor que el máximo 999999.99.");
     }
 
     [Fact]
@@ -77,33 +103,58 @@ public sealed class ContratoDeLaVersionActualizadaTest : IAsyncLifetime
     {
         var token = await _client.LoginAsync();
 
-        var reply = await _client.OrderAsync(Orders.Valid("E-V02-OK", header =>
+        var reply = await _client.OrderAsync(Orders.Valid("E-SW-OK", order =>
         {
-            Merge(header, """{"temperatura":-0.5,"transportistaDctoIdentidadNumero":"20512345671","presupuesto":{"presupuestoMonedaAbreviatura":"PEN","ordenVentaCreacionAutomatica":true}}""");
-            header["carga"] = new object[] { new { nombre = "Contenedor 40RH", dctoRef = "BKG123456", undCantidadNombre = "Contenedor", cantidad = 2, peso = 40000.5, volumen = 134.6 } };
+            Merge(order, """{"temperatura":-0.5,"aireAcondicionado":true,"transportistaDctoIdentidadNumero":"20601258481","presupuesto":[{"presupuestoMonedaAbreviatura":"PEN","ordenVentaCreacionAutomatica":"S"}],"datosAdicionales":{"dato01":"MSC"}}""");
+            order["cargas"] = new object[] { new { nombre = "Contenedor 40RH", dctoRef = "BKG123456", undCantidadNombre = "Contenedor", cantidad = 2, peso = 40000.5, volumen = 134.6 } };
         }), token);
 
-        reply.Status.Should().Be(200);
-        reply.Json.GetProperty("resultado").GetBoolean().Should().BeTrue();
+        reply.Status.Should().Be(200, reply.Body);
+        reply.Json.GetProperty("isSuccess").GetBoolean().Should().BeTrue();
     }
 
     [Fact]
-    public async Task Un_dctoRef_de_carga_de_21_caracteres_se_rechaza()
+    public void La_anulacion_es_laxa_por_omision_pero_no_admite_campos_desconocidos()
+    {
+        var cancel = JsonDocument.Parse("""{"clienteDctoIdentidadNumero":"20100412447","erpCodigo":"E-1","evento":"C","notas":"motivo"}""").RootElement;
+        var unknown = JsonDocument.Parse("""{"clienteDctoIdentidadNumero":"20100412447","erpCodigo":"E-1","evento":"C","motivo":"x"}""").RootElement;
+
+        OrtContract.Check(cancel).Should().BeEmpty("SUPUESTO: la anulación solo con clave, cliente y motivo");
+        OrtContract.Check(cancel, cancelRequiresFullOrder: true).Should().HaveCount(10, "el Swagger exige los 11 obligatorios y el cliente ya viene");
+        OrtContract.Check(unknown).Should().ContainSingle().Which.Should().Be("motivo: no existe en el esquema de ORT-06.");
+    }
+
+    [Fact]
+    public async Task Con_RequireContactMail_el_alta_sin_correo_de_contacto_se_rechaza_como_en_LOGAWARE()
+    {
+        _options.RequireContactMail = true;
+        var token = await _client.LoginAsync();
+
+        var without = await _client.OrderAsync(Orders.Valid("E-MAIL-1"), token);
+        var with = await _client.OrderAsync(Orders.Valid("E-MAIL-2", order => order["contactoMail"] = "operaciones@unimar.example"), token);
+
+        without.Status.Should().Be(400);
+        without.Errors.Should().Contain("El campo 'Correo de contacto' no tiene un formato válido.");
+        with.Status.Should().Be(200, with.Body);
+        (await _client.OrderAsync(Orders.Cancel("E-MAIL-2"), token)).Status.Should().Be(200, "la anulación no lo exige");
+    }
+
+    [Fact]
+    public async Task Un_correo_de_contacto_mal_formado_se_rechaza_por_el_formato_email_del_Swagger()
     {
         var token = await _client.LoginAsync();
 
-        var reply = await _client.OrderAsync(Orders.Valid("E-V02-REF", header =>
-            header["carga"] = new object[] { new { nombre = "Contenedor 40RH", dctoRef = new string('B', 21), undCantidadNombre = "Contenedor", cantidad = 2, peso = 1.5, volumen = 1.5 } }), token);
+        var reply = await _client.OrderAsync(Orders.Valid("E-MAIL-3", order => order["contactoMail"] = "no-es-correo"), token);
 
         reply.Status.Should().Be(400);
-        reply.Json.GetProperty("errores").EnumerateArray().Select(e => e.GetString()).Should().Contain(e => e!.Contains("dctoRef: excede 20", StringComparison.Ordinal));
+        reply.Errors.Should().Contain("contactoMail: formato de correo inválido.");
     }
 
-    private static void Merge(Dictionary<string, object?> header, string patch)
+    private static void Merge(Dictionary<string, object?> order, string patch)
     {
         foreach (var property in JsonDocument.Parse(patch).RootElement.EnumerateObject())
         {
-            header[property.Name] = property.Value.Clone();
+            order[property.Name] = property.Value.Clone();
         }
     }
 }

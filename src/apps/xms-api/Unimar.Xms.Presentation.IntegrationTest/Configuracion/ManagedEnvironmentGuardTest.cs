@@ -31,9 +31,11 @@ public sealed class ManagedEnvironmentGuardTest
     private static readonly Dictionary<string, string?> LogawareOn = new()
     {
         [$"{Section}:Enabled"] = "true",
-        [$"{Section}:BaseUrl"] = "https://api.logaware.example",
+        [$"{Section}:BaseUrl"] = "https://api.logaware.example/test-api",
+        [$"{Section}:LoginUrl"] = "https://lms.logaware.example/lms-mobile/api/LoginWebAPI",
         [$"{Section}:Credentials:UsernameRef"] = "env:XMS_LGW_USER",
         [$"{Section}:Credentials:PasswordRef"] = "env:XMS_LGW_PASSWORD",
+        [$"{Section}:Credentials:CompanyCodeRef"] = "env:XMS_LGW_COMPANY",
     };
 
     private static readonly EnvironmentFileSecretResolver AllSecrets = new(_ => "valor", _ => "valor");
@@ -110,12 +112,41 @@ public sealed class ManagedEnvironmentGuardTest
             .Should().ContainSingle().Which.Should().Contain("Falta").And.Contain("BaseUrl");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void LOGAWARE_encendido_sin_LoginUrl_se_rechaza(string? loginUrl)
+    {
+        Problems(Config(Complete, With(LogawareOn, $"{Section}:LoginUrl", loginUrl)), AllSecrets)
+            .Should().ContainSingle().Which.Should().Contain("Falta").And.Contain("LoginUrl");
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:18080/lms-mobile/api/LoginWebAPI")]
+    [InlineData("http://localhost:18080/lms-mobile/api/LoginWebAPI")]
+    [InlineData("http://host.docker.internal:18080/lms-mobile/api/LoginWebAPI")]
+    [InlineData("https://simulador-logaware.interno/lms-mobile/api/LoginWebAPI")]
+    public void LoginUrl_apuntando_a_la_propia_maquina_o_a_un_simulador_se_rechaza(string loginUrl)
+    {
+        Problems(Config(Complete, With(LogawareOn, $"{Section}:LoginUrl", loginUrl)), AllSecrets)
+            .Should().ContainSingle().Which.Should().Contain("LoginUrl").And.Contain("simulador");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("UNITST")]
+    public void Sin_CompanyCodeRef_o_con_el_valor_en_claro_se_rechaza(string? reference)
+    {
+        Problems(Config(Complete, With(LogawareOn, $"{Section}:Credentials:CompanyCodeRef", reference)), AllSecrets)
+            .Should().ContainSingle().Which.Should().Contain("Credentials:CompanyCodeRef").And.Contain("referencia").And.NotContain("UNITST");
+    }
+
     [Fact]
     public void Credenciales_de_LOGAWARE_que_no_resuelven_se_rechazan_sin_mostrar_valores()
     {
         var problems = Problems(Config(Complete, LogawareOn), NoSecrets);
 
-        problems.Should().HaveCount(2);
+        problems.Should().HaveCount(3, "usuario, clave y código de compañía");
         problems.Should().OnlyContain(problem => problem.Contains("no resuelve", StringComparison.Ordinal));
     }
 
@@ -191,6 +222,24 @@ public sealed class ManagedEnvironmentGuardTest
         var start = () => { _ = host.Server; };
 
         start.Should().Throw<StartupFailureException>().WithMessage("*BaseUrl*simulador*");
+    }
+
+    [Theory]
+    [InlineData("Uat")]
+    [InlineData("Production")]
+    public void El_host_real_de_Uat_y_Production_con_LoginUrl_local_no_arranca(string environment)
+    {
+        var extra = new Dictionary<string, string>
+        {
+            [$"{Section}:Enabled"] = "true",
+            [$"{Section}:BaseUrl"] = "https://api.logaware.example/test-api",
+            [$"{Section}:LoginUrl"] = "http://127.0.0.1:18080/lms-mobile/api/LoginWebAPI",
+        };
+        using var host = new ProductionHost(ProductionHost.PublicHost, extra, environment);
+
+        var start = () => { _ = host.Server; };
+
+        start.Should().Throw<StartupFailureException>().WithMessage($"*ASPNETCORE_ENVIRONMENT={environment}*LoginUrl*simulador*");
     }
 
     [Theory]

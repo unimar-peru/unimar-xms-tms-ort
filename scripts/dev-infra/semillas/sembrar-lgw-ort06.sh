@@ -15,7 +15,7 @@
 #   ANULADA       v1; el E2E la anula después por HTTP (D-058)      accepted y luego cancelled; la orden queda anulada («C»)
 #   RECHAZO       escenario REJECT                                  rechazada con los errores de LOGAWARE, sin reintento
 #   PLANIFICADA   alta v1 y cambio v2 sobre orden planificada       v1 aceptada, v2 rechazada (lgw.ort06.already_planned)
-#   SINNUMERO     escenario NONUM                                   aceptada sin n.° de ORT y alerta
+#   SINNUMERO     escenario NONUM                                   aceptada con ORT nula (respuesta documentada de ORT-06)
 #   UNAVEZ        escenario 500ONCE                                 falla técnica una vez y se recupera: aceptada
 #   LIMITE        escenario 429 (Retry-After de 1 s)                 429 una vez: el limitador pausa y la orden se acepta tras la pausa
 #   CAIDO         escenario 500                                     circuit breaker, acuse failed y DLQ por infraestructura
@@ -36,7 +36,7 @@
 #   LUGARBAJA     depósito dado de baja en la proyección de MDM     rechazada ort06.location.missing
 #   VALORLARGO    categoría cuyo nombre no cabe en LOGAWARE         rechazada ort06.contract.length
 #   SECA          carga seca sin transportista ni reefer            aceptada; sin aireAcondicionado, temperatura ni transportista (v0.2)
-#   BOOKINGLARGO  booking de más de 20 caracteres                   aceptada; carga[].dctoRef se omite (no cabe en STRING 20) y el booking
+#   BOOKINGLARGO  booking de más de 20 caracteres                   aceptada; cargas[].dctoRef se omite (no cabe en STRING 20) y el booking
 #                                                                   viaja completo en dctoReferenciaB
 #   IMPO          tipoOperacion IMPO (sin plantilla de tramos)      rechazada ort06.operation.unsupported, sin llamada (Factory, D-052)
 #   VENENO        cuerpo que no es JSON                             DLQ sin acuse (ilegible), sin bloquear la partición

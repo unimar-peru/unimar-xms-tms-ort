@@ -138,17 +138,17 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         var erp = LogawareSeeds.Erp("ACC");
         await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
         await ResultAsync(order);
-        var first = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0];
+        var first = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement;
 
         await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 2));
         await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 2);
-        var second = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0];
+        var second = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement;
 
-        first.GetProperty("recojo")[1].GetProperty("localRecojoNombre").GetString().Should().Be("PLANTA AGRO SUR");
-        first.GetProperty("recojo")[1].GetProperty("localRecojoDireccion").GetString().Should().Be("Km 12 Panamericana Sur, Lurín");
-        first.GetProperty("entrega")[1].GetProperty("localEntregaNombre").GetString().Should().Be("TERMINAL APM CALLAO");
-        second.GetProperty("recojo").GetRawText().Should().Be(first.GetProperty("recojo").GetRawText(), "CA-XMS-007: iguales en cada envío");
-        second.GetProperty("entrega").GetRawText().Should().Be(first.GetProperty("entrega").GetRawText());
+        first.GetProperty("localRecojos")[1].GetProperty("localRecojoNombre").GetString().Should().Be("PLANTA AGRO SUR");
+        first.GetProperty("localRecojos")[1].GetProperty("localRecojoDireccion").GetString().Should().Be("Km 12 Panamericana Sur, Lurín");
+        first.GetProperty("lugarEntregas")[1].GetProperty("localEntregaNombre").GetString().Should().Be("TERMINAL APM CALLAO");
+        second.GetProperty("localRecojos").GetRawText().Should().Be(first.GetProperty("localRecojos").GetRawText(), "CA-XMS-007: iguales en cada envío");
+        second.GetProperty("lugarEntregas").GetRawText().Should().Be(first.GetProperty("lugarEntregas").GetRawText());
     }
 
     [Fact]
@@ -342,16 +342,16 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, data)));
         await ResultAsync(order);
 
-        var header = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0];
+        var header = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement;
 
         header.TryGetProperty("aireAcondicionado", out _).Should().BeFalse();
         header.TryGetProperty("temperatura", out _).Should().BeFalse();
         header.TryGetProperty("transportistaDctoIdentidadNumero", out _).Should().BeFalse();
         header.TryGetProperty("paquetes", out _).Should().BeFalse("paquetes[] no se envía hasta que SIL capture contenedores individuales");
-        header.GetProperty("plan").GetArrayLength().Should().Be(2, "XMS arma siempre dos tramos");
-        header.GetProperty("plan")[0].GetProperty("localRecojoNombre").GetString().Should().Be("DEPOSITO TEMPORAL CALLAO");
-        header.GetProperty("plan")[1].GetProperty("localEntregaNombre").GetString().Should().Be("TERMINAL APM CALLAO");
-        header.GetProperty("carga")[0].GetProperty("nombre").GetString().Should().Be("Contenedor 40GP", "D-056: sin tipo reefer, la carga es seca");
+        header.GetProperty("planes").GetArrayLength().Should().Be(2, "XMS arma siempre dos tramos");
+        header.GetProperty("planes")[0].GetProperty("localRecojoNombre").GetString().Should().Be("DEPOSITO TEMPORAL CALLAO");
+        header.GetProperty("planes")[1].GetProperty("localEntregaNombre").GetString().Should().Be("TERMINAL APM CALLAO");
+        header.GetProperty("cargas")[0].GetProperty("nombre").GetString().Should().Be("Contenedor 40GP", "D-056: sin tipo reefer, la carga es seca");
     }
 
     [Fact]
@@ -363,7 +363,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
         await ResultAsync(order);
 
-        var header = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0];
+        var header = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement;
 
         header.GetProperty("aireAcondicionado").GetBoolean().Should().BeTrue("el contenedor 40RH es reefer (D-056)");
         header.TryGetProperty("temperatura", out _).Should().BeFalse("ServiceOrderSent no trae la temperatura reefer (D-056, G-031)");
@@ -385,7 +385,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
 
         Header(await ResultAsync(order), "ce_type").Should().Be(TmsOrderAcknowledgementContract.AcceptedType);
 
-        var header = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0];
+        var header = JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement;
         header.GetProperty("clienteDctoIdentidadNumero").GetString().Should().Be("20512345671", "el RUC de LOGAWARE de CLI-000245 (D-061)");
         header.GetProperty("transportistaDctoIdentidadNumero").GetString().Should().Be("20512345671", "el documento de LOGAWARE de TRA-0001, comprobado en PRO-01");
     }
@@ -401,7 +401,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
 
         Header(await ResultAsync(order), "ce_type").Should().Be(TmsOrderAcknowledgementContract.AcceptedType);
 
-        JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("cabecera")[0]
+        JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement
             .GetProperty("clienteDctoIdentidadNumero").GetString().Should().Be("20512345671", "la fila solo con RUC del cliente");
     }
 
@@ -494,7 +494,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
     }
 
     [Fact]
-    public async Task Una_aceptacion_sin_numero_de_ORT_se_publica_igual_y_se_alerta_a_soporte()
+    public async Task Una_aceptacion_sin_numero_de_ORT_se_publica_igual_con_ORT_nula_y_se_cuenta()
     {
         Require();
         var alerts = 0;
@@ -522,7 +522,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         Body(ack).TryGetProperty("externalReference", out var number).Should().BeTrue("el cuerpo viaja completo, también con la ORT nula (B-15, G-037)");
         number.ValueKind.Should().Be(JsonValueKind.Null);
         alerts.Should().Be(1, "CA-XMS-016");
-        broker.Host.Sink.Events.Should().Contain(e => e.Level == LogEventLevel.Warning && e.RenderMessage().Contains("sin número de ORT", StringComparison.Ordinal));
+        broker.Host.Sink.Events.Should().Contain(e => e.Level == LogEventLevel.Information && e.RenderMessage().Contains("sin número de ORT", StringComparison.Ordinal), "es la respuesta documentada de ORT-06");
     }
 
     [Fact]

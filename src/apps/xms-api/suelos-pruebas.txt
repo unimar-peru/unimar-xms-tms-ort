@@ -6,10 +6,10 @@ Unimar.Xms.Infrastructure.Test 92
 Unimar.Xms.Adapters.Eco.Tst00.Test 21
 Unimar.Xms.Migrator.Test 15
 Unimar.Xms.Infrastructure.IntegrationTest 26
-Unimar.Xms.Presentation.IntegrationTest 214
+Unimar.Xms.Presentation.IntegrationTest 244
 Unimar.Xms.Adapters.Common.Test 7
-Unimar.Xms.Adapters.Lgw.Test 176
-Unimar.Xms.Adapters.Lgw.Ort06.Test 219
-Unimar.Xms.Simulators.Logaware.Test 44
+Unimar.Xms.Adapters.Lgw.Test 253
+Unimar.Xms.Adapters.Lgw.Ort06.Test 289
+Unimar.Xms.Simulators.Logaware.Test 62
 Unimar.Xms.Tools.DlqReplay.Test 66
 Unimar.Xms.Tools.DlqReplay.IntegrationTest 8

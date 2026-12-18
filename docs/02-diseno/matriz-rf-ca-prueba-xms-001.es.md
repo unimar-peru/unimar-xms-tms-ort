@@ -5,7 +5,7 @@
 > **Fase:** 2 — Diseño y Arquitectura
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.1.5
+> **Versión:** 0.1.6
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [PRD-XMS-001](../01-concepcion/prd-xms-001.es.md) y [plan de implementación](./plan-implementacion-xms-001.es.md) (Incremento 2, salida «matriz RF → CA → prueba»)
 
@@ -45,7 +45,7 @@ Los nombres de abajo son los de la clase y el método de prueba; `E2E` es `Logaw
 | 013 | `ApiClientTest.Con_el_token_vencido_se_autentica_de_nuevo_una_vez_y_repite_con_el_mismo_erpCodigo_sin_duplicar` | `ApiClientTest.Si_el_error_de_autenticacion_persiste_tras_volver_a_autenticarse_es_falla_tecnica_con_un_solo_reintento`; `ApiClientTest.Si_LOGAWARE_avisa_de_la_sesion_invalida_solo_con_texto_tambien_se_recupera`; `PIPE.Si_el_token_vence_antes_de_la_renovacion_proactiva_la_recuperacion_reactiva_lo_cubre` |
 | 014 | `PIPE.Un_reintento_del_mismo_mensaje_no_duplica_la_orden_en_LOGAWARE` | `LogawareSimulatorTest.Reenviar_el_mismo_erpCodigo_actualiza_y_no_crea_otra_orden`; `E2E.La_reentrega_con_el_mismo_ce_id...` |
 | 015 | `E2E.Una_orden_de_SIL_llega_por_el_bus...` (acuse con n.° de ORT, `erpCodigo` y localizador) | `OrderProcessorTest.Una_orden_nueva_abre_la_correlacion_la_acepta_y_deja_el_acuse_en_el_outbox` |
-| 016 | `E2E.Una_aceptacion_sin_numero_de_ORT_se_publica_igual_y_se_alerta_a_soporte` | `PIPE.Una_aceptacion_sin_numero_de_ORT_se_publica_igual_y_se_alerta`; `OrderProcessorTest.Una_aceptacion_sin_numero_de_ORT_se_correlaciona_y_se_publica_igual_con_el_numero_vacio`; `OrderCorrelationTest.Una_aceptacion_sin_numero_cuenta_y_conserva_el_numero_que_ya_habia` |
+| 016 | `E2E.Una_aceptacion_sin_numero_de_ORT_se_publica_igual_con_ORT_nula_y_se_cuenta` | `PIPE.Una_aceptacion_sin_numero_de_ORT_se_publica_igual_y_se_cuenta`; `PIPE.Una_aceptacion_isSuccess_sin_numero_publica_ORT_nula`; `GatewayNumberTest.Una_aceptacion_isSuccess_sin_numero_es_aceptacion_con_ORT_nula`; `GatewayNumberTest.El_numero_se_lee_de_data_numero_si_viene`; `OrderProcessorTest.Una_aceptacion_sin_numero_de_ORT_se_correlaciona_y_se_publica_igual_con_el_numero_vacio`; `OrderCorrelationTest.Una_aceptacion_sin_numero_cuenta_y_conserva_el_numero_que_ya_habia` |
 | 017 | `E2E.Un_rechazo_de_negocio_de_LOGAWARE_se_publica_con_sus_errores_y_no_se_reintenta` | `E2E.Un_cambio_sobre_una_orden_ya_planificada_se_rechaza_sin_reintento`; `PIPE.Un_cambio_o_una_anulacion_sobre_una_orden_ya_planificada_se_rechaza_con_su_codigo_y_sin_reintento`; `ReplyReaderTest` (clasificación por código y por texto); `PIPE.Un_rechazo_de_negocio_de_LOGAWARE_vuelve_con_sus_errores_y_no_se_reintenta` (origen `provider`, `errores[]` traducidos); `E2E.Un_rechazo_de_negocio_de_LOGAWARE...` (cuerpo publicado con `origin` y `errors[]`); `ECO.Un_rechazo_se_publica_como_rechazada...` (el eco declara `provider`) |
 | 018 | `E2E.Una_falla_tecnica_que_se_recupera_sigue_normal_con_la_misma_clave` | `PIPE.Una_falla_tecnica_que_se_recupera_acepta_en_el_siguiente_intento_con_la_misma_clave`; `PIPE.Una_falla_5xx_es_indisponibilidad_de_infraestructura`; `PIPE.Un_tiempo_agotado_es_indisponibilidad` |
 | 019 | `E2E.Con_LOGAWARE_caido_el_circuito_se_abre_la_orden_va_a_la_DLQ_con_alerta_y_el_flujo_se_retoma_cuando_responde` | `AdapterCircuitBreakerTest` (Infrastructure); `ECO.Con_el_tercero_caido_el_circuito_se_abre_y_la_orden_va_a_la_DLQ_como_fallo_de_infraestructura` |
@@ -97,11 +97,17 @@ Los nombres de abajo son los de la clase y el método de prueba; `E2E` es `Logaw
 | `GET /health/ready` comprueba la base y, si hay Kafka, su metadata (caché de 12 s), responde 503 con el nombre de lo que falla y no mira a LOGAWARE ni al líder (D-038) | `ReadinessCheckerTest`; `ReadinessProbesTest`; `ArranqueYDisponibilidadTest`; `ECO.Con_la_base_y_Kafka_reales_arriba_la_sonda_de_disponibilidad_responde_200` |
 | Una redirección del tercero (307, 308, 302) no reenvía el token ni las credenciales a otro host (D-038) | `RedireccionesTest` |
 | Los esquemas de homologación no tienen claves foráneas (UMS-087) | `ModeloTest.Las_tablas_de_homologacion_viven_en_su_propio_esquema_sin_claves_foraneas`; `MigracionTest.Ninguna_clave_foranea_cruza_de_esquema` |
-| Cada nombre de campo enviado a ORT-06 consta en el PDF v3 | `TranslatorAndContractTest.Todo_nombre_de_campo_enviado_existe_en_el_ejemplo_del_PDF_v3` |
+| Cada campo enviado a ORT-06 existe en el esquema del Swagger y están sus obligatorios | `TranslatorAndContractTest.Todo_campo_enviado_existe_en_el_esquema_del_Swagger_y_estan_sus_obligatorios`; `CamposDeLaVersionActualizadaTest.Todo_campo_que_se_envia_con_todo_lo_nuevo_existe_en_el_esquema_del_Swagger` |
+| ORT-06 recibe una orden plana (sin `cabecera`) con `cargas`, `localRecojos`, `lugarEntregas`, `planes` y `localRecojoLongitud` | `TranslatorAndContractTest.El_cuerpo_de_ORT_06_es_un_objeto_plano_sin_cabecera`; `GatewayNumberTest.La_orden_va_por_POST_a_TransportOrder_06_bajo_el_prefijo_de_la_URL_base` |
+| Las rutas conservan el prefijo de la URL base (`/test-api`) | `OptionsAndSecretsTest.Las_rutas_conservan_el_prefijo_de_la_URL_base`; `CustomerDirectoryTest.CLI_01_va_por_GET_con_el_identificador_en_el_cuerpo_y_conserva_el_prefijo_de_la_URL_base` |
+| LO-01 real: `PUT` a su URL absoluta con `UserName`, `Password` y `CompanyCode`; vigencia del `exp` del JWT; enfriamiento tras un rechazo de credenciales (la cuenta se bloquea por intentos) | `TransportAndAuthTest.El_login_va_por_PUT_a_su_URL_absoluta_y_no_a_la_URL_base`; `TransportAndAuthTest.La_vigencia_del_token_sale_del_exp_del_JWT`; `TransportAndAuthTest.Un_login_con_Successful_falso_es_rechazo_y_suspende_los_inicios_durante_el_enfriamiento`; `TransportAndAuthTest.Un_5xx_del_login_no_activa_el_enfriamiento`; `OptionsAndSecretsTest.Configuracion_con_BaseUrl_local_y_LoginUrl_remota_es_invalida`; `OptionsAndSecretsTest.CompanyCodeRef_debe_ser_referencia` |
+| Sobre real `{errors, data, isSuccess}`: 2xx con `isSuccess` falso es rechazo de negocio; 2xx sin `isSuccess`, sin clasificar | `ReplyReaderTest.Un_200_con_isSuccess_falso_es_rechazo_de_negocio_con_sus_errors`; `ReplyReaderTest.Un_200_sin_isSuccess_queda_sin_clasificar` |
+| CLI-01 por `GET` con `identificador`: `data` vacía = no existe, `data` objeto o lista, solo cuenta el mismo identificador; PRO-01 por `GET` sin cuerpo filtra por `identificador`; un 404 es indisponibilidad | `CustomerDirectoryTest.CLI_01_con_data_vacia_significa_que_el_cliente_no_existe`; `CustomerDirectoryTest.CLI_01_tolera_data_como_objeto_o_lista`; `CustomerDirectoryTest.CLI_01_no_da_por_existente_un_elemento_con_otro_identificador`; `CarrierDirectoryTest.PRO_01_va_por_GET_sin_cuerpo_y_filtra_por_identificador` |
+| Guarda de `Uat` y `Production` con LOGAWARE encendido: `LoginUrl` presente y no local; `CompanyCodeRef` como referencia | `ManagedEnvironmentGuardTest.LOGAWARE_encendido_sin_LoginUrl_se_rechaza`; `ManagedEnvironmentGuardTest.LoginUrl_apuntando_a_la_propia_maquina_o_a_un_simulador_se_rechaza`; `ManagedEnvironmentGuardTest.Sin_CompanyCodeRef_o_con_el_valor_en_claro_se_rechaza`; `ManagedEnvironmentGuardTest.El_host_real_de_Uat_y_Production_con_LoginUrl_local_no_arranca` |
 | XMS arma siempre dos tramos y la carga (una línea por tipo y clase de contenedor, sin «Lleno» ni «Vacío») es la misma en la cabecera y en cada tramo (D-052) | `TranslatorAndContractTest.La_plantilla_de_exportacion_FCL_arma_dos_recojos_dos_entregas_y_dos_tramos`; `TranslatorAndContractTest.Hay_una_linea_de_carga_por_tipo_y_clase_de_contenedor_sin_lleno_ni_vacio_repetida_en_cada_tramo` |
 | La plantilla de tramos la elige la Factory y se exige exactamente una: sin plantilla, rechazo previo que nombra el tipo; con dos, falla de configuración; cada plantilla tiene su regla y su registro; validación y Factory coinciden (D-052) | `RouteTemplateSelectionTest` |
-| Campos de la v0.2: transportista, temperatura solo con refrigeración, presupuesto como objeto (vacío si no hay valor), `dctoRef`; `paquetes[]` y lo «No soportado» no se envían | `CamposDeLaVersionActualizadaTest` |
-| El contrato ejecutable acepta el «Ejemplo de solicitud» actualizado y rechaza lo que la v0.2 define mal | `ContratoDeLaVersionActualizadaTest` (en `Simulators.Logaware.Test`) |
+| Campos de la v0.2: transportista, temperatura solo con refrigeración, presupuesto como lista con indicadores de texto (vacío si no hay valor), `dctoRef`; `paquetes[]` y lo «No soportado» no se envían | `CamposDeLaVersionActualizadaTest` (`El_presupuesto_configurado_viaja_como_lista_con_solo_lo_configurado`) |
+| El contrato ejecutable (esquema del Swagger incrustado en el simulador) acepta el ejemplo UNITST y rechaza campos desconocidos, obligatorios ausentes, tipos, largos y máximos; el simulador sirve las APIs bajo `/test-api`, el login en la raíz y exige `CompanyCode` | `ContratoDeLaVersionActualizadaTest.El_simulador_rechaza_un_campo_que_no_existe_en_el_Swagger` y demás (en `Simulators.Logaware.Test`); `LogawareSimulatorTest.El_simulador_sirve_las_APIs_bajo_test_api_y_el_login_en_la_raiz`; `LogawareSimulatorTest.El_login_del_simulador_exige_CompanyCode_y_responde_200_con_Successful_falso` |
 
 ## Resultado medido de la verificación local
 
@@ -114,12 +120,12 @@ Medido con `bash scripts/verify-local.sh prepush` (secretos, solución completa,
 | `Unimar.Xms.Infrastructure.Test` | 85 |
 | `Unimar.Xms.Infrastructure.IntegrationTest` (SQL Server real; incluye 8 del candado de líder) | 34 |
 | `Unimar.Xms.Adapters.Common.Test` | 15 |
-| `Unimar.Xms.Adapters.Lgw.Test` | 170 |
-| `Unimar.Xms.Adapters.Lgw.Ort06.Test` | 219 |
+| `Unimar.Xms.Adapters.Lgw.Test` | 253 |
+| `Unimar.Xms.Adapters.Lgw.Ort06.Test` | 289 |
 | `Unimar.Xms.Adapters.Eco.Tst00.Test` | 21 |
-| `Unimar.Xms.Simulators.Logaware.Test` | 44 |
+| `Unimar.Xms.Simulators.Logaware.Test` | 62 |
 | `Unimar.Xms.Migrator.Test` | 15 |
-| `Unimar.Xms.Presentation.IntegrationTest` (incluye los de extremo a extremo de `LGW-ORT-06` y 1 de dos réplicas, con Kafka y SQL Server reales) | 161 |
+| `Unimar.Xms.Presentation.IntegrationTest` (incluye los de extremo a extremo de `LGW-ORT-06` y 1 de dos réplicas, con Kafka y SQL Server reales) | 244 |
 
 Los recuentos de `Adapters.Lgw.Ort06.Test`, `Simulators.Logaware.Test` y `Presentation.IntegrationTest` son los medidos el 2026-11-23 tras la v0.2 de ORT-06 (D-052), cada proyecto por separado y con Docker en marcha; el resto de filas y la cobertura son los del último `prepush` completo.
 
@@ -131,10 +137,10 @@ Lo que **no** queda verificado y por qué (no es un fallo: es lo que el simulado
 
 | Pendiente | Qué haría falta | Dónde está marcado como propuesta |
 | :--- | :--- | :--- |
-| Las rutas de LO-01 y CLI-01, el cuerpo de inicio de sesión (`usuario`, `clave`) y el campo del token | El Swagger o el sandbox de LogAware | `LogawareEndpoints`, `LogawareAuthenticator`, `TokenPlacement` |
-| Qué responde LOGAWARE con un token vencido y si informa su expiración | Las cuatro preguntas del token (PRD-XMS-001 §8.2) | `LogawareErrorCatalog`, `LogawareSessionOptions` |
-| La forma real de la respuesta de ORT-06 (`resultado`, `numero`, `errores`) y su catálogo de errores (B-08, B-15) | El Swagger y el catálogo de errores | `LogawareReplyReader`, `Ort06ErrorRules`, `Ort06Gateway` |
-| Las posiciones de «Datos adicionales» (B-01), el nombre de la longitud de recojo (B-16) y qué documento de referencia lleva el booking (F-004 y F-005 frente a M-02 y M-03) | La aclaración de LogAware | `AdditionalDataMapper`, `Ort06Pickup`, `Ort06Header` |
+| ~~Las rutas de LO-01 y CLI-01, el cuerpo de inicio de sesión y el campo del token~~ | **Cerrado el 2026-12-18** con el Swagger de test-api y una prueba en vivo de solo lectura (contrato 0.10.0) | — |
+| El umbral y la forma del bloqueo de la cuenta en LO-01, y qué responde LOGAWARE con un token vencido (401 sin cuerpo según el Swagger) | La aclaración de LogAware; no se prueba contra la cuenta real para no bloquearla | `LogawareSessionOptions.RejectedLoginCooldown`, `LogawareErrorCatalog`, simulador (`LockAfterFailedLogins`) |
+| Si ORT-06 devuelve el número de ORT (el Swagger documenta solo `isSuccess`) y su catálogo de errores (B-08, B-15) | La aclaración de LogAware | `LogawareReplyReader`, `Ort06ErrorRules`, `Ort06Gateway` |
+| Las posiciones de «Datos adicionales» (B-01), si la anulación «C» exige la cabecera completa, los códigos ERP de tipo y categoría de carga (nulos en UNITST) y si los lugares se reconocen por nombre | La aclaración de LogAware | `AdditionalDataMapper`, `CancelTranslation`, semilla UNITST, `ExportFclTemplate` |
 | La forma de `data` en los eventos de SIL | El modelo de datos de SIL (B-04) | `SilOrderData` |
 | El límite real de llamadas de LOGAWARE, si responde 429 y si envía `Retry-After` (segundos o fecha) | La respuesta de LogAware (SP-XMS-10) | `LogawareRateLimitOptions` (valores propuestos), escenario `429` del simulador |
 
@@ -153,6 +159,7 @@ Mientras no se cierre, el adaptador queda **«100 % contra simulador, cierre con
 | 0.1.2 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Presupuesto de llamadas por orden y tope de tiempo total (D-035): regla con sus pruebas y recuentos medidos |
 | 0.1.3 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Candado de líder por adaptador (D-036): regla con sus pruebas (unitarias, SQL Server real, dos hosts y dos procesos) y recuentos medidos |
 | 0.1.4 | 2026-11-19 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Bordes que fallan cerrado (D-038): reglas con sus pruebas, recuentos medidos y las pruebas de extremo a extremo de `LGW-ORT-06` del host que se saltaban en silencio por un plazo de manejador incoherente con D-035 ahora corren |
+| 0.1.6 | 2026-12-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Contrato real de LOGAWARE (Swagger y prueba en vivo): reglas nuevas con sus pruebas (orden plana, esquema del Swagger, prefijo de la URL base, LO-01 real con enfriamiento, sobre `isSuccess`, CLI-01 y PRO-01 por `GET`, aceptación sin número, guarda con `LoginUrl` y `CompanyCodeRef`) y pendientes del contraste actualizados |
 | 0.1.5 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Reglas de la v0.2 de ORT-06 con sus pruebas: dos tramos y carga común, selección de la plantilla por Factory, campos nuevos y contrato contra el ejemplo actualizado (D-052) |
 
 ---

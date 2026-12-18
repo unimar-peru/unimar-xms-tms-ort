@@ -1,10 +1,15 @@
+using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Unimar.Xms.Simulators.Logaware;
 
 namespace Unimar.Xms.Simulators.Logaware.Test;
 
-/// <summary>El simulador de LOGAWARE: LO-01 con vencimiento, CLI-01 y ORT-06 con todos sus escenarios y el contrato del PDF v3.</summary>
+/// <summary>
+/// El simulador de LOGAWARE con el contrato real (Swagger de <c>/test-api</c> y prueba en vivo del 2026-12-18): LO-01 por <c>PUT</c> en la
+/// raíz con token JWT de 30 minutos y bloqueo por intentos, CLI-01 y PRO-01 por <c>GET</c>, y ORT-06 con todos sus escenarios, bajo el
+/// prefijo <c>/test-api</c> y con el sobre <c>{"errors", "data", "isSuccess"}</c>.
+/// </summary>
 public sealed class LogawareSimulatorTest : IAsyncLifetime
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 17, 12, 0, 0, TimeSpan.Zero);
@@ -25,15 +30,81 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
         await _simulator.DisposeAsync();
     }
 
-    [Fact]
-    public async Task LO_01_emite_un_token_con_credenciales_validas_y_rechaza_las_invalidas()
-    {
-        var token = await _client.LoginAsync();
+    private HttpClient Control() => new() { BaseAddress = new Uri(_simulator.BaseUrl) };
 
-        token.Should().NotBeNullOrEmpty();
+    [Fact]
+    public async Task El_simulador_sirve_las_APIs_bajo_test_api_y_el_login_en_la_raiz()
+    {
+        _simulator.ApiBaseUrl.Should().Be(_simulator.BaseUrl + "/test-api");
+        _simulator.LoginUrl.Should().Be(_simulator.BaseUrl + "/lms-mobile/api/LoginWebAPI");
+        var token = await _client.LoginAsync();
+        using var http = Control();
+
+        (await _client.OrderAsync(Orders.Valid("E-PFX"), token)).Status.Should().Be(200);
+        using var withoutPrefix = new HttpRequestMessage(HttpMethod.Post, LogawareSimulatorApp.TransportOrderPath)
+        {
+            Content = new StringContent(Orders.Valid("E-PFX-2"), Encoding.UTF8, "application/json"),
+        };
+        withoutPrefix.Headers.Authorization = new("Bearer", token);
+        (await http.SendAsync(withoutPrefix, TestContext.Current.CancellationToken)).StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound, "sin /test-api no hay API");
+    }
+
+    [Fact]
+    public async Task LO_01_emite_un_token_JWT_con_exp_y_la_URL_de_servicio_con_credenciales_validas()
+    {
+        var reply = await _client.LoginAsync(JsonSerializer.Serialize(new { UserName = "simulador", Password = "simulador", CompanyCode = "UNITST" }));
+
+        reply.Status.Should().Be(200);
+        reply.Json.GetProperty("Successful").GetBoolean().Should().BeTrue();
+        reply.Json.GetProperty("URLService").GetString().Should().Be(_simulator.ApiBaseUrl);
+        var token = reply.Json.GetProperty("Token").GetString()!;
+        var payload = JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(token.Split('.')[1])).RootElement;
+        DateTimeOffset.FromUnixTimeSeconds(payload.GetProperty("exp").GetInt64()).Should().Be(T0.AddMinutes(30), "el token de LOGAWARE dura 30 minutos");
         _simulator.State.Logins.Should().Be(1);
-        var bad = await _client.PostAsync(LogawareSimulatorApp.LoginPath, """{"usuario":"x","clave":"y"}""", null);
-        bad.Status.Should().Be(401);
+    }
+
+    [Theory]
+    [InlineData("""{"UserName":"simulador","Password":"simulador"}""")]
+    [InlineData("""{"UserName":"simulador","Password":"simulador","CompanyCode":"OTRA"}""")]
+    [InlineData("""{"UserName":"x","Password":"y","CompanyCode":"UNITST"}""")]
+    [InlineData("""{"usuario":"simulador","clave":"simulador"}""")]
+    public async Task El_login_del_simulador_exige_CompanyCode_y_responde_200_con_Successful_falso(string body)
+    {
+        var reply = await _client.LoginAsync(body);
+
+        reply.Status.Should().Be(200, "SUPUESTO: LO-01 responde 200 también al rechazar");
+        reply.Json.GetProperty("Successful").GetBoolean().Should().BeFalse();
+        reply.Json.GetProperty("Token").ValueKind.Should().Be(JsonValueKind.Null);
+        _simulator.State.Logins.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Tras_tres_logins_fallidos_la_cuenta_se_bloquea_hasta_el_reset()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            await _client.LoginAsync("""{"UserName":"simulador","Password":"mala","CompanyCode":"UNITST"}""");
+        }
+
+        var locked = await _client.LoginAsync(JsonSerializer.Serialize(new { UserName = "simulador", Password = "simulador", CompanyCode = "UNITST" }));
+
+        locked.Json.GetProperty("Successful").GetBoolean().Should().BeFalse("con la cuenta bloqueada ni las credenciales válidas entran");
+        locked.Json.GetProperty("Errors")[0].GetString().Should().Be(LogawareSimulatorApp.LockedMessage);
+        using var http = Control();
+        (await http.PostAsync("/sim/reset", null, TestContext.Current.CancellationToken)).IsSuccessStatusCode.Should().BeTrue();
+        (await _client.LoginAsync()).Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Un_login_correcto_pone_a_cero_los_fallidos()
+    {
+        await _client.LoginAsync("""{"UserName":"simulador","Password":"mala","CompanyCode":"UNITST"}""");
+        await _client.LoginAsync("""{"UserName":"simulador","Password":"mala","CompanyCode":"UNITST"}""");
+        await _client.LoginAsync();
+        await _client.LoginAsync("""{"UserName":"simulador","Password":"mala","CompanyCode":"UNITST"}""");
+
+        _simulator.State.FailedLogins.Should().Be(1);
+        (await _client.LoginAsync()).Should().NotBeNullOrEmpty();
     }
 
     [Fact]
@@ -52,25 +123,25 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_token_vence_a_los_20_minutos_con_el_reloj_comprimido()
+    public async Task El_token_vence_a_los_30_minutos_con_el_reloj_comprimido()
     {
         var token = await _client.LoginAsync();
         (await _client.OrderAsync(Orders.Valid("E-1"), token)).Status.Should().Be(200);
 
-        _time.Advance(TimeSpan.FromMinutes(19));
+        _time.Advance(TimeSpan.FromMinutes(29));
         (await _client.OrderAsync(Orders.Valid("E-2"), token)).Status.Should().Be(200);
         _time.Advance(TimeSpan.FromMinutes(2));
         var expired = await _client.OrderAsync(Orders.Valid("E-3"), token);
 
         expired.Status.Should().Be(401);
-        expired.Json.GetProperty("errores")[0].GetString().Should().Contain("Token");
+        expired.Body.Should().BeEmpty("el 401 de LOGAWARE va sin cuerpo");
     }
 
     [Fact]
     public async Task Los_tokens_se_pueden_expirar_a_la_fuerza_y_sin_token_no_hay_acceso()
     {
         var token = await _client.LoginAsync();
-        using var http = new HttpClient { BaseAddress = new Uri(_simulator.BaseUrl) };
+        using var http = Control();
         (await http.PostAsync("/sim/expire-tokens", null, TestContext.Current.CancellationToken)).IsSuccessStatusCode.Should().BeTrue();
 
         (await _client.OrderAsync(Orders.Valid("E-1"), token)).Status.Should().Be(401);
@@ -78,13 +149,12 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_token_tambien_se_acepta_como_campo_del_cuerpo()
+    public async Task El_token_en_el_cuerpo_no_autentica()
     {
         var token = await _client.LoginAsync();
-        var body = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Orders.Valid("E-1"))!;
-        var withToken = JsonSerializer.Serialize(new Dictionary<string, object> { ["token"] = token, ["cabecera"] = body["cabecera"] });
+        var withToken = Orders.Valid("E-1", o => o["token"] = token);
 
-        (await _client.OrderAsync(withToken, null)).Status.Should().Be(200);
+        (await _client.OrderAsync(withToken, null)).Status.Should().Be(401, "el Swagger declara solo el esquema Bearer");
     }
 
     [Fact]
@@ -95,29 +165,37 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
         var denied = await _client.OrderAsync(Orders.Valid("E-1"), "token-malo");
 
         denied.Status.Should().Be(200);
-        denied.Json.GetProperty("resultado").GetBoolean().Should().BeFalse();
+        denied.Json.GetProperty("isSuccess").GetBoolean().Should().BeFalse();
+        denied.Errors.Should().ContainSingle().Which.Should().Contain("Token");
     }
 
     [Fact]
-    public async Task LO_01_informa_la_expiracion_solo_si_se_le_pide()
+    public async Task La_aceptacion_es_isSuccess_sin_numero_salvo_que_se_pida_el_numero_en_data()
     {
-        _options.InformExpiry = true;
-        var reply = await _client.PostAsync(LogawareSimulatorApp.LoginPath, """{"usuario":"simulador","clave":"simulador"}""", null);
+        var token = await _client.LoginAsync();
 
-        reply.Json.GetProperty("expiraEn").GetInt32().Should().Be(1200);
+        var documented = await _client.OrderAsync(Orders.Valid("E-NUM-1"), token);
+        _options.OrtNumberInReply = true;
+        var withNumber = await _client.OrderAsync(Orders.Valid("E-NUM-2"), token);
+
+        documented.Json.GetProperty("isSuccess").GetBoolean().Should().BeTrue();
+        documented.Json.TryGetProperty("data", out _).Should().BeFalse("el Swagger documenta solo {\"isSuccess\": true}");
+        withNumber.Json.GetProperty("data").GetProperty("numero").GetString().Should().Be(_simulator.State.Find("E-NUM-2")!.Number);
     }
 
     [Fact]
     public async Task Reenviar_el_mismo_erpCodigo_actualiza_y_no_crea_otra_orden()
     {
+        _options.OrtNumberInReply = true;
         var token = await _client.LoginAsync();
 
         var first = await _client.OrderAsync(Orders.Valid("E-9"), token);
         var second = await _client.OrderAsync(Orders.Valid("E-9"), token);
         var other = await _client.OrderAsync(Orders.Valid("E-10"), token);
 
-        first.Json.GetProperty("numero").GetString().Should().Be(second.Json.GetProperty("numero").GetString());
-        other.Json.GetProperty("numero").GetString().Should().NotBe(first.Json.GetProperty("numero").GetString());
+        static string Number(SimulatorClient.Reply reply) => reply.Json.GetProperty("data").GetProperty("numero").GetString()!;
+        Number(first).Should().Be(Number(second));
+        Number(other).Should().NotBe(Number(first));
         _simulator.State.Orders.Should().HaveCount(2);
         _simulator.State.Find("E-9")!.Submissions.Should().Be(2);
     }
@@ -131,6 +209,19 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
         (await _client.OrderAsync(Orders.Cancel("E-1"), token)).Status.Should().Be(200);
         _simulator.State.Find("E-1")!.Cancelled.Should().BeTrue();
         (await _client.OrderAsync(Orders.Cancel("E-NO"), token)).Status.Should().Be(400);
+    }
+
+    [Fact]
+    public async Task Con_CancelRequiresFullOrder_la_anulacion_exige_los_obligatorios_del_Swagger()
+    {
+        _options.CancelRequiresFullOrder = true;
+        var token = await _client.LoginAsync();
+        await _client.OrderAsync(Orders.Valid("E-C"), token);
+
+        var reply = await _client.OrderAsync(Orders.Cancel("E-C"), token);
+
+        reply.Status.Should().Be(400);
+        reply.Errors.Should().Contain(["ftlltl: obligatorio.", "valor: obligatorio.", "centroCostoCodigo: obligatorio."]);
     }
 
     [Theory]
@@ -147,18 +238,19 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
         reply.Status.Should().Be(status);
         if (status == 200)
         {
-            reply.Json.GetProperty("resultado").GetBoolean().Should().Be(accepted);
+            reply.Json.GetProperty("isSuccess").GetBoolean().Should().Be(accepted);
         }
     }
 
     [Fact]
-    public async Task El_escenario_NONUM_acepta_sin_devolver_numero()
+    public async Task El_escenario_NONUM_acepta_sin_devolver_numero_aunque_se_pida()
     {
+        _options.OrtNumberInReply = true;
         var token = await _client.LoginAsync();
 
         var reply = await _client.OrderAsync(Orders.Valid("SIM-NONUM-2"), token);
 
-        reply.Json.TryGetProperty("numero", out _).Should().BeFalse();
+        reply.Json.TryGetProperty("data", out _).Should().BeFalse();
     }
 
     [Fact]
@@ -181,6 +273,7 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
 
         first.Status.Should().Be(429);
         first.RetryAfter.Should().Be("3");
+        first.Json.GetProperty("isSuccess").GetBoolean().Should().BeFalse();
         second.Status.Should().Be(200);
         second.RetryAfter.Should().BeNull();
         _simulator.State.RateLimitedAt.Should().HaveCount(1);
@@ -209,10 +302,11 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
             await _client.OrderAsync(Orders.Valid($"E-RATE-{i}"), token);
         }
 
-        _simulator.State.Arrivals.Should().HaveCount(6).And.OnlyContain(a => a.Path.StartsWith("/api/", StringComparison.Ordinal));
+        _simulator.State.Arrivals.Should().HaveCount(6);
+        _simulator.State.Arrivals.Should().ContainSingle(a => a.Path == LogawareSimulatorApp.LoginPath);
         _simulator.State.Arrivals.Select(a => a.At).Should().BeInAscendingOrder();
         _simulator.State.MostArrivalsIn(TimeSpan.FromMinutes(1)).Should().Be(6);
-        _simulator.State.MostArrivalsIn(TimeSpan.FromMinutes(1), LogawareSimulatorApp.TransportOrderPath).Should().Be(5);
+        _simulator.State.MostArrivalsIn(TimeSpan.FromMinutes(1), LogawareSimulatorApp.TransportOrderPath).Should().Be(5, "la ruta se anota relativa al prefijo de la API");
         FluentActions.Invoking(() => _simulator.State.MostArrivalsIn(TimeSpan.Zero)).Should().Throw<ArgumentOutOfRangeException>();
     }
 
@@ -237,7 +331,8 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
         var cancel = await _client.OrderAsync(Orders.Cancel("SIM-PLANNED-1"), token);
 
         change.Status.Should().Be(400);
-        change.Json.GetProperty("errores")[0].GetString().Should().Contain("planificada");
+        change.Errors[0].Should().Contain("planificada");
+        change.Json.GetProperty("isSuccess").GetBoolean().Should().BeFalse();
         cancel.Status.Should().Be(400);
     }
 
@@ -251,10 +346,10 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
         (DateTimeOffset.UtcNow - started).Should().BeGreaterThan(TimeSpan.FromMilliseconds(100));
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         cts.CancelAfter(TimeSpan.FromMilliseconds(100));
-        using var http = new HttpClient { BaseAddress = new Uri(_simulator.BaseUrl) };
-        using var request = new HttpRequestMessage(HttpMethod.Post, LogawareSimulatorApp.TransportOrderPath)
+        using var http = new HttpClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, _simulator.ApiBaseUrl + LogawareSimulatorApp.TransportOrderPath)
         {
-            Content = new StringContent(Orders.Valid("SIM-TIMEOUT-1"), System.Text.Encoding.UTF8, "application/json"),
+            Content = new StringContent(Orders.Valid("SIM-TIMEOUT-1"), Encoding.UTF8, "application/json"),
         };
         request.Headers.Authorization = new("Bearer", token);
 
@@ -262,21 +357,18 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_ejemplo_del_PDF_v3_cumple_el_contrato_y_se_acepta()
+    public async Task El_ejemplo_UNITST_cumple_el_esquema_del_Swagger_y_se_acepta()
     {
         var token = await _client.LoginAsync();
-        var example = JsonSerializer.Deserialize<Dictionary<string, JsonElement[]>>(LogawareSimulatorApp.Example())!;
-        var header = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(example["cabecera"][0].GetRawText())!;
-        header.Remove("evento");
-        var body = JsonSerializer.Serialize(new { cabecera = new[] { header } });
 
-        var reply = await _client.OrderAsync(body, token);
+        var reply = await _client.OrderAsync(LogawareSimulatorApp.Example(), token);
 
         reply.Status.Should().Be(200, reply.Body);
+        OrtContract.Check(JsonDocument.Parse(LogawareSimulatorApp.Example()).RootElement, cancelRequiresFullOrder: true).Should().BeEmpty();
     }
 
     [Fact]
-    public async Task El_contrato_rechaza_obligatorios_vacios_largos_excedidos_y_formatos_de_fecha_erroneos()
+    public async Task El_contrato_rechaza_obligatorios_vacios_largos_excedidos_minimos_y_fechas_erroneas_con_la_ruta_del_campo()
     {
         var token = await _client.LoginAsync();
 
@@ -286,58 +378,74 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
                 h["clienteDctoIdentidadNumero"] = string.Empty;
                 h["erpCodigo"] = new string('A', 21);
                 h["valor"] = 0.5m;
-                h["prioridadNombre"] = "URGENTE";
-                h["fechaInicioReq"] = "2026-01-15T08:30";
+                h["fechaInicioReq"] = "15/01/2026";
+                h["localRecojos"] = new object[] { new { localRecojoNombre = "Deposito", localRecojoDireccion = "Av 1", localRecojoUbigeo = "070101", localRecojoLatitud = "0.0", ventanaHorariaInicio = "2026-01-15T08:30", ventanaHorariaFin = "2026-01-15T09:30" } };
             }),
             token);
 
         reply.Status.Should().Be(400);
-        var errors = reply.Json.GetProperty("errores").EnumerateArray().Select(e => e.GetString()!).ToList();
-        errors.Should().Contain(e => e.StartsWith("clienteDctoIdentidadNumero", StringComparison.Ordinal));
-        errors.Should().Contain(e => e.StartsWith("erpCodigo", StringComparison.Ordinal));
-        errors.Should().Contain(e => e.StartsWith("valor", StringComparison.Ordinal));
-        errors.Should().Contain(e => e.StartsWith("prioridadNombre", StringComparison.Ordinal));
-        errors.Should().Contain(e => e.StartsWith("fechaInicioReq", StringComparison.Ordinal));
+        reply.Json.GetProperty("isSuccess").GetBoolean().Should().BeFalse();
+        reply.Errors.Should().Contain([
+            "clienteDctoIdentidadNumero: obligatorio.",
+            "erpCodigo: excede 20 caracteres.",
+            "valor: menor que el mínimo 1.",
+            "fechaInicioReq: formato de fecha inválido.",
+            "localRecojos[0].localRecojoLongitud: obligatorio.",
+        ]);
     }
 
     [Fact]
-    public async Task Una_cabecera_ausente_o_un_cuerpo_ilegible_es_un_rechazo_400()
+    public async Task Una_orden_que_no_es_un_objeto_o_un_cuerpo_ilegible_es_un_rechazo_400()
     {
         var token = await _client.LoginAsync();
 
-        (await _client.OrderAsync("{}", token)).Status.Should().Be(400);
+        (await _client.OrderAsync("[]", token)).Status.Should().Be(400);
         (await _client.OrderAsync("no es json", token)).Status.Should().Be(400, "con el token en la cabecera, un cuerpo ilegible es un 400");
+        (await _client.OrderAsync("{}", token)).Errors.Should().Contain("erpCodigo: obligatorio para identificar la orden.");
     }
 
     [Fact]
-    public async Task CLI_01_reconoce_los_RUC_conocidos_y_rechaza_los_demas()
+    public async Task CLI_01_por_GET_filtra_por_identificador_y_data_vacia_es_no_existe()
     {
         var token = await _client.LoginAsync();
 
-        (await _client.PostAsync(LogawareSimulatorApp.CustomerPath, """{"numeroIdentificacion":"20100412447"}""", token)).Status.Should().Be(200);
-        (await _client.PostAsync(LogawareSimulatorApp.CustomerPath, """{"numeroIdentificacion":"20999999991"}""", token)).Status.Should().Be(404);
-        (await _client.PostAsync(LogawareSimulatorApp.CustomerPath, """{"numeroIdentificacion":"20555555555"}""", token)).Status.Should().Be(500);
-        (await _client.PostAsync(LogawareSimulatorApp.CustomerPath, """{"numeroIdentificacion":"20100412447"}""", null)).Status.Should().Be(401);
+        var known = await _client.GetAsync(LogawareSimulatorApp.CustomerPath, """{"identificador":"20104420282"}""", token);
+        var unknown = await _client.GetAsync(LogawareSimulatorApp.CustomerPath, """{"identificador":"20999999991"}""", token);
+        var all = await _client.GetAsync(LogawareSimulatorApp.CustomerPath, "{}", token);
+
+        known.Status.Should().Be(200);
+        known.Json.GetProperty("isSuccess").GetBoolean().Should().BeTrue();
+        var client = known.Json.GetProperty("data").EnumerateArray().Should().ContainSingle().Subject;
+        client.GetProperty("identificador").GetString().Should().Be("20104420282");
+        client.GetProperty("nombre").GetString().Should().Be("AGROINDUSTRIAS AIB S.A");
+        unknown.Status.Should().Be(200);
+        unknown.Json.GetProperty("data").GetArrayLength().Should().Be(0, "no existe = data vacía, no un 404");
+        all.Json.GetProperty("data").GetArrayLength().Should().Be(_options.KnownCustomers.Count);
+        (await _client.GetAsync(LogawareSimulatorApp.CustomerPath, """{"identificador":"20555555555"}""", token)).Status.Should().Be(500);
+        (await _client.GetAsync(LogawareSimulatorApp.CustomerPath, """{"identificador":"20104420282"}""", null)).Status.Should().Be(401);
     }
 
     [Fact]
-    public async Task PRO_01_reconoce_los_transportistas_conocidos_y_rechaza_los_demas()
+    public async Task PRO_01_por_GET_sin_cuerpo_lista_todos_los_proveedores_con_los_de_UNITST()
     {
         var token = await _client.LoginAsync();
 
-        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, """{"numeroIdentificacion":"20512345671"}""", token)).Status.Should().Be(200);
-        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, """{"numeroIdentificacion":"20601234565"}""", token)).Status.Should().Be(200);
-        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, """{"numeroIdentificacion":"20600000005"}""", token)).Status.Should().Be(404);
-        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, """{"numeroIdentificacion":"20100412447"}""", token)).Status.Should().Be(404, "un cliente conocido no es por eso un proveedor");
-        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, $$"""{"numeroIdentificacion":"{{LogawareSimulatorApp.FailingDocument}}"}""", token)).Status.Should().Be(500);
-        (await _client.PostAsync(LogawareSimulatorApp.CarrierPath, """{"numeroIdentificacion":"20512345671"}""", null)).Status.Should().Be(401);
+        var reply = await _client.GetAsync(LogawareSimulatorApp.CarrierPath, null, token);
+
+        reply.Status.Should().Be(200);
+        var suppliers = reply.Json.GetProperty("data").EnumerateArray().ToList();
+        suppliers.Select(s => s.GetProperty("identificador").GetString()).Should().BeEquivalentTo(_options.KnownCarriers);
+        suppliers.Should().Contain(s => s.GetProperty("identificador").GetString() == "20601258481" && s.GetProperty("nombre").GetString() == "N TRANS S.A.C.");
+        suppliers.Should().Contain(s => s.GetProperty("identificador").GetString() == "20609452693" && s.GetProperty("nombre").GetString() == "LOGISTICA HERELSA S.A.C.");
+        suppliers[0].EnumerateObject().Select(p => p.Name).Should().Equal("proveedorGUID", "numero", "nombre", "erpCodigo", "identificador", "propiedad", "tipo");
+        (await _client.GetAsync(LogawareSimulatorApp.CarrierPath, null, null)).Status.Should().Be(401);
     }
 
     [Fact]
     public async Task Recover_hace_que_el_escenario_500_deje_de_fallar_por_orden_o_para_todas_y_Reset_lo_deja_caido()
     {
         var token = await _client.LoginAsync();
-        using var http = new HttpClient { BaseAddress = new Uri(_simulator.BaseUrl) };
+        using var http = Control();
         (await _client.OrderAsync(Orders.Valid("SIM-500-REC"), token)).Status.Should().Be(500);
         (await _client.OrderAsync(Orders.Valid("SIM-500-OTRA"), token)).Status.Should().Be(500);
 
@@ -352,20 +460,23 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Reset_deja_el_simulador_como_nuevo_y_el_ejemplo_se_expone()
+    public async Task Reset_deja_el_simulador_como_nuevo_y_el_ejemplo_y_el_Swagger_se_exponen()
     {
         var token = await _client.LoginAsync();
         await _client.OrderAsync(Orders.Valid("E-1"), token);
-        using var http = new HttpClient { BaseAddress = new Uri(_simulator.BaseUrl) };
+        using var http = Control();
 
         (await http.PostAsync("/sim/reset", null, TestContext.Current.CancellationToken)).IsSuccessStatusCode.Should().BeTrue();
         var state = JsonDocument.Parse(await http.GetStringAsync("/sim/state", TestContext.Current.CancellationToken)).RootElement;
         var example = await http.GetStringAsync("/sim/example", TestContext.Current.CancellationToken);
+        var swagger = await http.GetStringAsync("/sim/swagger", TestContext.Current.CancellationToken);
 
         state.GetProperty("logins").GetInt32().Should().Be(0);
+        state.GetProperty("failedLogins").GetInt32().Should().Be(0);
         state.GetProperty("orders").GetArrayLength().Should().Be(0);
         state.GetProperty("arrivals").GetInt32().Should().Be(0);
-        example.Should().Contain("ortRECLocalLongitud");
+        example.Should().Contain("localRecojoLongitud").And.Contain("20104420282").And.NotContain("cabecera");
+        swagger.Should().Contain(OrtContract.RequestSchema);
         (await http.GetAsync("/health", TestContext.Current.CancellationToken)).IsSuccessStatusCode.Should().BeTrue();
     }
 

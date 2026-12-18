@@ -24,7 +24,8 @@ El `transactionId` de las semillas es `TX-2026-SEMBRADA` (el alfabeto de los loc
 
 - [`lgw-ort06-homologacion.sql`](./lgw-ort06-homologacion.sql) carga (idempotente) las equivalencias SIL → LOGAWARE de XMS, la proyección de lugares de MDM y los mapeos de cliente y transportista (D-061, tablas `xms_lgw_ort06.Sil_Logaware_Clientes` y `Sil_Logaware_Transportistas`), con **datos ficticios**; es la **única fuente** que usan dev-infra y las pruebas de extremo a extremo.
 - [`sembrar-lgw-ort06.sh`](./sembrar-lgw-ort06.sh) carga esas tablas y publica en `sil.job.event` todos los casos del adaptador como `ServiceOrderSent`; con `XMS_SEMILLAS_MAPA` anotan el `ce_id` de cada envío, que es la clave del acuse (D-057); [`../e2e-lgw-ort06.sh`](../e2e-lgw-ort06.sh) levanta todo (infraestructura, esquema, simulador y host), siembra y verifica.
-- [`../simulador-logaware.sh`](../simulador-logaware.sh) levanta el simulador (`up`, `down`, `status`, `reset`, `expirar`). El escenario de cada orden lo elige su `erpCodigo`: `SIM-REJECT-…`, `SIM-PLANNED-…`, `SIM-500-…`, `SIM-500ONCE-…`, `SIM-TIMEOUT-…`, `SIM-LATE-…`, `SIM-NONUM-…`, `SIM-GARBAGE-…`, `SIM-429-…` (429 con `Retry-After` de 1 s la primera vez y acepta después; `Simulator__RetryAfter`, `Simulator__RetryAfterAsDate` y `Simulator__OmitRetryAfter` cambian la cabecera); cualquier otro se acepta.
+- [`lgw-ort06-homologacion-unitst.sql`](./lgw-ort06-homologacion-unitst.sql) son **datos de pruebas del entorno UNITST de LOGAWARE** (test-api, prueba en vivo del 2026-12-18): centro de costo `OPE`, tipo y categoría «General» (código ERP `POR-CONFIRMAR`, pendiente con LOGAWARE), unidad «Unidades», cliente 20104420282 y transportista 20601258481. Se carga a mano después de la semilla anterior, solo para probar contra UNITST; las pruebas automáticas no la usan.
+- [`../simulador-logaware.sh`](../simulador-logaware.sh) levanta el simulador, con el contrato real (APIs bajo `/test-api`, LO-01 por `PUT` en la raíz con la compañía `UNITST`, orden plana validada contra el esquema del Swagger y bloqueo tras 3 inicios de sesión fallidos) (`up`, `down`, `status`, `reset`, `expirar`). El escenario de cada orden lo elige su `erpCodigo`: `SIM-REJECT-…`, `SIM-PLANNED-…`, `SIM-500-…`, `SIM-500ONCE-…`, `SIM-TIMEOUT-…`, `SIM-LATE-…`, `SIM-NONUM-…`, `SIM-GARBAGE-…`, `SIM-429-…` (429 con `Retry-After` de 1 s la primera vez y acepta después; `Simulator__RetryAfter`, `Simulator__RetryAfterAsDate` y `Simulator__OmitRetryAfter` cambian la cabecera); cualquier otro se acepta.
 
 | Caso | Qué envía | Desenlace esperado |
 | :--- | :--- | :--- |
@@ -35,7 +36,7 @@ El `transactionId` de las semillas es `TX-2026-SEMBRADA` (el alfabeto de los loc
 | Anulación | emitida `v1`, anulada `v2` | dos acuses; la orden queda anulada («C») |
 | Rechazo de negocio | escenario `REJECT` | `rechazada` con los errores de LOGAWARE, sin reintento |
 | Orden planificada | alta `v1` y cambio `v2` | `v1` aceptada, `v2` rechazada (`lgw.ort06.already_planned`) |
-| Aceptación sin número | escenario `NONUM` | `aceptada` sin n.° de ORT y alerta |
+| Aceptación sin número | escenario `NONUM` | `aceptada` con ORT nula (la respuesta documentada por el Swagger); el contador lo registra y la alerta es informativa |
 | Falla técnica que se recupera | escenario `500ONCE` | `aceptada` tras reintentar |
 | LOGAWARE excede su límite (429 con `Retry-After`) | escenario `429` (`LIMITE` en la semilla) | el limitador pausa a todos los llamadores y la orden queda `aceptada` tras la pausa (D-033) |
 | LOGAWARE caído | escenario `500` | circuit breaker y DLQ por infraestructura |
@@ -43,7 +44,7 @@ El `transactionId` de las semillas es `TX-2026-SEMBRADA` (el alfabeto de los loc
 | Respuesta que no es JSON | escenario `GARBAGE` | reintento en sitio (3) y DLQ |
 | Respuesta tardía | escenario `LATE` | `aceptada` pese a la demora |
 | Carga seca sin transportista ni reefer (`SECA`) | `refrigerada` falso, sin `transportista` ni `reefer` | `aceptada`; ORT-06 sin `aireAcondicionado`, `temperatura` ni `transportistaDctoIdentidadNumero` (v0.2) |
-| Booking de más de 20 caracteres (`BOOKINGLARGO`) | `booking` largo | `aceptada`; `carga[].dctoRef` (STRING 20) se omite y el booking viaja completo en `dctoReferenciaB` |
+| Booking de más de 20 caracteres (`BOOKINGLARGO`) | `booking` largo | `aceptada`; `cargas[].dctoRef` (20 caracteres en el seguimiento de UNILOG) se omite y el booking viaja completo en `dctoReferenciaB` |
 | Tipo de operación sin plantilla de tramos (`IMPO`) | `tipoOperacion` `IMPO` | `rechazada` con `ort06.operation.unsupported`, sin llamar (selección por Factory, D-052) |
 | Temperatura que no es número (`TEMPMALA`) | carga refrigerada con `reefer.temperatura` «abc» | `rechazada` con `ort06.reefer.temperature.invalid`, sin llamar |
 | Dato obligatorio vacío, cliente mapeado a un RUC inválido, cliente o transportista mapeado a un documento que LOGAWARE no conoce (CLI-01 / PRO-01), cliente sin mapeo o con el mapeo dado de baja, sin equivalencia, lugar dado de baja, valor que no cabe | un caso por cada uno | `rechazada` con su código, sin llamar a ORT-06 |

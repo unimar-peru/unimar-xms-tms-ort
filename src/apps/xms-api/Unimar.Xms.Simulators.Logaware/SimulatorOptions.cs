@@ -3,27 +3,62 @@ namespace Unimar.Xms.Simulators.Logaware;
 /// <summary>Cómo avisa el simulador de una sesión inválida: con HTTP 401 o con un mensaje de texto (lo que LOGAWARE hace es una de las cuatro preguntas abiertas).</summary>
 public enum AuthFailureStyle
 {
-    /// <summary>HTTP 401 con un mensaje.</summary>
+    /// <summary>HTTP 401 sin cuerpo.</summary>
     Http401 = 0,
 
-    /// <summary>HTTP 200 con <c>resultado</c> falso y un mensaje de token inválido.</summary>
+    /// <summary>HTTP 200 con <c>isSuccess</c> falso y un mensaje de token inválido en <c>errors</c>.</summary>
     TextOnly = 1,
 }
 
 /// <summary>Parámetros del simulador de LOGAWARE. Las credenciales son solo del simulador y no valen en ningún otro lado.</summary>
 public sealed class SimulatorOptions
 {
-    /// <summary>Usuario que acepta LO-01.</summary>
+    /// <summary>Usuario que acepta LO-01 (<c>UserName</c>).</summary>
     public string Username { get; set; } = "simulador";
 
-    /// <summary>Clave que acepta LO-01.</summary>
+    /// <summary>Clave que acepta LO-01 (<c>Password</c>).</summary>
     public string Password { get; set; } = "simulador";
 
-    /// <summary>Vigencia del token: 20 minutos en LOGAWARE (F-001); se comprime en las pruebas.</summary>
-    public TimeSpan TokenLifetime { get; set; } = TimeSpan.FromMinutes(20);
+    /// <summary>Código de compañía que acepta LO-01 (<c>CompanyCode</c>); el del entorno de pruebas de LOGAWARE.</summary>
+    public string CompanyCode { get; set; } = "UNITST";
 
-    /// <summary>Si LO-01 informa la hora de expiración (<c>expiraEn</c>, en segundos); LOGAWARE no ha dicho si lo hace.</summary>
+    /// <summary>
+    /// Prefijo de las APIs (como <c>/test-api</c> en LOGAWARE): CLI-01, PRO-01 y ORT-06 cuelgan de él; LO-01, los controles
+    /// <c>/sim/*</c> y el UMS de pruebas quedan en la raíz.
+    /// </summary>
+    public string ApiPathBase { get; set; } = "/test-api";
+
+    /// <summary>Vigencia del token: 30 minutos en LOGAWARE (prueba en vivo del 2026-12-18, <c>exp</c> del JWT); se comprime en las pruebas.</summary>
+    public TimeSpan TokenLifetime { get; set; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>Sin efecto: con el contrato real el vencimiento viaja siempre en el <c>exp</c> del token. Se conserva para no romper a quien lo asigna.</summary>
     public bool InformExpiry { get; set; }
+
+    /// <summary>
+    /// Si la aceptación de ORT-06 trae el n.° de ORT en <c>data.numero</c>. El Swagger documenta solo <c>{"isSuccess": true}</c>: que
+    /// LOGAWARE devuelva el número es una pregunta abierta, así que por omisión no lo trae.
+    /// </summary>
+    public bool OrtNumberInReply { get; set; }
+
+    /// <summary>
+    /// Si la anulación «C» exige la orden completa como el alta. El Swagger declara los mismos 11 obligatorios para todo cuerpo de
+    /// ORT-06; que LOGAWARE acepte una anulación solo con la clave, el cliente y el motivo es un SUPUESTO (pregunta abierta). Por
+    /// omisión, la anulación es laxa.
+    /// </summary>
+    public bool CancelRequiresFullOrder { get; set; }
+
+    /// <summary>
+    /// Si el alta exige <c>contactoMail</c> aunque el Swagger lo declare opcional, como hizo LOGAWARE en la prueba real del 2026-12-18
+    /// (400: «El campo 'Correo de contacto' no tiene un formato válido.»). Por omisión no se exige.
+    /// </summary>
+    public bool RequireContactMail { get; set; }
+
+    /// <summary>
+    /// Inicios de sesión fallidos seguidos tras los que LO-01 bloquea la cuenta (incluso con credenciales válidas) hasta
+    /// <c>/sim/reset</c>; 0 desactiva el bloqueo. LOGAWARE bloquea la cuenta por intentos, pero no ha dicho el umbral ni la forma del
+    /// aviso: 3 y el texto del bloqueo son SUPUESTO.
+    /// </summary>
+    public int LockAfterFailedLogins { get; set; } = 3;
 
     /// <summary>Cómo se avisa de una sesión inválida.</summary>
     public AuthFailureStyle AuthFailure { get; set; } = AuthFailureStyle.Http401;
@@ -49,9 +84,15 @@ public sealed class SimulatorOptions
     /// </summary>
     public Func<string, CancellationToken, Task>? OnOrderReceived { get; set; }
 
-    /// <summary>RUC que CLI-01 reconoce.</summary>
-    public HashSet<string> KnownCustomers { get; set; } = new(StringComparer.Ordinal) { "20100412447", "20512345671" };
+    /// <summary>
+    /// RUC que CLI-01 reconoce: los de las pruebas y el cliente del entorno de pruebas de LOGAWARE (UNITST: 20104420282,
+    /// AGROINDUSTRIAS AIB S.A, prueba en vivo del 2026-12-18).
+    /// </summary>
+    public HashSet<string> KnownCustomers { get; set; } = new(StringComparer.Ordinal) { "20100412447", "20512345671", "20104420282" };
 
-    /// <summary>Documentos de transportista que PRO-01 reconoce como proveedores.</summary>
-    public HashSet<string> KnownCarriers { get; set; } = new(StringComparer.Ordinal) { "20512345671", "20601234565" };
+    /// <summary>
+    /// Documentos de transportista que PRO-01 reconoce como proveedores: los de las pruebas y los de UNITST (20601258481, N TRANS
+    /// S.A.C.; 20609452693, LOGISTICA HERELSA S.A.C.).
+    /// </summary>
+    public HashSet<string> KnownCarriers { get; set; } = new(StringComparer.Ordinal) { "20512345671", "20601234565", "20601258481", "20609452693" };
 }

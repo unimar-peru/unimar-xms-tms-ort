@@ -59,23 +59,35 @@ public sealed class ManagedEnvironmentGuard(IConfiguration configuration, ISecre
             yield break;
         }
 
-        var baseUrl = configuration[$"{section}:BaseUrl"];
-        if (string.IsNullOrWhiteSpace(baseUrl))
+        // BaseUrl (la API) y LoginUrl (LO-01, en otro host) con la misma regla: presentes y nunca la propia máquina ni un simulador.
+        foreach (var key in new[] { "BaseUrl", "LoginUrl" })
         {
-            yield return $"Falta {section}:BaseUrl con el adaptador encendido.";
-        }
-        else if (LogawareBaseUrlRule.PointsToLocalOrSimulator(baseUrl))
-        {
-            yield return $"{section}:BaseUrl apunta a la propia máquina o a un simulador: no se admite fuera de Development.";
+            if (UrlProblem(section, key) is { } problem)
+            {
+                yield return problem;
+            }
         }
 
-        foreach (var key in new[] { "UsernameRef", "PasswordRef" })
+        foreach (var key in new[] { "UsernameRef", "PasswordRef", "CompanyCodeRef" })
         {
             if (SecretProblem($"{section}:Credentials:{key}") is { } problem)
             {
                 yield return problem;
             }
         }
+    }
+
+    private string? UrlProblem(string section, string key)
+    {
+        var url = configuration[$"{section}:{key}"];
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return $"Falta {section}:{key} con el adaptador encendido.";
+        }
+
+        return LogawareBaseUrlRule.PointsToLocalOrSimulator(url)
+            ? $"{section}:{key} apunta a la propia máquina o a un simulador: no se admite fuera de Development."
+            : null;
     }
 
     private string? SecretProblem(string key)

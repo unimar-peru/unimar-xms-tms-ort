@@ -147,13 +147,15 @@ internal sealed class Harness : IAsyncDisposable
     {
         settings ??= new HarnessSettings();
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.Zero));
-        var simulatorOptions = new SimulatorOptions { TimeoutDelay = TimeSpan.FromSeconds(10), LateDelay = TimeSpan.FromMilliseconds(150) };
+        // Con número en data.numero por omisión: así se ejerce la lectura del número; la aceptación documentada (solo isSuccess) tiene su prueba.
+        var simulatorOptions = new SimulatorOptions { TimeoutDelay = TimeSpan.FromSeconds(10), LateDelay = TimeSpan.FromMilliseconds(150), OrtNumberInReply = true };
         settings.Simulator?.Invoke(simulatorOptions);
         var simulator = await RunningSimulator.StartAsync(simulatorOptions, time);
         var options = Samples.Options(o =>
         {
-            o.BaseUrl = simulator.BaseUrl;
-            o.Credentials = new LogawareCredentials { UsernameRef = "env:XMS_LGW_USER", PasswordRef = "env:XMS_LGW_PASSWORD" };
+            o.BaseUrl = simulator.ApiBaseUrl;
+            o.LoginUrl = simulator.LoginUrl;
+            o.Credentials = new LogawareCredentials { UsernameRef = "env:XMS_LGW_USER", PasswordRef = "env:XMS_LGW_PASSWORD", CompanyCodeRef = "env:XMS_LGW_COMPANY" };
             settings.Adapter?.Invoke(o);
         });
         var catalog = settings.Catalog ?? Samples.Catalog();
@@ -161,7 +163,7 @@ internal sealed class Harness : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.AddProvider(logs).SetMinimumLevel(LogLevel.Trace));
         services.AddSingleton<TimeProvider>(time);
-        services.AddSingleton<ISecretResolver>(new EnvironmentFileSecretResolver(name => name switch { "XMS_LGW_USER" => "simulador", "XMS_LGW_PASSWORD" => "simulador", _ => null }, _ => null));
+        services.AddSingleton<ISecretResolver>(new EnvironmentFileSecretResolver(name => name switch { "XMS_LGW_USER" => "simulador", "XMS_LGW_PASSWORD" => "simulador", "XMS_LGW_COMPANY" => "UNITST", _ => null }, _ => null));
         var adapterSettings = new AdapterSettingsCatalog(new XmsOptions
         {
             Adapters = new Dictionary<string, AdapterSettings>(StringComparer.OrdinalIgnoreCase)

@@ -39,6 +39,24 @@ public sealed class Ort06Defaults
 }
 
 /// <summary>
+/// Contacto de la cabecera de ORT-06 que se envía cuando la orden de SIL no trae ninguno (<c>contactoNombre</c>, <c>contactoMail</c>,
+/// <c>contactoCelular</c>). El Swagger declara <c>contactoMail</c> opcional, pero LOGAWARE rechazó una orden sin él con «El campo
+/// 'Correo de contacto' no tiene un formato válido.» (prueba real contra UNITST del 2026-12-18): en la práctica es obligatorio. Vacío
+/// por omisión: el valor lo pone el entorno, nunca el repositorio. Si la orden trae contacto, viaja el de la orden.
+/// </summary>
+public sealed class Ort06DefaultContact
+{
+    /// <summary>Nombre (<c>contactoNombre</c>, hasta 20 caracteres).</summary>
+    public string? Name { get; set; }
+
+    /// <summary>Correo (<c>contactoMail</c>, formato de correo y hasta 60 caracteres).</summary>
+    public string? Mail { get; set; }
+
+    /// <summary>Celular (<c>contactoCelular</c>, solo dígitos y hasta 20).</summary>
+    public string? Mobile { get; set; }
+}
+
+/// <summary>
 /// Configuración de <c>LGW-ORT-06</c> (<c>Xms:Adapters:LGW-ORT-06:*</c>, D-012): la común de LOGAWARE más lo propio de ORT-06. Los
 /// secretos no van aquí, solo sus referencias (S-43).
 /// </summary>
@@ -51,10 +69,14 @@ public sealed class Ort06Options : LogawareOptions
     public Ort06Defaults Defaults { get; set; } = new();
 
     /// <summary>
-    /// Objeto <c>presupuesto</c> de la cabecera (v0.2). Vacío por omisión: el seguimiento no indica ningún valor que enviar y
-    /// entonces el objeto no viaja (propuesta, G-025).
+    /// El elemento de <c>presupuesto</c> (una lista en el Swagger; XMS envía uno). Vacío por omisión: el seguimiento no indica ningún
+    /// valor que enviar y entonces no viaja (propuesta, G-025). Si se configura algo, <c>CurrencyCode</c> es obligatoria (el Swagger
+    /// exige <c>presupuestoMonedaAbreviatura</c>) y los indicadores viajan como texto.
     /// </summary>
     public Translation.Ort06Budget Budget { get; set; } = new();
+
+    /// <summary>Contacto que viaja cuando la orden no trae ninguno (<c>Xms:Adapters:LGW-ORT-06:DefaultContact:*</c>); vacío por omisión.</summary>
+    public Ort06DefaultContact DefaultContact { get; set; } = new();
 
     /// <summary>Capacidad y peso estimado por código ISO de contenedor (por ejemplo <c>40RH</c>).</summary>
     public Dictionary<string, ContainerSpec> ContainerSpecs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -98,7 +120,7 @@ internal static class Ort06OptionProblems
             yield return "Defaults:CargoValue debe estar entre 1 y 999999999.99.";
         }
 
-        foreach (var problem in BudgetProblems(options.Budget))
+        foreach (var problem in BudgetProblems(options.Budget).Concat(ContactProblems(options.DefaultContact)))
         {
             yield return problem;
         }
@@ -134,6 +156,11 @@ internal static class Ort06OptionProblems
             yield break;
         }
 
+        if (!budget.IsEmpty && string.IsNullOrWhiteSpace(budget.CurrencyCode))
+        {
+            yield return "Budget:CurrencyCode es obligatoria si se configura el presupuesto (presupuestoMonedaAbreviatura es obligatoria en ORT-06).";
+        }
+
         if (budget.CurrencyCode is { } currency && currency.Length != Validation.Ort06Limits.CurrencyCode)
         {
             yield return $"Budget:CurrencyCode debe tener {Validation.Ort06Limits.CurrencyCode} letras (abreviatura ISO).";
@@ -144,6 +171,41 @@ internal static class Ort06OptionProblems
             yield return $"Budget:Notes excede {Validation.Ort06Limits.Notes} caracteres.";
         }
     }
+
+    // Los límites del Swagger para la cabecera: contactoNombre 20, contactoMail 60 (formato email) y contactoCelular 20.
+    private static IEnumerable<string> ContactProblems(Ort06DefaultContact? contact)
+    {
+        if (contact is null)
+        {
+            yield return "DefaultContact no puede ser nulo: déjelo vacío para no enviar contacto por omisión.";
+            yield break;
+        }
+
+        if (contact.Name is { Length: > Validation.Ort06Limits.ContactShort })
+        {
+            yield return $"DefaultContact:Name excede {Validation.Ort06Limits.ContactShort} caracteres.";
+        }
+
+        if (contact.Mobile is { } mobile && !IsMobile(mobile))
+        {
+            yield return $"DefaultContact:Mobile debe ser un número de hasta {Validation.Ort06Limits.ContactShort} dígitos.";
+        }
+
+        if (!string.IsNullOrWhiteSpace(contact.Mail) && !IsMail(contact.Mail.Trim()))
+        {
+            yield return $"DefaultContact:Mail debe ser un correo válido de hasta {Validation.Ort06Limits.ContactMail} caracteres.";
+        }
+    }
+
+    private static bool IsMobile(string mobile) =>
+        mobile.Length <= Validation.Ort06Limits.ContactShort && mobile.All(c => char.IsAsciiDigit(c) || c is ' ' or '-' or '+');
+
+    private static bool IsMail(string mail) =>
+        mail.Length <= Validation.Ort06Limits.ContactMail
+        && !mail.Any(char.IsWhiteSpace)
+        && System.Net.Mail.MailAddress.TryCreate(mail, out var address)
+        && address.Address == mail
+        && address.Host.Contains('.', StringComparison.Ordinal);
 
     private static string? SpecProblem(ContainerSpec? spec) => spec switch
     {

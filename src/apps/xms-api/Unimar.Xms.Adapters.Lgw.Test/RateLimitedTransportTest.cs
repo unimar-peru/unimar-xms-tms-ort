@@ -17,7 +17,7 @@ public sealed class RateLimitedTransportTest
 {
     private static readonly CancellationToken Cancel = TestContext.Current.CancellationToken;
     private static readonly DateTimeOffset Now = new(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
-    private static readonly LogawareCall Order = new(AdapterCode.Parse("LGW-ORT-06"), Kit.Adapter, "/orden");
+    private static readonly LogawareCall Order = new(AdapterCode.Parse("LGW-ORT-06"), Kit.Adapter, HttpMethod.Post, new Uri("http://stub.invalid/orden"));
 
     /// <summary>Limitador de pruebas: deja pasar tras lo que se le indique y anota las claves y las pausas.</summary>
     private sealed class FakeLimiter(Func<Task>? turn = null) : ICallRateLimiter, IRateLimitPause
@@ -84,9 +84,9 @@ public sealed class RateLimitedTransportTest
     public async Task Las_llamadas_de_LOGAWARE_piden_turno_al_limitador_con_la_clave_del_adaptador(string code)
     {
         var limiter = new FakeLimiter();
-        var call = new LogawareCall(AdapterCode.Parse(code), Kit.Adapter, "/x");
+        var call = new LogawareCall(AdapterCode.Parse(code), Kit.Adapter, HttpMethod.Post, new Uri("http://stub.invalid/x"));
 
-        await Transport(StubHandler.Json(HttpStatusCode.OK, "{}"), limiter).PostAsync(call, new LogawareRequest("{}"), Cancel);
+        await Transport(StubHandler.Json(HttpStatusCode.OK, "{}"), limiter).SendAsync(call, new LogawareRequest("{}"), Cancel);
 
         limiter.Asked.Should().Equal(Kit.Adapter.Value);
     }
@@ -99,7 +99,7 @@ public sealed class RateLimitedTransportTest
         var breaker = new CountingBreaker();
         var handler = StubHandler.Json(HttpStatusCode.OK, "{}");
 
-        var pending = Transport(handler, limiter, (breaker, null, null)).PostAsync(Order, new LogawareRequest("{}"), Cancel);
+        var pending = Transport(handler, limiter, (breaker, null, null)).SendAsync(Order, new LogawareRequest("{}"), Cancel);
         await Task.Delay(50, Cancel);
 
         pending.IsCompleted.Should().BeFalse();
@@ -117,7 +117,7 @@ public sealed class RateLimitedTransportTest
         var limiter = new FakeLimiter(() => Task.Delay(400, Cancel));
         var handler = StubHandler.Json(HttpStatusCode.OK, "{}");
 
-        var reply = await Transport(handler, limiter, (null, TimeSpan.FromMilliseconds(150), null)).PostAsync(Order, new LogawareRequest("{}"), Cancel);
+        var reply = await Transport(handler, limiter, (null, TimeSpan.FromMilliseconds(150), null)).SendAsync(Order, new LogawareRequest("{}"), Cancel);
 
         reply.Status.Should().Be(200, "el plazo de 150 ms corre desde que la llamada sale, no desde que pidió turno (esperó 400 ms)");
     }
@@ -130,7 +130,7 @@ public sealed class RateLimitedTransportTest
         var handler = StubHandler.Json(HttpStatusCode.OK, "{}");
         var log = new ListLogger();
 
-        var act = () => Transport(handler, limiter, (breaker, null, log)).PostAsync(Order, new LogawareRequest("{}"), Cancel);
+        var act = () => Transport(handler, limiter, (breaker, null, log)).SendAsync(Order, new LogawareRequest("{}"), Cancel);
 
         var error = (await act.Should().ThrowAsync<LogawareUnavailableException>()).Which;
         error.InnerException.Should().BeOfType<RateLimitWaitExceededException>();
@@ -150,7 +150,7 @@ public sealed class RateLimitedTransportTest
         var handler = TooMany(r => r.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(12)));
         var log = new ListLogger();
 
-        var reply = await Transport(handler, limiter, (breaker, null, log)).PostAsync(Order, new LogawareRequest("{}"), Cancel);
+        var reply = await Transport(handler, limiter, (breaker, null, log)).SendAsync(Order, new LogawareRequest("{}"), Cancel);
 
         reply.Status.Should().Be(429);
         reply.RetryAfter.Should().Be(TimeSpan.FromSeconds(12));
@@ -165,7 +165,7 @@ public sealed class RateLimitedTransportTest
         var limiter = new FakeLimiter();
         var handler = TooMany(r => r.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(Now.AddSeconds(45)));
 
-        var reply = await Transport(handler, limiter).PostAsync(Order, new LogawareRequest("{}"), Cancel);
+        var reply = await Transport(handler, limiter).SendAsync(Order, new LogawareRequest("{}"), Cancel);
 
         reply.RetryAfter.Should().Be(TimeSpan.FromSeconds(45));
         limiter.Pauses.Should().Equal(TimeSpan.FromSeconds(45));
@@ -177,7 +177,7 @@ public sealed class RateLimitedTransportTest
         var limiter = new FakeLimiter();
         var handler = TooMany(r => r.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(Now.AddSeconds(-30)));
 
-        await Transport(handler, limiter).PostAsync(Order, new LogawareRequest("{}"), Cancel);
+        await Transport(handler, limiter).SendAsync(Order, new LogawareRequest("{}"), Cancel);
 
         limiter.Pauses.Should().Equal(TimeSpan.Zero);
     }
@@ -186,9 +186,9 @@ public sealed class RateLimitedTransportTest
     public async Task Un_429_sin_Retry_After_o_con_valor_invalido_usa_la_pausa_por_omision()
     {
         var withoutHeader = new FakeLimiter();
-        await Transport(TooMany(), withoutHeader).PostAsync(Order, new LogawareRequest("{}"), Cancel);
+        await Transport(TooMany(), withoutHeader).SendAsync(Order, new LogawareRequest("{}"), Cancel);
         var invalid = new FakeLimiter();
-        await Transport(TooMany(r => r.Headers.TryAddWithoutValidation("Retry-After", "pronto")), invalid).PostAsync(Order, new LogawareRequest("{}"), Cancel);
+        await Transport(TooMany(r => r.Headers.TryAddWithoutValidation("Retry-After", "pronto")), invalid).SendAsync(Order, new LogawareRequest("{}"), Cancel);
 
         withoutHeader.Pauses.Should().Equal((TimeSpan?)null);
         invalid.Pauses.Should().Equal((TimeSpan?)null);
@@ -209,7 +209,7 @@ public sealed class RateLimitedTransportTest
             return Task.FromResult(response);
         });
 
-        await Transport(handler, limiter).PostAsync(Order, new LogawareRequest("{}"), Cancel);
+        await Transport(handler, limiter).SendAsync(Order, new LogawareRequest("{}"), Cancel);
 
         limiter.Pauses.Should().BeEmpty();
     }
@@ -219,7 +219,7 @@ public sealed class RateLimitedTransportTest
     {
         var transport = new LogawareTransport(new HttpClient(TooMany()) { BaseAddress = new Uri("http://stub.invalid") }, TimeSpan.FromSeconds(5));
 
-        var reply = await transport.PostAsync(Order, new LogawareRequest("{}"), Cancel);
+        var reply = await transport.SendAsync(Order, new LogawareRequest("{}"), Cancel);
 
         reply.Status.Should().Be(429);
     }
@@ -232,7 +232,7 @@ public sealed class RateLimitedTransportTest
         var transport = new LogawareTransport(new HttpClient(handler) { BaseAddress = new Uri("http://stub.invalid") }, TimeSpan.FromSeconds(5)) { RateLimiter = limiter, RateLimitPause = limiter };
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
 
-        var replies = await Task.WhenAll(Enumerable.Range(0, 11).Select(_ => transport.PostAsync(Order, new LogawareRequest("{}"), Cancel)));
+        var replies = await Task.WhenAll(Enumerable.Range(0, 11).Select(_ => transport.SendAsync(Order, new LogawareRequest("{}"), Cancel)));
 
         replies.Should().OnlyContain(r => r.Status == 200);
         handler.Calls.Should().Be(11);

@@ -11,8 +11,8 @@ using Unimar.Xms.Simulators.Logaware;
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Test;
 
 /// <summary>
-/// Los campos de la v0.2 de ORT-06 (hoja «3. Estructura» y «Ejemplo de solicitud» actualizados): transportista, temperatura,
-/// presupuesto como objeto, <c>dctoRef</c> de la carga, y lo que no se envía (<c>paquetes[]</c> y lo «No soportado»).
+/// Los campos de la v0.2 de ORT-06 con los nombres del Swagger de LOGAWARE: transportista, temperatura, presupuesto como lista con
+/// indicadores de texto, <c>dctoRef</c> de la carga, y lo que no se envía (<c>paquetes[]</c> y lo «No soportado»).
 /// </summary>
 public sealed class CamposDeLaVersionActualizadaTest
 {
@@ -25,7 +25,7 @@ public sealed class CamposDeLaVersionActualizadaTest
         var homologated = await Samples.Homologator(catalog, effective).HomologateAsync(Samples.Request(data ?? Samples.Data()), Cancel);
         homologated.IsSuccess.Should().BeTrue(homologated.IsFailure ? homologated.Error.Message : string.Empty);
         var call = Ort06Translator.Default.Translate(homologated.Value);
-        return JsonNode.Parse(call.Value.Body)!["cabecera"]![0]!.AsObject();
+        return JsonNode.Parse(call.Value.Body)!.AsObject();
     }
 
     private static IEnumerable<string> Names(JsonNode? node) => node switch
@@ -95,26 +95,29 @@ public sealed class CamposDeLaVersionActualizadaTest
     }
 
     [Fact]
-    public async Task El_presupuesto_configurado_viaja_como_objeto_con_solo_lo_configurado()
+    public async Task El_presupuesto_configurado_viaja_como_lista_con_solo_lo_configurado()
     {
         var options = Samples.Options(o =>
         {
-            o.Budget = new Ort06Budget { CurrencyCode = "PEN", SalesOrderAutoCreate = true, SalesOrderAutoApprove = false };
+            o.Budget = new Ort06Budget { CurrencyCode = "PEN", SalesOrderAutoCreate = "S", SalesOrderAutoApprove = "N" };
         });
 
         var header = await HeaderAsync(options: options);
 
-        header["presupuesto"]!.ToJsonString().Should().Be("""{"presupuestoMonedaAbreviatura":"PEN","ordenVentaCreacionAutomatica":true,"ordenVentaAprobacionAutomatica":false}""");
+        header["presupuesto"]!.ToJsonString().Should().Be("""[{"presupuestoMonedaAbreviatura":"PEN","ordenVentaCreacionAutomatica":"S","ordenVentaAprobacionAutomatica":"N"}]""",
+            "C-09: en el Swagger presupuesto es una lista y los indicadores son texto (sus valores son pregunta abierta a LOGAWARE)");
         OrtContract.Check(JsonDocument.Parse(header.ToJsonString()).RootElement).Should().BeEmpty();
     }
 
     [Fact]
-    public void Los_nombres_del_objeto_presupuesto_son_los_del_ejemplo_del_proveedor()
+    public void Los_nombres_del_presupuesto_existen_en_el_esquema_del_Swagger()
     {
-        var example = JsonNode.Parse(LogawareSimulatorApp.Example())!["cabecera"]![0]!["presupuesto"]!.AsObject().Select(p => p.Key);
-        var ours = typeof(Ort06Budget).GetProperties().Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name).Where(n => n is not null);
+        const string schema = "TransportOrderTransportOperation.TransportOrderBudgetCriteriaModel";
+        var ours = typeof(Ort06Budget).GetProperties().Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name).Where(n => n is not null).ToList();
 
-        ours.Should().BeEquivalentTo(example);
+        OrtContract.PropertiesOf(schema).Should().Contain(ours);
+        ours.Should().Contain(OrtContract.RequiredOf(schema), "presupuestoMonedaAbreviatura es obligatoria");
+        typeof(Ort06Budget).GetProperties().Where(p => p.Name.Contains("Auto", StringComparison.Ordinal)).Should().OnlyContain(p => p.PropertyType == typeof(string));
     }
 
     [Fact]
@@ -133,8 +136,8 @@ public sealed class CamposDeLaVersionActualizadaTest
         var names = Names(header).ToList();
 
         names.Should().NotContain(["localRecojoCodigo", "localEntregaCodigo", "contratoClienteGUID", "encargadoNroIdentificacion", "clasificacionVehicular"]);
-        header["recojo"]!.AsArray().Should().OnlyContain(p => !p!.AsObject().ContainsKey("contactoNombre") && !p.AsObject().ContainsKey("contactoMail"), "F-061 a F-063: contactos por lugar «No soportado»");
-        header["entrega"]!.AsArray().Should().OnlyContain(p => !p!.AsObject().ContainsKey("contactoNombre") && !p.AsObject().ContainsKey("contactoCelular"));
+        header["localRecojos"]!.AsArray().Should().OnlyContain(p => !p!.AsObject().ContainsKey("contactoNombre") && !p.AsObject().ContainsKey("contactoMail"), "F-061 a F-063: contactos por lugar «No soportado»");
+        header["lugarEntregas"]!.AsArray().Should().OnlyContain(p => !p!.AsObject().ContainsKey("contactoNombre") && !p.AsObject().ContainsKey("contactoCelular"));
     }
 
     [Fact]
@@ -142,29 +145,28 @@ public sealed class CamposDeLaVersionActualizadaTest
     {
         var header = await HeaderAsync();
 
-        header["recojo"]!.AsArray().Should().OnlyContain(p => p!["localRecojoLatitud"]!.GetValue<string>() == "0.0" && p["ortRECLocalLongitud"]!.GetValue<string>() == "0.0");
-        header["entrega"]!.AsArray().Should().OnlyContain(p => p!["localEntregaLatitud"]!.GetValue<string>() == "0.0" && p["localEntregaLongitud"]!.GetValue<string>() == "0.0");
+        header["localRecojos"]!.AsArray().Should().OnlyContain(p => p!["localRecojoLatitud"]!.GetValue<string>() == "0.0" && p["localRecojoLongitud"]!.GetValue<string>() == "0.0");
+        header["lugarEntregas"]!.AsArray().Should().OnlyContain(p => p!["localEntregaLatitud"]!.GetValue<string>() == "0.0" && p["localEntregaLongitud"]!.GetValue<string>() == "0.0");
     }
 
     [Fact]
     public async Task El_dctoRef_de_la_carga_lleva_el_booking_y_se_omite_si_no_cabe_en_20_caracteres()
     {
-        var fits = (await HeaderAsync())["carga"]!.AsArray();
-        var tooLong = (await HeaderAsync(Samples.Mutate(d => d["booking"] = "bkg " + new string('9', 30))))["carga"]!.AsArray();
+        var fits = (await HeaderAsync())["cargas"]!.AsArray();
+        var tooLong = (await HeaderAsync(Samples.Mutate(d => d["booking"] = "bkg " + new string('9', 30))))["cargas"]!.AsArray();
 
         fits.Should().OnlyContain(c => c!["dctoRef"]!.GetValue<string>() == "BKG 123456");
         tooLong.Should().OnlyContain(c => !c!.AsObject().ContainsKey("dctoRef"));
     }
 
     [Fact]
-    public async Task Todo_nombre_de_campo_que_se_envia_con_todo_lo_nuevo_existe_en_el_ejemplo_actualizado()
+    public async Task Todo_campo_que_se_envia_con_todo_lo_nuevo_existe_en_el_esquema_del_Swagger()
     {
-        var allowed = Names(JsonNode.Parse(LogawareSimulatorApp.Example())).ToHashSet(StringComparer.Ordinal);
         var options = Samples.Options(o => o.Budget = new Ort06Budget { CurrencyCode = "USD", Notes = "n" });
 
-        var sent = Names(await HeaderAsync(options: options)).Distinct().Where(n => !n.StartsWith("dato", StringComparison.Ordinal));
+        var sent = await HeaderAsync(options: options);
 
-        sent.Where(n => !allowed.Contains(n)).Should().BeEmpty();
+        OrtContract.Check(JsonDocument.Parse(sent.ToJsonString()).RootElement).Should().BeEmpty("el esquema rechaza todo nombre que no conste en el Swagger");
     }
 
     [Fact]
@@ -173,6 +175,8 @@ public sealed class CamposDeLaVersionActualizadaTest
         Samples.Options(o => o.Budget = new Ort06Budget { CurrencyCode = "PE" }).Problems().Should().Contain(p => p.StartsWith("Budget:CurrencyCode", StringComparison.Ordinal));
         Samples.Options(o => o.Budget = new Ort06Budget { Notes = new string('n', 501) }).Problems().Should().Contain(p => p.StartsWith("Budget:Notes", StringComparison.Ordinal));
         Samples.Options(o => o.Budget = null!).Problems().Should().Contain(p => p.StartsWith("Budget no puede", StringComparison.Ordinal));
+        Samples.Options(o => o.Budget = new Ort06Budget { SalesOrderAutoCreate = "S" }).Problems()
+            .Should().Contain(p => p.StartsWith("Budget:CurrencyCode es obligatoria", StringComparison.Ordinal), "presupuestoMonedaAbreviatura es obligatoria en el Swagger");
         Samples.Options().Problems().Should().NotContain(p => p.StartsWith("Budget", StringComparison.Ordinal));
     }
 }

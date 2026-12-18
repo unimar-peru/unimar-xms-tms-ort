@@ -15,7 +15,7 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Translation;
 public interface IActionTranslation
 {
     /// <summary>Traduce la solicitud, o devuelve el error de contrato.</summary>
-    Result<Ort06Envelope> Translate(OrderRequest request);
+    Result<Ort06Order> Translate(OrderRequest request);
 }
 
 /// <summary>
@@ -29,30 +29,29 @@ public sealed class UpsertTranslation(RouteTemplateSelector selector) : IActionT
     public static readonly Error Unreadable = new("ort06.homologated.unreadable", "La orden homologada no se pudo leer para traducirla.");
 
     /// <inheritdoc />
-    public Result<Ort06Envelope> Translate(OrderRequest request)
+    public Result<Ort06Order> Translate(OrderRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var order = HomologatedOrderReader.Read(request);
         if (order is null)
         {
-            return Result<Ort06Envelope>.Failure(Unreadable);
+            return Result<Ort06Order>.Failure(Unreadable);
         }
 
         var template = selector.Select(order);
-        if (template.IsFailure)
-        {
-            return Result<Ort06Envelope>.Failure(template.Error);
-        }
-
-        var header = Ort06HeaderMapper.Map(order, template.Value.Build(order));
-        return Result<Ort06Envelope>.Success(new Ort06Envelope { Header = [header] });
+        return template.IsFailure
+            ? Result<Ort06Order>.Failure(template.Error)
+            : Result<Ort06Order>.Success(Ort06OrderMapper.Map(order, template.Value.Build(order)));
     }
 }
 
 /// <summary>
 /// Anulación «C» (R-02, RF-XMS-006): la misma orden por su <c>erpCodigo</c> con el evento <c>C</c> y el documento del cliente ya mapeado por
 /// la homologación (<c>clienteDctoIdentidadNumero</c> es obligatorio y es el de LOGAWARE, no el RUC de SIL, D-061). El motivo viaja en
-/// <c>notas</c> del mismo mensaje (propuesta: ORT-06 no documenta un campo de motivo, B-12).
+/// <c>notas</c> del mismo mensaje (propuesta: ORT-06 no documenta un campo de motivo, B-12). <b>Pregunta abierta a LOGAWARE:</b> el
+/// esquema del Swagger declara obligatorios 11 campos de cabecera (<c>ftlltl</c>, <c>valor</c>, catálogos, prioridad, centro de costo,
+/// <c>puntoaPunto</c>, <c>entregaTotalUnViaje</c>) también para la anulación; si LOGAWARE la rechaza por eso, habrá que enviar la
+/// cabecera completa. Hasta que lo confirme, la anulación lleva solo estos cuatro campos.
 /// </summary>
 public sealed class CancelTranslation : IActionTranslation
 {
@@ -63,23 +62,19 @@ public sealed class CancelTranslation : IActionTranslation
     public static readonly Error Unreadable = new("ort06.homologated.unreadable", "La anulación homologada no se pudo leer para traducirla.");
 
     /// <inheritdoc />
-    public Result<Ort06Envelope> Translate(OrderRequest request)
+    public Result<Ort06Order> Translate(OrderRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var cancellation = Read(request);
-        if (cancellation is null)
-        {
-            return Result<Ort06Envelope>.Failure(Unreadable);
-        }
-
-        var header = new Ort06Header
-        {
-            CustomerDocument = cancellation.CustomerDocument,
-            ErpCodigo = request.Receipt.ErpCodigo?.Value,
-            Event = CancelEvent,
-            Notes = TextNormalizer.Clean(cancellation.CancelReason),
-        };
-        return Result<Ort06Envelope>.Success(new Ort06Envelope { Header = [header] });
+        return cancellation is null
+            ? Result<Ort06Order>.Failure(Unreadable)
+            : Result<Ort06Order>.Success(new Ort06Order
+            {
+                CustomerDocument = cancellation.CustomerDocument,
+                ErpCodigo = request.Receipt.ErpCodigo?.Value,
+                Event = CancelEvent,
+                Notes = TextNormalizer.Clean(cancellation.CancelReason),
+            });
     }
 
     // Sin el documento mapeado no hay anulación que traducir: una solicitud sin homologar no lleva el cliente de LOGAWARE.
@@ -139,9 +134,9 @@ public sealed class Ort06Translator(IReadOnlyDictionary<OrderAction, IActionTran
     public Result<ProviderCall> Translate(OrderRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var envelope = translations[request.Action].Translate(request);
-        return envelope.IsFailure
-            ? Result<ProviderCall>.Failure(envelope.Error)
-            : Result<ProviderCall>.Success(new ProviderCall(Operation, JsonSerializer.Serialize(envelope.Value, WriteOptions)));
+        var order = translations[request.Action].Translate(request);
+        return order.IsFailure
+            ? Result<ProviderCall>.Failure(order.Error)
+            : Result<ProviderCall>.Success(new ProviderCall(Operation, JsonSerializer.Serialize(order.Value, WriteOptions)));
     }
 }

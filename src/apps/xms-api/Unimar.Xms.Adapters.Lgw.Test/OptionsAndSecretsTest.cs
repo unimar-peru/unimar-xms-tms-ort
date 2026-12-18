@@ -41,12 +41,48 @@ public sealed class OptionsAndSecretsTest
     }
 
     [Theory]
-    [InlineData("Login", "api/Login/Login-01")]
-    [InlineData("Login", "http://otro-host/api/Login")]
+    [InlineData("https://logaware.example.com/test-api?x=1")]
+    [InlineData("https://usuario:clave@logaware.example.com/test-api")]
+    [InlineData("https://logaware.example.com/test-api#f")]
+    public void Una_URL_base_con_usuario_consulta_o_fragmento_es_un_problema(string url)
+    {
+        Kit.Options(url).Problems().Should().ContainSingle().Which.Should().Contain("BaseUrl").And.NotContain("clave");
+    }
+
+    [Theory]
+    [InlineData("", "LoginUrl debe ser una URL http o https absoluta")]
+    [InlineData("/lms-mobile/api/LoginWebAPI", "LoginUrl debe ser una URL http o https absoluta")]
+    [InlineData("ftp://login.example.com/x", "LoginUrl debe ser una URL http o https absoluta")]
+    [InlineData("http://login.example.com/lms-mobile/api/LoginWebAPI", "LoginUrl debe ser https")]
+    [InlineData("https://u:p@login.example.com/lms-mobile/api/LoginWebAPI", "LoginUrl no puede llevar usuario")]
+    [InlineData("https://login.example.com/lms-mobile/api/LoginWebAPI?c=1", "LoginUrl no puede llevar usuario")]
+    public void Una_LoginUrl_invalida_es_un_problema_con_su_clave(string loginUrl, string expected)
+    {
+        Kit.Options("https://logaware.example.com/test-api", o => o.LoginUrl = loginUrl).Problems().Should().ContainSingle().Which.Should().StartWith(expected);
+    }
+
+    [Fact]
+    public void Configuracion_con_BaseUrl_local_y_LoginUrl_remota_es_invalida()
+    {
+        Kit.Options("http://127.0.0.1:18080/test-api", o => o.LoginUrl = "https://lms.example.com/lms-mobile/api/LoginWebAPI").Problems()
+            .Should().ContainSingle().Which.Should().Contain("BaseUrl y LoginUrl deben ser ambas de loopback o ambas remotas");
+        Kit.Options("https://unimar.example.com/test-api", o => o.LoginUrl = "http://localhost:18080/lms-mobile/api/LoginWebAPI").Problems()
+            .Should().ContainSingle().Which.Should().Contain("ambas de loopback o ambas remotas");
+    }
+
+    [Fact]
+    public void BaseUrl_y_LoginUrl_en_hosts_distintos_del_mismo_lado_son_validas()
+    {
+        Kit.Options("https://unimar.example.com/test-api", o => o.LoginUrl = "https://lms.example.com/lms-mobile/api/LoginWebAPI").Problems().Should().BeEmpty();
+        Kit.Options("http://127.0.0.1:18080/test-api", o => o.LoginUrl = "http://localhost:18080/lms-mobile/api/LoginWebAPI").Problems().Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("Customer", "https://otro-host/x")]
     [InlineData("Customer", "//otro-host/x")]
     [InlineData("Carrier", "https://otro-host/proveedores")]
-    [InlineData("Carrier", "api/Provider/Provider-01")]
+    [InlineData("Carrier", "api/Supplier/Supplier-01")]
+    [InlineData("Customer", "/api/../../admin")]
     [InlineData("TransportOrder", "/api/../x://y")]
     [InlineData("TransportOrder", "")]
     public void Una_ruta_que_no_es_relativa_hace_fallar_la_configuracion_con_la_clave(string endpoint, string path)
@@ -55,7 +91,6 @@ public sealed class OptionsAndSecretsTest
         {
             switch (endpoint)
             {
-                case "Login": o.Endpoints.Login = path; break;
                 case "Customer": o.Endpoints.Customer = path; break;
                 case "Carrier": o.Endpoints.Carrier = path; break;
                 default: o.Endpoints.TransportOrder = path; break;
@@ -66,9 +101,35 @@ public sealed class OptionsAndSecretsTest
     }
 
     [Fact]
-    public void Las_rutas_por_omision_son_relativas_y_validas()
+    public void Las_rutas_por_omision_son_las_del_Swagger_relativas_y_validas()
     {
-        Kit.Options("https://logaware.example.com").Problems().Should().BeEmpty();
+        var options = Kit.Options("https://logaware.example.com");
+
+        options.Problems().Should().BeEmpty();
+        options.Endpoints.Customer.Should().Be("/api/Client/Client-01");
+        options.Endpoints.Carrier.Should().Be("/api/Supplier/Supplier-01");
+        options.Endpoints.TransportOrder.Should().Be("/api/TransportOrder/TransportOrder-06");
+        options.LoginUrl.Should().NotBeEmpty("la pone la prueba");
+        new LogawareOptions().LoginUrl.Should().BeEmpty("la URL de LO-01 la pone el entorno, nunca un valor por omisión");
+    }
+
+    [Theory]
+    [InlineData("https://unimar.example.com/test-api")]
+    [InlineData("https://unimar.example.com/test-api/")]
+    public void Las_rutas_conservan_el_prefijo_de_la_URL_base(string baseUrl)
+    {
+        var routes = new LogawareRoutes(Kit.Options(baseUrl));
+
+        routes.Api("/api/Client/Client-01").Should().Be(new Uri("https://unimar.example.com/test-api/api/Client/Client-01"));
+        routes.Api("api/TransportOrder/TransportOrder-06").Should().Be(new Uri("https://unimar.example.com/test-api/api/TransportOrder/TransportOrder-06"));
+        routes.Login.Should().Be(new Uri(Kit.RemoteLoginUrl));
+    }
+
+    [Fact]
+    public void Sin_prefijo_las_rutas_cuelgan_de_la_raiz()
+    {
+        new LogawareRoutes(Kit.Options("https://logaware.example.com")).Api("/api/Supplier/Supplier-01")
+            .Should().Be(new Uri("https://logaware.example.com/api/Supplier/Supplier-01"));
     }
 
     [Fact]
@@ -79,10 +140,28 @@ public sealed class OptionsAndSecretsTest
         Kit.Options("https://x.example.com", o => o.Session.ExpiryMargin = TimeSpan.Zero).Problems().Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("UNITST")]
+    [InlineData("env:")]
+    public void CompanyCodeRef_debe_ser_referencia(string reference)
+    {
+        Kit.Options("http://localhost", o => o.Credentials.CompanyCodeRef = reference).Problems()
+            .Should().ContainSingle().Which.Should().Contain("Credentials:CompanyCodeRef").And.Contain("referencia");
+    }
+
+    [Fact]
+    public void El_enfriamiento_tras_un_rechazo_de_credenciales_debe_ser_positivo_y_dura_15_minutos_por_omision()
+    {
+        new LogawareSessionOptions().RejectedLoginCooldown.Should().Be(TimeSpan.FromMinutes(15));
+        Kit.Options("http://localhost", o => o.Session.RejectedLoginCooldown = TimeSpan.Zero).Problems()
+            .Should().ContainSingle().Which.Should().Contain("Session:RejectedLoginCooldown");
+    }
+
     [Fact]
     public void Las_credenciales_deben_ser_referencias_nunca_el_valor()
     {
-        var options = Kit.Options("http://localhost", o => o.Credentials = new LogawareCredentials { UsernameRef = "usuario", PasswordRef = "clave-en-claro" });
+        var options = Kit.Options("http://localhost", o => o.Credentials = new LogawareCredentials { UsernameRef = "usuario", PasswordRef = "clave-en-claro", CompanyCodeRef = "env:XMS_LGW_COMPANY" });
 
         options.Problems().Should().ContainSingle().Which.Should().Contain("referencias");
         options.Problems().Single().Should().NotContain("clave-en-claro");

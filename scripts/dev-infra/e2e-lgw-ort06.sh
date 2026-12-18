@@ -49,7 +49,8 @@ echo "2/8 Esquema (Migrator)"
 bash scripts/dev-infra/migrar-local.sh migrate
 
 echo "3/8 Simulador de LOGAWARE"
-bash scripts/dev-infra/simulador-logaware.sh up
+# Con el n.° de ORT en data.numero (el Swagger documenta solo isSuccess; SINNUMERO ejerce la aceptación sin número).
+Simulator__OrtNumberInReply=true bash scripts/dev-infra/simulador-logaware.sh up
 bash scripts/dev-infra/simulador-logaware.sh reset >/dev/null
 
 # arrancar_host <puerto> <log>: deja el PID en ULTIMO_PID. El candado de líder (D-036) va con latidos de un segundo para no esperar de más.
@@ -61,12 +62,12 @@ arrancar_host() {
     Messaging__Outbox__PollInterval=00:00:00.300 \
     Messaging__Kafka__HandlerTimeout=00:00:20 "Xms__Adapters__LGW-ORT-06__OrderTimeout=00:00:04" \
     "Authentication__Jwks__Url=$XMS_SIM_URL/ums/.well-known/jwks.json" Authentication__Jwks__MinRefreshMinutes=0 \
-    "Xms__Adapters__LGW-ORT-06__Enabled=true" "Xms__Adapters__LGW-ORT-06__BaseUrl=$XMS_SIM_URL" "Xms__Adapters__LGW-ORT-06__CallTimeout=00:00:05" \
+    "Xms__Adapters__LGW-ORT-06__Enabled=true" "Xms__Adapters__LGW-ORT-06__BaseUrl=$XMS_SIM_URL/test-api" "Xms__Adapters__LGW-ORT-06__LoginUrl=$XMS_SIM_URL/lms-mobile/api/LoginWebAPI" "Xms__Adapters__LGW-ORT-06__CallTimeout=00:00:05" \
     "Xms__Adapters__LGW-ORT-06__CircuitBreaker__MinimumThroughput=6" "Xms__Adapters__LGW-ORT-06__CircuitBreaker__SamplingDuration=00:00:01" \
     "Xms__Adapters__LGW-ORT-06__CircuitBreaker__BreakDuration=00:00:01" \
     "Xms__Adapters__LGW-ORT-06__Leader__AcquireInterval=00:00:01" "Xms__Adapters__LGW-ORT-06__Leader__HeartbeatInterval=00:00:01" \
     "Xms__Adapters__LGW-ORT-06__Leader__HeartbeatTimeout=00:00:01" \
-    XMS_LGW_USER=simulador XMS_LGW_PASSWORD=simulador \
+    XMS_LGW_USER=simulador XMS_LGW_PASSWORD=simulador XMS_LGW_COMPANY=UNITST \
     "Observability__Tracing__OtlpEndpoint=${XMS_OTLP_ENDPOINT:-}" \
     ASPNETCORE_ENVIRONMENT=Development "ASPNETCORE_URLS=http://127.0.0.1:$1" \
     dotnet run --no-build --no-launch-profile --project src/apps/xms-api/Unimar.Xms.Presentation >"$2" 2>&1 &
@@ -110,7 +111,7 @@ verificar "ANULADA: la respuesta dice ACCEPTED" 1 "$(printf '%s' "$CUERPO_ANULAC
 verificar "ANULADA: accepted y luego un solo cancelled (ADR-0304 D8.6)" "1 1" "$(acuses_con ANULADA "$ACEPTADA") $(acuses_con ANULADA 'ce_type:xms.tms-order.cancelled')"
 verificar "RECHAZO: rechazada por LOGAWARE" 1 "$(acuses_con RECHAZO 'lgw.rejected')"
 verificar "PLANIFICADA: dos acuses, el segundo rechazado" 1 "$(acuses_con PLANIFICADA 'lgw.ort06.already_planned')"
-verificar "SINNUMERO: un acuse accepted" 1 "$(acuses_con SINNUMERO "$ACEPTADA")"
+verificar "SINNUMERO: un acuse accepted (con ORT nula)" 1 "$(acuses_con SINNUMERO "$ACEPTADA")"
 verificar "UNAVEZ: accepted tras una falla técnica" 1 "$(acuses_con UNAVEZ "$ACEPTADA")"
 verificar "TARDIA: accepted pese a la demora" 1 "$(acuses_con TARDIA "$ACEPTADA")"
 verificar "LIMITE: accepted tras el 429 con Retry-After (el limitador pausó)" 1 "$(acuses_con LIMITE "$ACEPTADA")"

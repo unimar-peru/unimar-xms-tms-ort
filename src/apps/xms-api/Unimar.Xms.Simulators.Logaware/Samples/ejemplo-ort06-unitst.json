@@ -1,0 +1,42 @@
+{
+  "clienteDctoIdentidadNumero": "20104420282",
+  "erpCodigo": "UNITST-EJ-0001",
+  "transportistaDctoIdentidadNumero": "20601258481",
+  "dctoReferenciaA": "EXP-UNITST-0001",
+  "dctoReferenciaB": "BKG-UNITST-0001",
+  "ftlltl": "L",
+  "valor": 1,
+  "categoriaCargaCodigoERP": "POR-CONFIRMAR",
+  "categoriaCargaNombre": "General",
+  "tipoCargaCodigoERP": "POR-CONFIRMAR",
+  "tipoCargaNombre": "General",
+  "prioridadNombre": "BAJA",
+  "centroCostoCodigo": "OPE",
+  "puntoaPunto": false,
+  "entregaTotalUnViaje": false,
+  "fechaInicioReq": "2026-12-21T08:00:00",
+  "fechaFinReq": "2026-12-21T18:00:00",
+  "cargas": [
+    { "nombre": "Contenedor 40RH", "dctoRef": "BKG-UNITST-0001", "undCantidadNombre": "Unidades", "cantidad": 1, "peso": 22000, "volumen": 67.3 }
+  ],
+  "localRecojos": [
+    { "localRecojoNombre": "DPW", "localRecojoDireccion": "Av. Manco Cápac 113, Callao", "localRecojoUbigeo": "070101", "localRecojoLatitud": "0.0", "localRecojoLongitud": "0.0", "ventanaHorariaInicio": "2026-12-21T08:00", "ventanaHorariaFin": "2026-12-21T09:00" },
+    { "localRecojoNombre": "PLANTA CHINCHA", "localRecojoDireccion": "PANAMERICANA SUR KM 204.8 FDO. STA. TERESA – CHINCHA", "localRecojoUbigeo": "110201", "localRecojoLatitud": "0.0", "localRecojoLongitud": "0.0", "ventanaHorariaInicio": "2026-12-21T13:00", "ventanaHorariaFin": "2026-12-21T14:00" }
+  ],
+  "lugarEntregas": [
+    { "localEntregaNombre": "PLANTA CHINCHA", "localEntregaDireccion": "PANAMERICANA SUR KM 204.8 FDO. STA. TERESA – CHINCHA", "localEntregaUbigeo": "110201", "localEntregaLatitud": "0.0", "localEntregaLongitud": "0.0", "ventanaHorariaInicio": "2026-12-21T13:00", "ventanaHorariaFin": "2026-12-21T14:00" },
+    { "localEntregaNombre": "DPW", "localEntregaDireccion": "Av. Manco Cápac 113, Callao", "localEntregaUbigeo": "070101", "localEntregaLatitud": "0.0", "localEntregaLongitud": "0.0", "ventanaHorariaInicio": "2026-12-21T17:00", "ventanaHorariaFin": "2026-12-21T18:00" }
+  ],
+  "planes": [
+    {
+      "localRecojoNombre": "DPW", "localRecojoVentanaHorariaInicio": "2026-12-21T08:00", "localRecojoVentanaHorariaFin": "2026-12-21T09:00",
+      "localEntregaNombre": "PLANTA CHINCHA", "localEntregaVentanaHorariaInicio": "2026-12-21T13:00:00", "localEntregaVentanaHorariaFin": "2026-12-21T14:00:00",
+      "cargas": [ { "nombre": "Contenedor 40RH", "cantidad": 1, "peso": 22000, "volumen": 67.3 } ]
+    },
+    {
+      "localRecojoNombre": "PLANTA CHINCHA", "localRecojoVentanaHorariaInicio": "2026-12-21T13:00", "localRecojoVentanaHorariaFin": "2026-12-21T14:00",
+      "localEntregaNombre": "DPW", "localEntregaVentanaHorariaInicio": "2026-12-21T17:00:00", "localEntregaVentanaHorariaFin": "2026-12-21T18:00:00",
+      "cargas": [ { "nombre": "Contenedor 40RH", "cantidad": 1, "peso": 22000, "volumen": 67.3 } ]
+    }
+  ]
+}

@@ -143,7 +143,7 @@ public sealed class PipelineWithSimulatorTest
             d["cliente"]!["ruc"] = "20512345678";
         }))));
 
-        var header = JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!["cabecera"]![0]!;
+        var header = JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!;
         header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671", "el RUC de LOGAWARE de CLI-000245, no el de SIL");
         header["transportistaDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671", "el documento de LOGAWARE de TRA-0001");
         harness.Simulator.State.Arrivals.Should().Contain(a => a.Path == LogawareSimulatorApp.CarrierPath);
@@ -207,7 +207,7 @@ public sealed class PipelineWithSimulatorTest
 
         Accepted(await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = customer.DeepClone() }, OrderAction.Cancel)));
 
-        var header = JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!["cabecera"]![0]!;
+        var header = JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!;
         header["evento"]!.GetValue<string>().Should().Be("C");
         header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671", "D-061: la anulación usa el documento mapeado");
     }
@@ -378,7 +378,7 @@ public sealed class PipelineWithSimulatorTest
     }
 
     [Fact]
-    public async Task Una_aceptacion_sin_numero_de_ORT_se_publica_igual_y_se_alerta()
+    public async Task Una_aceptacion_sin_numero_de_ORT_se_publica_igual_y_se_cuenta()
     {
         await using var harness = await Harness.StartAsync();
         var alerts = 0;
@@ -409,8 +409,20 @@ public sealed class PipelineWithSimulatorTest
         var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-NONUM-1"));
 
         Accepted(outcome).OrtNumber.Should().BeNull();
-        alerts.Should().Be(1, "CA-XMS-016: se registra y se alerta");
-        harness.Logs.Lines.Should().Contain(line => line.Contains("Warning") && line.Contains("sin número de ORT"));
+        alerts.Should().Be(1, "CA-XMS-016: se registra en el contador");
+        harness.Logs.Lines.Should().Contain(line => line.Contains("Information") && line.Contains("sin número de ORT"), "es la respuesta documentada del Swagger, no una anomalía");
+        harness.Logs.Lines.Should().NotContain(line => line.Contains("Warning") && line.Contains("sin número de ORT"));
+    }
+
+    [Fact]
+    public async Task Una_aceptacion_isSuccess_sin_numero_publica_ORT_nula()
+    {
+        await using var harness = await Harness.StartAsync(new HarnessSettings { Simulator = o => o.OrtNumberInReply = false });
+
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-ACC-001"));
+
+        Accepted(outcome).OrtNumber.Should().BeNull("el Swagger documenta la aceptación de ORT-06 como {\"isSuccess\": true}, sin número");
+        harness.Simulator.State.Find("SIM-ACC-001").Should().NotBeNull("LOGAWARE sí creó la orden");
     }
 
     [Fact]

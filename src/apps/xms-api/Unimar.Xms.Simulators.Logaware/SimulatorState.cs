@@ -1,6 +1,9 @@
+using System.Buffers.Text;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 
 namespace Unimar.Xms.Simulators.Logaware;
 
@@ -28,6 +31,7 @@ public sealed class SimulatorState(TimeProvider time)
     private readonly ConcurrentQueue<TimeSpan> _rateLimited = new();
     private readonly long _origin = Stopwatch.GetTimestamp();
     private long _logins;
+    private int _failedLogins;
     private long _sequence;
     private readonly ConcurrentDictionary<string, bool> _recovered = new(StringComparer.Ordinal);
     private volatile bool _recoveredAll;
@@ -94,11 +98,22 @@ public sealed class SimulatorState(TimeProvider time)
     /// <summary>Las órdenes recibidas.</summary>
     public IReadOnlyCollection<SimOrder> Orders => [.. _orders.Values.OrderBy(o => o.Number, StringComparer.Ordinal)];
 
-    /// <summary>Emite un token nuevo con la vigencia dada.</summary>
+    /// <summary>
+    /// Emite un token nuevo con la vigencia dada, con forma de JWT (cabecera, carga con <c>exp</c> y firma aleatoria en base64url) como el
+    /// de LOGAWARE: el adaptador toma el vencimiento del <c>exp</c>. La firma no es verificable; el simulador reconoce sus tokens por su lista.
+    /// </summary>
     public string IssueToken(TimeSpan lifetime)
     {
-        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
-        _tokens[token] = time.GetUtcNow() + lifetime;
+        var expiresAt = time.GetUtcNow() + lifetime;
+        var header = Base64Url.EncodeToString(Encoding.UTF8.GetBytes("""{"alg":"HS256","typ":"JWT"}"""));
+        var payload = Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            jti = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)),
+            iss = "simulador-logaware",
+            exp = expiresAt.ToUnixTimeSeconds(),
+        }));
+        var token = $"{header}.{payload}.{Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(24))}";
+        _tokens[token] = expiresAt;
         Interlocked.Increment(ref _logins);
         return token;
     }
@@ -106,6 +121,15 @@ public sealed class SimulatorState(TimeProvider time)
     /// <summary>Si el token existe y no venció.</summary>
     public bool IsValid(string? token) =>
         token is not null && _tokens.TryGetValue(token, out var expiresAt) && time.GetUtcNow() < expiresAt;
+
+    /// <summary>Cuántos inicios de sesión fallidos seguidos van (uno con éxito los pone a cero).</summary>
+    public int FailedLogins => Volatile.Read(ref _failedLogins);
+
+    /// <summary>Anota un inicio de sesión fallido y devuelve cuántos van seguidos.</summary>
+    public int RecordFailedLogin() => Interlocked.Increment(ref _failedLogins);
+
+    /// <summary>Un inicio de sesión con éxito: los fallidos vuelven a cero.</summary>
+    public void RecordSuccessfulLogin() => Interlocked.Exchange(ref _failedLogins, 0);
 
     /// <summary>Invalida todos los tokens (simula el vencimiento del lado de LOGAWARE).</summary>
     public void ExpireAllTokens() => _tokens.Clear();
@@ -160,6 +184,7 @@ public sealed class SimulatorState(TimeProvider time)
         _calls.Clear();
         _bodies.Clear();
         Interlocked.Exchange(ref _logins, 0);
+        Interlocked.Exchange(ref _failedLogins, 0);
         Interlocked.Exchange(ref _sequence, 0);
         _recovered.Clear();
         _recoveredAll = false;
