@@ -98,9 +98,9 @@ public class LogawareBrokerEnvironment : BrokerEnvironment
 
     public override async ValueTask InitializeAsync()
     {
-        // Con el número de ORT en data.numero: el acuse lo lleva y las pruebas lo comparan con el del simulador; la aceptación
-        // documentada (solo isSuccess) la ejerce el escenario NONUM.
-        Simulator = await RunningSimulator.StartAsync(new SimulatorOptions { LateDelay = TimeSpan.FromMilliseconds(200), RetryAfter = TimeSpan.FromSeconds(2), OnOrderReceived = SampleOpenTransactionsAsync, OrtNumberInReply = true });
+        // El simulador responde con la forma real (ortNumero en la raíz): el acuse lo lleva y las pruebas lo comparan; la aceptación sin
+        // número la ejerce el escenario NONUM.
+        Simulator = await RunningSimulator.StartAsync(new SimulatorOptions { LateDelay = TimeSpan.FromMilliseconds(200), RetryAfter = TimeSpan.FromSeconds(2), OnOrderReceived = SampleOpenTransactionsAsync });
         // Las credenciales llegan por referencia (env:), como en producción; el simulador solo acepta estas, de prueba.
         Environment.SetEnvironmentVariable(UserVariable, "simulador");
         Environment.SetEnvironmentVariable(PasswordVariable, "simulador");

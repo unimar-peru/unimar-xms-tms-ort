@@ -9,7 +9,7 @@ namespace Unimar.Xms.Simulators.Logaware;
 
 /// <summary>Una orden tal como el simulador la guarda: una por <c>erpCodigo</c> (upsert), con cuántas veces se envió.</summary>
 /// <param name="ErpCodigo">Clave de la orden.</param>
-/// <param name="Number">N.° de ORT asignado.</param>
+/// <param name="Number">N.° de ORT asignado, de 10 dígitos como los de LOGAWARE (<c>2026120009</c>).</param>
 /// <param name="Submissions">Cuántas veces llegó (alta más reenvíos).</param>
 /// <param name="Cancelled">Si se anuló con el evento «C».</param>
 public sealed record SimOrder(string ErpCodigo, string Number, int Submissions, bool Cancelled);
@@ -155,7 +155,7 @@ public sealed class SimulatorState(TimeProvider time)
     {
         return _orders.AddOrUpdate(
             erpCodigo,
-            key => new SimOrder(key, $"ORT{Interlocked.Increment(ref _sequence):0000000}", 1, false),
+            key => new SimOrder(key, $"202612{Interlocked.Increment(ref _sequence):0000}", 1, false),
             (_, current) => current with { Submissions = current.Submissions + 1 });
     }
 

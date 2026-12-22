@@ -170,30 +170,31 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task La_aceptacion_es_isSuccess_sin_numero_salvo_que_se_pida_el_numero_en_data()
+    public async Task La_aceptacion_trae_ortNumero_en_la_raiz_salvo_que_se_pida_sin_numero()
     {
         var token = await _client.LoginAsync();
 
-        var documented = await _client.OrderAsync(Orders.Valid("E-NUM-1"), token);
-        _options.OrtNumberInReply = true;
-        var withNumber = await _client.OrderAsync(Orders.Valid("E-NUM-2"), token);
+        var real = await _client.OrderAsync(Orders.Valid("E-NUM-1"), token);
+        _options.OrtNumberInReply = false;
+        var withoutNumber = await _client.OrderAsync(Orders.Valid("E-NUM-2"), token);
 
-        documented.Json.GetProperty("isSuccess").GetBoolean().Should().BeTrue();
-        documented.Json.TryGetProperty("data", out _).Should().BeFalse("el Swagger documenta solo {\"isSuccess\": true}");
-        withNumber.Json.GetProperty("data").GetProperty("numero").GetString().Should().Be(_simulator.State.Find("E-NUM-2")!.Number);
+        // La forma real de UNITST (2026-12-22): {"errors":[],"ortNumero":"2026120009","isSuccess":true}.
+        real.Json.EnumerateObject().Select(p => p.Name).Should().Equal("errors", "ortNumero", "isSuccess");
+        real.Json.GetProperty("ortNumero").GetString().Should().MatchRegex("^[0-9]{10}$").And.Be(_simulator.State.Find("E-NUM-1")!.Number);
+        withoutNumber.Json.GetProperty("isSuccess").GetBoolean().Should().BeTrue();
+        withoutNumber.Json.TryGetProperty("ortNumero", out _).Should().BeFalse();
     }
 
     [Fact]
     public async Task Reenviar_el_mismo_erpCodigo_actualiza_y_no_crea_otra_orden()
     {
-        _options.OrtNumberInReply = true;
         var token = await _client.LoginAsync();
 
         var first = await _client.OrderAsync(Orders.Valid("E-9"), token);
         var second = await _client.OrderAsync(Orders.Valid("E-9"), token);
         var other = await _client.OrderAsync(Orders.Valid("E-10"), token);
 
-        static string Number(SimulatorClient.Reply reply) => reply.Json.GetProperty("data").GetProperty("numero").GetString()!;
+        static string Number(SimulatorClient.Reply reply) => reply.Json.GetProperty("ortNumero").GetString()!;
         Number(first).Should().Be(Number(second));
         Number(other).Should().NotBe(Number(first));
         _simulator.State.Orders.Should().HaveCount(2);
@@ -243,14 +244,14 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_escenario_NONUM_acepta_sin_devolver_numero_aunque_se_pida()
+    public async Task El_escenario_NONUM_acepta_sin_devolver_numero()
     {
-        _options.OrtNumberInReply = true;
         var token = await _client.LoginAsync();
 
         var reply = await _client.OrderAsync(Orders.Valid("SIM-NONUM-2"), token);
 
-        reply.Json.TryGetProperty("data", out _).Should().BeFalse();
+        reply.Json.GetProperty("isSuccess").GetBoolean().Should().BeTrue();
+        reply.Json.TryGetProperty("ortNumero", out _).Should().BeFalse();
     }
 
     [Fact]

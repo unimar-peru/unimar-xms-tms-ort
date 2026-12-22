@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using Unimar.Xms.Application.Adapters;
 using Unimar.Xms.Application.Correlation;
 using Unimar.Xms.Application.Observability;
 using Unimar.Xms.Application.Pipeline;
@@ -19,7 +20,7 @@ public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecord
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(outcome);
-        var recorded = false;
+        OrderCorrelation? recorded = null;
         var started = Stopwatch.GetTimestamp();
         try
         {
@@ -31,7 +32,7 @@ public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecord
             XmsTelemetry.RecordPhase(request.Adapter, "close", started);
         }
 
-        if (recorded)
+        if (recorded is not null)
         {
             var tags = new List<KeyValuePair<string, object?>>(AdapterAttributes.Tags(request.Adapter))
             {
@@ -39,7 +40,21 @@ public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecord
             };
             XmsTelemetry.OrdersProcessed.Add(1, [.. tags]);
             OrderMovementLog.Write(logger, OrderMovements.Completed(request, outcome));
+            if (outcome is OrderAccepted && recorded.OrtNumber is null)
+            {
+                NoteMissingNumber(request);
+            }
         }
+    }
+
+    // CA-XMS-016: una orden aceptada de la que XMS no conoce ningún número. Si solo falta en la respuesta a un reenvío y la correlación ya lo
+    // tenía de una versión anterior, no es una anomalía: el tercero actualizó la misma orden y su número no cambia.
+    private void NoteMissingNumber(OrderRequest request)
+    {
+        XmsTelemetry.AcceptedWithoutNumber.Add(1, AdapterAttributes.Tags(request.Adapter));
+        logger.LogWarning(
+            "{Provider} aceptó la orden {OrderId} sin número de ORT y XMS no conoce ninguno: se publicó con ORT nula; soporte debe completarlo.",
+            AdapterCatalog.ProviderNameOf(request.Adapter), request.Receipt.OrderId);
     }
 
     /// <summary>
@@ -56,14 +71,14 @@ public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecord
 /// </summary>
 public sealed class OutcomeRecorder(ICorrelationStore store, IResultPublisher publisher, TimeProvider time)
 {
-    /// <summary>Anota y deja para publicar; <c>false</c> si la versión ya no estaba en curso.</summary>
-    public async Task<bool> RecordAsync(OrderRequest request, IOrderOutcome outcome, CancellationToken cancellationToken)
+    /// <summary>Anota y deja para publicar; devuelve la correlación ya anotada, o <c>null</c> si la versión ya no estaba en curso.</summary>
+    public async Task<OrderCorrelation?> RecordAsync(OrderRequest request, IOrderOutcome outcome, CancellationToken cancellationToken)
     {
         var receipt = request.Receipt;
         var correlation = await store.FindAsync(receipt.Adapter, receipt.OrderId, cancellationToken).ConfigureAwait(false);
         if (correlation is null || !correlation.AwaitsResultOf(receipt.Version))
         {
-            return false;
+            return null;
         }
 
         var now = time.GetUtcNow();
@@ -72,7 +87,7 @@ public sealed class OutcomeRecorder(ICorrelationStore store, IResultPublisher pu
             ?? throw new InvalidOperationException("La solicitud no trae el envío de SIL: sin él no hay acuse (ADR-0304 D2).");
         publisher.Stage(TmsOrderAcknowledgementFactory.From(dispatch, outcome, now), new AcknowledgementTrace(receipt.Adapter, receipt.TransactionId));
         await store.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return true;
+        return correlation;
     }
 
     private static void Apply(OrderCorrelation correlation, IOrderOutcome outcome, DateTimeOffset now)

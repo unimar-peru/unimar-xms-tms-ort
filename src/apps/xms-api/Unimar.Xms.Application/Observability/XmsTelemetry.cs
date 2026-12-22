@@ -134,7 +134,10 @@ public static class XmsTelemetry
     public static readonly Counter<long> ProviderCalls =
         Meter.CreateCounter<long>("xms.provider.calls", "{call}", "Llamadas al tercero, por llamada interna y desenlace.");
 
-    /// <summary>Aceptaciones del tercero sin número de ORT (B-15): alerta a soporte (CA-XMS-016).</summary>
+    /// <summary>
+    /// Órdenes aceptadas de las que XMS no conoce el número de ORT (B-15): alerta a soporte (CA-XMS-016). No cuenta el reenvío ni la
+    /// anulación a los que el tercero responde sin repetir un número ya conocido.
+    /// </summary>
     public static readonly Counter<long> AcceptedWithoutNumber =
         Meter.CreateCounter<long>("xms.orders.accepted_without_number", "{order}", "Aceptaciones del tercero sin número de orden.");
 }

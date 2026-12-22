@@ -258,6 +258,8 @@ internal static class Replies
 
     public static IResult Accepted() => Results.Json(new { errors = Array.Empty<string>(), isSuccess = true });
 
+    public static IResult Accepted(string ortNumero) => Results.Json(new { errors = Array.Empty<string>(), ortNumero, isSuccess = true });
+
     public static IResult Error(int status, params string[] messages) => Results.Json(new { errors = messages, isSuccess = false }, statusCode: status);
 }
 

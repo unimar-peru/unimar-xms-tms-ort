@@ -1,7 +1,7 @@
 # Suelo de pruebas por proyecto (verify-local.sh tests-dotnet): <proyecto> <mínimo de pruebas ejecutadas>.
 # Se revisa AL ALZA con el recuento medido; a la baja, solo con ficha en GAPS.md.
 Unimar.Xms.Domain.Test 105
-Unimar.Xms.Application.Test 224
+Unimar.Xms.Application.Test 228
 Unimar.Xms.Infrastructure.Test 111
 Unimar.Xms.Adapters.Eco.Tst00.Test 21
 Unimar.Xms.Migrator.Test 15
@@ -9,7 +9,7 @@ Unimar.Xms.Infrastructure.IntegrationTest 45
 Unimar.Xms.Presentation.IntegrationTest 265
 Unimar.Xms.Adapters.Common.Test 7
 Unimar.Xms.Adapters.Lgw.Test 253
-Unimar.Xms.Adapters.Lgw.Ort06.Test 303
+Unimar.Xms.Adapters.Lgw.Ort06.Test 304
 Unimar.Xms.Simulators.Logaware.Test 70
 Unimar.Xms.Tools.DlqReplay.Test 68
 Unimar.Xms.Tools.DlqReplay.IntegrationTest 8

@@ -109,9 +109,9 @@ internal static class OrderHandler
         return Acceptance(order.Number, call.Options.OrtNumberInReply && scenario != Scenario.AcceptWithoutNumber);
     }
 
-    // El Swagger documenta la aceptación como {"isSuccess": true}; el n.° en data.numero solo si se pide (pregunta abierta a LOGAWARE).
+    // La forma real (UNITST, 2026-12-22): {"errors":[],"ortNumero":"2026120009","isSuccess":true}; sin número, la que documenta el Swagger.
     private static IResult Acceptance(string number, bool withNumber) =>
-        withNumber ? Replies.Ok(new { numero = number }) : Replies.Accepted();
+        withNumber ? Replies.Accepted(number) : Replies.Accepted();
 }
 
 /// <summary>HTTP 429 con <c>Retry-After</c> en segundos o como fecha HTTP, según el simulador.</summary>

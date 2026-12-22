@@ -5,7 +5,7 @@
 > **Fase:** 5 — Entrega y Operaciones
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.17.0
+> **Versión:** 0.18.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [plan de implementación](../02-diseno/plan-implementacion-xms-001.es.md) (paso 2e), [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md) y [Blueprint](../02-diseno/blueprint-xms-001.es.md) §6.5.3
 
@@ -159,7 +159,7 @@ El reintento en sitio (3 más tope de tiempo) y la espera creciente son del bloq
 | :--- | :--- | :--- | :--- |
 | `xms_kafka_dead_lettered_total` | Métrica | Una orden fue a `dlq.xms-lgw-ort-06` | `XmsDlqConMensajes` (crítica) |
 | `unimar_resilience_circuit_opened_total` (etiqueta `resilience_key` = código del adaptador; antes `xms_circuit_opened_total`, D-045) | Métrica | LOGAWARE falla de forma sostenida | `XmsCircuitBreakerAbierto` |
-| `xms_orders_accepted_without_number_total` | Métrica | LOGAWARE aceptó sin devolver el n.° de ORT (B-15). Es lo **esperado** por ahora: LOGAWARE lo envía como `ortNumero`, que XMS todavía no lee (4.6) | `XmsLogawareAceptoSinNumeroDeOrt` (**informativa**) |
+| `xms_orders_accepted_without_number_total` | Métrica | LOGAWARE aceptó una orden sin devolver `ortNumero` y XMS no conoce ningún n.° de ORT de ella (B-15). **No es lo esperado**: LOGAWARE lo devuelve al aceptar un alta. Se cuenta al cerrar la orden (4.6) | `XmsLogawareAceptoSinNumeroDeOrt` (**informativa**, solo adaptadores de LOGAWARE) |
 | `unimar_sessions_logins_total{session_name, session_reason}` (antes `xms_session_logins_total`, D-047) | Métrica | Inicios de sesión correctos de la shell `Sessions`, por sesión (`session_name` = código del adaptador, p. ej. `LGW-ORT-06`) y motivo (`initial`, `proactive`, `reactive`). Se agrupa por adaptador con `session_name` | `XmsLogawareSesionesEnTormenta` (más de 5 en 5 min) |
 | `unimar_sessions_login_failures_total{session_name, session_reason}` (nueva, D-047) | Métrica | Inicios de sesión fallidos (LO-01 rechaza, no responde, no trae token o está en enfriamiento). Antes no se contaba | — |
 | Registro de error «LOGAWARE rechazó las credenciales de LGW-ORT-06 en LO-01 … no se intenta otro inicio de sesión hasta …» | Log | Rechazo de credenciales: empieza el enfriamiento (`Session:RejectedLoginCooldown`). Una línea por rechazo, sin usuario ni compañía | — (ver 4.4) |
@@ -265,7 +265,13 @@ Si la orden vuelve a quedar huérfana tras la reentrega, el motivo es de infraes
 
 ### 4.6 LOGAWARE aceptó sin número de ORT
 
-Es lo **esperado** por ahora: el Swagger de test-api documenta solo `{"isSuccess": true}` y, aunque en UNITST LOGAWARE devolvió el número en la raíz como `ortNumero`, XMS todavía no lee ese campo. La orden se publica como aceptada con la ORT nula (SIL la admite), el contador `xms_orders_accepted_without_number_total` sube y `XmsLogawareAceptoSinNumeroDeOrt` salta como **informativa**: no requiere acción. Si hace falta el n.° de ORT, se confirma en el TMS (o por la conciliación por ORT-03, fuera de alcance de este adaptador). El contador dejará de subir cuando XMS lea `ortNumero`.
+**No es lo esperado:** LOGAWARE devuelve el número en la raíz de la aceptación, como `ortNumero`, aunque el Swagger de test-api documente solo `{"isSuccess": true}`. La orden **quedó aceptada** y se publicó con la ORT nula (SIL la admite): no hay que reenviarla. Al cerrarla, XMS registra una advertencia, sube `xms_orders_accepted_without_number_total` y salta `XmsLogawareAceptoSinNumeroDeOrt`, **informativa** y filtrada a los adaptadores de LOGAWARE (`unimar_adapter_system="LGW"`).
+
+1. **Ubicar la orden:** buscar en el registro «sin número de ORT y XMS no conoce ninguno»; la línea trae la orden.
+2. **Obtener el número:** se confirma en el TMS (o por la conciliación por ORT-03, fuera de alcance de este adaptador).
+3. **Si pasa en todas las órdenes:** LOGAWARE pudo cambiar la respuesta de ORT-06; contrastarla con el [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md) (sección 3) y avisar a desarrollo.
+
+Un reenvío que no repite un número ya conocido, o una anulación sin él, **no** sube el contador ni avisa: no se sabe si LOGAWARE lo repite en esos casos (G-068). En el reenvío, el acuse de ese envío sale con la ORT nula aunque XMS conserve la anterior.
 
 ### 4.7 El límite de llamadas a LOGAWARE se agota o LOGAWARE responde 429
 
@@ -327,6 +333,7 @@ El escenario de cada orden lo elige su `erpCodigo` (`SIM-REJECT-…`, `SIM-PLANN
 
 | Versión | Fecha | Autor | Cambios |
 | :--- | :--- | :--- | :--- |
+| 0.18.0 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | Aceptación sin número de ORT (3 y 4.6): deja de ser lo esperado porque XMS ya lee `ortNumero`; se avisa y se cuenta al cerrar la orden, solo si XMS no conoce ningún número; la alerta sigue informativa y solo cuenta los adaptadores de LOGAWARE; pasos para soporte (D-071, G-037) |
 | 0.17.0 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | `ContainerSpecs` con el peso del lleno y del vacío (`EmptyWeightKg`) por tipo; la aceptación sin número se explica porque XMS todavía no lee `ortNumero` |
 | 0.16.0 | 2026-12-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Contacto por omisión de ORT-06 (`DefaultContact:*`, variables `Xms__Adapters__LGW-ORT-06__DefaultContact__Mail`, `__Name` y `__Mobile`): LOGAWARE rechazó un alta sin `contactoMail` en la prueba real contra UNITST |
 | 0.15.0 | 2026-12-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Contrato real de LOGAWARE (Swagger de test-api y prueba en vivo): `LoginUrl` y `XMS_LGW_COMPANY` para encender, `BaseUrl` con el prefijo `/test-api`, rutas del Swagger, token JWT de 30 minutos, enfriamiento `Session:RejectedLoginCooldown` con el **aviso de bloqueo de la cuenta**, guarda de arranque con `LoginUrl` y `CompanyCodeRef`, sin `TokenPlacement`, y la aceptación sin número como lo esperado con su alerta informativa |

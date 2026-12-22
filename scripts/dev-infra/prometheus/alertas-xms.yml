@@ -54,14 +54,15 @@ groups:
   - name: xms-logaware
     rules:
       # Incremento 2 (LGW-ORT-06). Los contadores salen del medidor `Unimar.Xms`: xms.orders.accepted_without_number y xms.provider.calls; los inicios de sesión salen del medidor `Unimar.Shells.Net.Sessions` (unimar.sessions.logins, D-047).
-      # Informativa por decisión del propietario (2026-12-18): el contrato documentado de ORT-06 (Swagger de test-api) responde solo
-      # {"isSuccess": true}, sin número de ORT, así que aceptar sin número es lo esperado y no una anomalía. Se conserva para ver cuántas
-      # órdenes llegan sin número (y detectar si LOGAWARE empieza a devolverlo en data.numero).
+      # Informativa por decisión del propietario (2026-12-18, D-065 y D-071): la orden quedó aceptada y no se pierde. LOGAWARE devuelve el número en la raíz de la aceptación, como ortNumero (UNITST, 2026-12-22), aunque el
+      # Swagger no lo documente; que falte es una anomalía. El contador solo sube si XMS tampoco lo conocía: no se sabe si LOGAWARE lo repite
+      # al reenviar o anular la misma orden, y eso no debe alertar. Filtra por el sistema del adaptador: el contador es común a todos los proveedores.
       - alert: XmsLogawareAceptoSinNumeroDeOrt
-        expr: increase(xms_orders_accepted_without_number_total[15m]) > 0
+        expr: increase(xms_orders_accepted_without_number_total{unimar_adapter_system="LGW"}[15m]) > 0
         labels: { severity: info }
         annotations:
-          summary: "LOGAWARE aceptó órdenes sin número de ORT (lo esperado según el Swagger de ORT-06): se publicaron con ORT nula; informativa, sin acción salvo que el TMS sí devuelva el número"
+          summary: "LOGAWARE aceptó órdenes sin devolver el número de ORT (ortNumero): SIL las muestra aceptadas y sin N.º de ORT"
+          description: "Buscar en el registro «XMS no conoce ninguno» para ver la orden y pedir su número al TMS. Si se repite en todas, LOGAWARE pudo cambiar la respuesta de ORT-06."
       - alert: XmsLogawareSesionesEnTormenta
         expr: sum by (session_name) (increase(unimar_sessions_logins_total[5m])) > 5
         labels: { severity: warning }

@@ -147,8 +147,7 @@ internal sealed class Harness : IAsyncDisposable
     {
         settings ??= new HarnessSettings();
         var time = new ManualTimeProvider(new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.Zero));
-        // Con número en data.numero por omisión: así se ejerce la lectura del número; la aceptación documentada (solo isSuccess) tiene su prueba.
-        var simulatorOptions = new SimulatorOptions { TimeoutDelay = TimeSpan.FromSeconds(10), LateDelay = TimeSpan.FromMilliseconds(150), OrtNumberInReply = true };
+        var simulatorOptions = new SimulatorOptions { TimeoutDelay = TimeSpan.FromSeconds(10), LateDelay = TimeSpan.FromMilliseconds(150) };
         settings.Simulator?.Invoke(simulatorOptions);
         var simulator = await RunningSimulator.StartAsync(simulatorOptions, time);
         var options = Samples.Options(o =>

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Unimar.Xms.Application.Observability;
 using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Application.Pipeline;
 using Unimar.Xms.Domain.Common;
@@ -50,41 +49,18 @@ public sealed class Ort06Gateway(LogawareApiClient client, LogawareRuntime runti
         var number = Number(reply);
         if (number is null)
         {
-            // El Swagger documenta la aceptación de ORT-06 como {"isSuccess": true}, sin número de ORT (B-15, pregunta abierta a
-            // LOGAWARE): se publica con ORT nula, que SIL admite. El contador sigue midiendo cuántas llegan sin número; el registro
-            // baja a Information porque es la respuesta documentada, no una anomalía.
-            XmsTelemetry.AcceptedWithoutNumber.Add(1, AdapterAttributes.Tags(runtime.Adapter));
-            logger.LogInformation("LOGAWARE aceptó la orden sin número de ORT en la respuesta (respuesta documentada de ORT-06, B-15): se publica con ORT nula.");
+            // Aquí solo consta el hecho: esta pasarela también atiende reenvíos y anulaciones, y no se sabe si LOGAWARE repite el número en
+            // ellos. Si falta de verdad (XMS tampoco lo conocía) lo decide, avisa y cuenta el cierre de la orden (OrderCompletion).
+            logger.LogInformation("LOGAWARE aceptó sin número de ORT: la respuesta no trae ortNumero.");
         }
 
         return new OrderAccepted(number);
     }
 
-    // Dónde puede venir el número, en orden: data.numero (data objeto), data (texto) o numero en la raíz. Ninguno está documentado:
-    // se leen los tres por si LOGAWARE lo añade, sin inventar uno solo.
-    private static string? Number(LogawareReply reply)
-    {
-        if (reply.Body is not { ValueKind: JsonValueKind.Object } body)
-        {
-            return null;
-        }
-
-        if (body.TryGetProperty("data", out var data))
-        {
-            var fromData = data.ValueKind switch
-            {
-                JsonValueKind.Object when data.TryGetProperty("numero", out var nested) => Text(nested),
-                JsonValueKind.String or JsonValueKind.Number => Text(data),
-                _ => null,
-            };
-            if (fromData is not null)
-            {
-                return fromData;
-            }
-        }
-
-        return body.TryGetProperty("numero", out var root) ? Text(root) : null;
-    }
+    // El número viene en la raíz como ortNumero: {"errors":[],"ortNumero":"2026120009","isSuccess":true} (respuesta real de UNITST del
+    // 2026-12-22; el Swagger no lo documenta). No se busca en ningún otro campo: un texto cualquiera de data pasaría por número de ORT.
+    private static string? Number(LogawareReply reply) =>
+        reply.Body is { ValueKind: JsonValueKind.Object } body && body.TryGetProperty("ortNumero", out var number) ? Text(number) : null;
 
     private static string? Text(JsonElement value)
     {

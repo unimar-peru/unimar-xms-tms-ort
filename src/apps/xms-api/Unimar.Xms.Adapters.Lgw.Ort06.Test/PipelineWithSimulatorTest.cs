@@ -1,4 +1,3 @@
-using System.Diagnostics.Metrics;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -19,9 +18,6 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Test;
 /// </summary>
 public sealed class PipelineWithSimulatorTest
 {
-    /// <summary>Dueño del contexto asíncrono que emite: permite a un oyente de métricas contar solo lo de su prueba.</summary>
-    private static readonly AsyncLocal<object?> MeterOwner = new();
-
     private static OrderAccepted Accepted(IOrderOutcome outcome) => outcome.Should().BeOfType<OrderAccepted>().Subject;
 
     private static OrderRejected Rejected(IOrderOutcome outcome) => outcome.Should().BeOfType<OrderRejected>().Subject;
@@ -33,7 +29,7 @@ public sealed class PipelineWithSimulatorTest
 
         var outcome = await harness.RunAsync(Samples.Sent(Samples.Data()));
 
-        Accepted(outcome).OrtNumber.Should().Be("ORT0000001");
+        Accepted(outcome).OrtNumber.Should().Be("2026120001", "el n.° viene en ortNumero, en la raíz");
         harness.Simulator.State.Orders.Should().ContainSingle(o => o.ErpCodigo == "SIM-ACC-001" && o.Submissions == 1);
         harness.Simulator.State.Logins.Should().Be(1);
     }
@@ -378,40 +374,15 @@ public sealed class PipelineWithSimulatorTest
     }
 
     [Fact]
-    public async Task Una_aceptacion_sin_numero_de_ORT_se_publica_igual_y_se_cuenta()
+    public async Task Una_aceptacion_sin_numero_de_ORT_se_acepta_igual_y_deja_constancia()
     {
         await using var harness = await Harness.StartAsync();
-        var alerts = 0;
-        // El contador es compartido: otra prueba del proyecto también corre SIM-NONUM-1 en paralelo. El oyente se invoca de
-        // forma síncrona en el flujo del emisor, así que solo cuenta lo emitido desde el contexto de ESTA prueba.
-        var owner = new object();
-        MeterOwner.Value = owner;
-        using var listener = new MeterListener();
-        listener.InstrumentPublished = (instrument, l) =>
-        {
-            if (instrument.Name == "xms.orders.accepted_without_number")
-            {
-                l.EnableMeasurementEvents(instrument);
-            }
-        };
-        listener.SetMeasurementEventCallback<long>(OnMeasurement);
-#pragma warning disable S107 // La forma de MeasurementCallback<T> la impone la BCL: 4 parámetros.
-        void OnMeasurement(Instrument instrument, long value, ReadOnlySpan<KeyValuePair<string, object?>> tags, object? state)
-        {
-            if (ReferenceEquals(MeterOwner.Value, owner))
-            {
-                Interlocked.Add(ref alerts, (int)value);
-            }
-        }
-#pragma warning restore S107
-        listener.Start();
 
         var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-NONUM-1"));
 
         Accepted(outcome).OrtNumber.Should().BeNull();
-        alerts.Should().Be(1, "CA-XMS-016: se registra en el contador");
-        harness.Logs.Lines.Should().Contain(line => line.Contains("Information") && line.Contains("sin número de ORT"), "es la respuesta documentada del Swagger, no una anomalía");
-        harness.Logs.Lines.Should().NotContain(line => line.Contains("Warning") && line.Contains("sin número de ORT"));
+        harness.Logs.Lines.Should().Contain(line => line.Contains("Information") && line.Contains("sin número de ORT"), "la pasarela deja constancia");
+        harness.Logs.Lines.Should().NotContain(line => line.Contains("Warning") && line.Contains("sin número de ORT"), "si es una anomalía lo decide el cierre de la orden");
     }
 
     [Fact]
@@ -421,7 +392,7 @@ public sealed class PipelineWithSimulatorTest
 
         var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-ACC-001"));
 
-        Accepted(outcome).OrtNumber.Should().BeNull("el Swagger documenta la aceptación de ORT-06 como {\"isSuccess\": true}, sin número");
+        Accepted(outcome).OrtNumber.Should().BeNull("la respuesta no trae ortNumero");
         harness.Simulator.State.Find("SIM-ACC-001").Should().NotBeNull("LOGAWARE sí creó la orden");
     }
 

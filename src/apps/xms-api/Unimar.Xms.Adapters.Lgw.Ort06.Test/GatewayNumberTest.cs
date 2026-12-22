@@ -10,8 +10,8 @@ using Unimar.Xms.Application.Pipeline;
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Test;
 
 /// <summary>
-/// C-10: el Swagger documenta la aceptación de ORT-06 como <c>{"isSuccess": true}</c>, sin número. La pasarela acepta con ORT nula y,
-/// por si LOGAWARE lo añade, lee el número de <c>data.numero</c>, de <c>data</c> (texto) o de <c>numero</c> en la raíz.
+/// C-10: LOGAWARE devuelve el n.° de ORT en la raíz de la aceptación, como <c>ortNumero</c> (respuesta real de UNITST del 2026-12-22; el
+/// Swagger solo documenta <c>{"isSuccess": true}</c>). La pasarela lee ese campo y ningún otro; sin él, acepta con ORT nula.
 /// </summary>
 public sealed class GatewayNumberTest
 {
@@ -48,12 +48,10 @@ public sealed class GatewayNumberTest
     }
 
     [Theory]
-    [InlineData("""{"errors":[],"data":{"numero":"ORT0000009"},"isSuccess":true}""", "ORT0000009")]
-    [InlineData("""{"errors":[],"data":{"numero":2026000123},"isSuccess":true}""", "2026000123")]
-    [InlineData("""{"errors":[],"data":"ORT0000007","isSuccess":true}""", "ORT0000007")]
-    [InlineData("""{"isSuccess":true,"numero":"ORT0000005"}""", "ORT0000005")]
-    [InlineData("""{"errors":[],"data":{"numero":" ORT0000004 "},"isSuccess":true}""", "ORT0000004")]
-    public async Task El_numero_se_lee_de_data_numero_si_viene(string reply, string expected)
+    [InlineData("""{"errors":[],"ortNumero":"2026120009","isSuccess":true}""", "2026120009")]
+    [InlineData("""{"errors":[],"ortNumero":2026120009,"isSuccess":true}""", "2026120009")]
+    [InlineData("""{"errors":[],"ortNumero":" 2026120009 ","isSuccess":true}""", "2026120009")]
+    public async Task El_numero_se_lee_de_ortNumero_en_la_raiz(string reply, string expected)
     {
         var (outcome, _) = await RunAsync(reply);
 
@@ -62,9 +60,12 @@ public sealed class GatewayNumberTest
 
     [Theory]
     [InlineData("""{"isSuccess":true}""")]
-    [InlineData("""{"errors":[],"data":null,"isSuccess":true}""")]
-    [InlineData("""{"errors":[],"data":{"numero":" "},"isSuccess":true}""")]
-    [InlineData("""{"errors":[],"data":[],"isSuccess":true}""")]
+    [InlineData("""{"errors":[],"ortNumero":null,"isSuccess":true}""")]
+    [InlineData("""{"errors":[],"ortNumero":" ","isSuccess":true}""")]
+    [InlineData("""{"errors":[],"ortNumero":{},"isSuccess":true}""")]
+    [InlineData("""{"errors":[],"data":"Orden registrada","isSuccess":true}""")]
+    [InlineData("""{"errors":[],"data":{"numero":"ORT0000009"},"isSuccess":true}""")]
+    [InlineData("""{"errors":[],"numero":"ORT0000005","isSuccess":true}""")]
     public async Task Una_aceptacion_isSuccess_sin_numero_es_aceptacion_con_ORT_nula(string reply)
     {
         var (outcome, _) = await RunAsync(reply);

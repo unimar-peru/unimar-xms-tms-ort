@@ -512,6 +512,8 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         transaction.Should().MatchRegex("^TX-[0-9]{4}-[0-9A-Z]{8}$", "SIL no lo manda: XMS acuña uno al consumir (ADR-0249)");
         var lines = MovementsOf(erp);
         lines.Select(e => Property(e, "MovementKind")).Should().Equal("Orden recibida de SIL", "Orden aceptada por LOGAWARE");
+        Property(lines[1], "MovementCodes").Should().Contain(broker.Simulator.State.Find(erp)!.Number, "la línea lleva el n.° de ORT");
+        Property(lines[1], "MovementDetail").Should().Be("-", "sin «sin número de ORT»");
         lines.Should().OnlyContain(e => e.Level == LogEventLevel.Information);
         lines.Should().OnlyContain(e => Property(e, "transactionId") == transaction, "ADR-0096 §2.1: el mismo localizador en el log y en el acuse");
         (await CorrelationAsync(order)).TransactionId.Value.Should().Be(transaction);
@@ -570,7 +572,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         Body(ack).TryGetProperty("externalReference", out var number).Should().BeTrue("el cuerpo viaja completo, también con la ORT nula (B-15, G-037)");
         number.ValueKind.Should().Be(JsonValueKind.Null);
         alerts.Should().Be(1, "CA-XMS-016");
-        broker.Host.Sink.Events.Should().Contain(e => e.Level == LogEventLevel.Information && e.RenderMessage().Contains("sin número de ORT", StringComparison.Ordinal), "es la respuesta documentada de ORT-06");
+        broker.Host.Sink.Events.Should().Contain(e => e.Level == LogEventLevel.Warning && e.RenderMessage().Contains("sin número de ORT", StringComparison.Ordinal), "LOGAWARE sí devuelve el número: que falte es una anomalía");
     }
 
     [Fact]

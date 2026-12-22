@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -58,6 +59,77 @@ public sealed class OrderMovementLogTest
         lines.Select(l => MovementLines.Parts(l).Kind).Should().Equal("Orden recibida de SIL", "Orden aceptada por eco de pruebas");
         lines[0].Template.Should().Be("Movimiento · {MovementKind:l} · {MovementCodes:l} · {MovementDetail:l}");
         MovementLines.Parts(lines[1]).Codes.Split(' ').Should().StartWith(["ERP-1", "ECO_TEST", "ORT-1"]).And.Contain("ORD-1");
+    }
+
+    [Theory]
+    [InlineData("2026120009", "-")]
+    [InlineData(null, "sin número de ORT")]
+    public async Task La_linea_de_aceptada_lleva_el_numero_de_ORT_o_dice_que_falta(string? number, string expected)
+    {
+        var harness = new Harness(new DelegateGateway(_ => Task.FromResult<IOrderOutcome>(new OrderAccepted(number))));
+
+        await harness.Processor.ProcessAsync(Samples.Request(), CancellationToken.None);
+
+        var (_, codes, detail) = MovementLines.Parts(harness.Log.Movements[^1]);
+        detail.Should().Be(expected);
+        codes.Split(' ').Contains("2026120009").Should().Be(number is not null);
+    }
+
+    [Fact]
+    public async Task Una_aceptacion_de_la_que_no_se_conoce_el_numero_avisa_y_se_cuenta()
+    {
+        var harness = new Harness(new DelegateGateway(_ => Task.FromResult<IOrderOutcome>(new OrderAccepted(null))));
+
+        var counted = await CountMissingNumbersAsync(() => harness.Processor.ProcessAsync(Samples.Request(), CancellationToken.None));
+
+        counted.Should().Be(1, "CA-XMS-016");
+        harness.Log.Lines.Should().ContainSingle(l => l.Level == LogLevel.Warning).Which.Message.Should().Contain("sin número de ORT");
+    }
+
+    // No se sabe si LOGAWARE repite el número al actualizar con el mismo erpCodigo: si no lo repite, XMS ya lo conoce y no hay nada que avisar.
+    [Fact]
+    public async Task Un_reenvio_aceptado_sin_repetir_el_numero_ya_conocido_no_avisa_ni_se_cuenta()
+    {
+        var numbers = new Queue<string?>(["2026120009", null]);
+        var harness = new Harness(new DelegateGateway(_ => Task.FromResult<IOrderOutcome>(new OrderAccepted(numbers.Dequeue()))));
+        await harness.Processor.ProcessAsync(Samples.Request(version: 1), CancellationToken.None);
+
+        var counted = await CountMissingNumbersAsync(() => harness.Processor.ProcessAsync(Samples.Request(version: 2), CancellationToken.None));
+
+        counted.Should().Be(0);
+        harness.Log.Lines.Should().NotContain(l => l.Level >= LogLevel.Warning);
+        harness.Store.Rows.Should().ContainSingle().Which.OrtNumber.Should().Be("2026120009");
+    }
+
+    /// <summary>Dueño del contexto asíncrono que emite: el contador es compartido y otras pruebas pueden emitir a la vez.</summary>
+    private static readonly AsyncLocal<object?> MeterOwner = new();
+
+    private static async Task<long> CountMissingNumbersAsync(Func<Task> act)
+    {
+        long counted = 0;
+        var owner = new object();
+        MeterOwner.Value = owner;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Name == "xms.orders.accepted_without_number")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>(OnMeasurement);
+#pragma warning disable S107 // La firma del callback de MeterListener tiene cuatro parámetros.
+        void OnMeasurement(Instrument instrument, long value, ReadOnlySpan<KeyValuePair<string, object?>> tags, object? state)
+        {
+            if (ReferenceEquals(MeterOwner.Value, owner))
+            {
+                Interlocked.Add(ref counted, value);
+            }
+        }
+#pragma warning restore S107
+        listener.Start();
+        await act();
+        return Interlocked.Read(ref counted);
     }
 
     [Fact]

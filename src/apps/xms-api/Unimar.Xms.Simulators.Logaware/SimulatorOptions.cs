@@ -35,10 +35,11 @@ public sealed class SimulatorOptions
     public bool InformExpiry { get; set; }
 
     /// <summary>
-    /// Si la aceptación de ORT-06 trae el n.° de ORT en <c>data.numero</c>. El Swagger documenta solo <c>{"isSuccess": true}</c>: que
-    /// LOGAWARE devuelva el número es una pregunta abierta, así que por omisión no lo trae.
+    /// Si la aceptación de ORT-06 trae el n.° de ORT en la raíz como <c>ortNumero</c>, que es lo que responde LOGAWARE (prueba en vivo
+    /// del 2026-12-22 en UNITST; el Swagger documenta solo <c>{"isSuccess": true}</c>). Que también lo traiga al reenviar o al anular es un
+    /// SUPUESTO. Con <c>false</c>, ninguna aceptación lo trae; el escenario <c>NONUM</c> lo omite solo en su orden.
     /// </summary>
-    public bool OrtNumberInReply { get; set; }
+    public bool OrtNumberInReply { get; set; } = true;
 
     /// <summary>
     /// Si la anulación «C» exige la orden completa como el alta. El Swagger declara los mismos 11 obligatorios para todo cuerpo de

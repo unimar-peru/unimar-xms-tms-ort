@@ -5,7 +5,7 @@
 > **Fase:** 2 — Diseño y Arquitectura
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.1.7
+> **Versión:** 0.1.8
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [PRD-XMS-001](../01-concepcion/prd-xms-001.es.md) y [plan de implementación](./plan-implementacion-xms-001.es.md) (Incremento 2, salida «matriz RF → CA → prueba»)
 
@@ -45,7 +45,7 @@ Los nombres de abajo son los de la clase y el método de prueba; `E2E` es `Logaw
 | 013 | `ApiClientTest.Con_el_token_vencido_se_autentica_de_nuevo_una_vez_y_repite_con_el_mismo_erpCodigo_sin_duplicar` | `ApiClientTest.Si_el_error_de_autenticacion_persiste_tras_volver_a_autenticarse_es_falla_tecnica_con_un_solo_reintento`; `ApiClientTest.Si_LOGAWARE_avisa_de_la_sesion_invalida_solo_con_texto_tambien_se_recupera`; `PIPE.Si_el_token_vence_antes_de_la_renovacion_proactiva_la_recuperacion_reactiva_lo_cubre` |
 | 014 | `PIPE.Un_reintento_del_mismo_mensaje_no_duplica_la_orden_en_LOGAWARE` | `LogawareSimulatorTest.Reenviar_el_mismo_erpCodigo_actualiza_y_no_crea_otra_orden`; `E2E.La_reentrega_con_el_mismo_ce_id...` |
 | 015 | `E2E.Una_orden_de_SIL_llega_por_el_bus...` (acuse con n.° de ORT, `erpCodigo` y localizador) | `OrderProcessorTest.Una_orden_nueva_abre_la_correlacion_la_acepta_y_deja_el_acuse_en_el_outbox` |
-| 016 | `E2E.Una_aceptacion_sin_numero_de_ORT_se_publica_igual_con_ORT_nula_y_se_cuenta` | `PIPE.Una_aceptacion_sin_numero_de_ORT_se_publica_igual_y_se_cuenta`; `PIPE.Una_aceptacion_isSuccess_sin_numero_publica_ORT_nula`; `GatewayNumberTest.Una_aceptacion_isSuccess_sin_numero_es_aceptacion_con_ORT_nula`; `GatewayNumberTest.El_numero_se_lee_de_data_numero_si_viene`; `OrderProcessorTest.Una_aceptacion_sin_numero_de_ORT_se_correlaciona_y_se_publica_igual_con_el_numero_vacio`; `OrderCorrelationTest.Una_aceptacion_sin_numero_cuenta_y_conserva_el_numero_que_ya_habia` |
+| 016 | `E2E.Una_aceptacion_sin_numero_de_ORT_se_publica_igual_con_ORT_nula_y_se_cuenta` | `PIPE.Una_aceptacion_sin_numero_de_ORT_se_acepta_igual_y_deja_constancia`; `PIPE.Una_aceptacion_isSuccess_sin_numero_publica_ORT_nula`; `GatewayNumberTest.Una_aceptacion_isSuccess_sin_numero_es_aceptacion_con_ORT_nula`; `GatewayNumberTest.El_numero_se_lee_de_ortNumero_en_la_raiz`; `OrderMovementLogTest.Una_aceptacion_de_la_que_no_se_conoce_el_numero_avisa_y_se_cuenta`; `OrderMovementLogTest.Un_reenvio_aceptado_sin_repetir_el_numero_ya_conocido_no_avisa_ni_se_cuenta`; `OrderProcessorTest.Una_aceptacion_sin_numero_de_ORT_se_correlaciona_y_se_publica_igual_con_el_numero_vacio`; `OrderCorrelationTest.Una_aceptacion_sin_numero_cuenta_y_conserva_el_numero_que_ya_habia` |
 | 017 | `E2E.Un_rechazo_de_negocio_de_LOGAWARE_se_publica_con_sus_errores_y_no_se_reintenta` | `E2E.Un_cambio_sobre_una_orden_ya_planificada_se_rechaza_sin_reintento`; `PIPE.Un_cambio_o_una_anulacion_sobre_una_orden_ya_planificada_se_rechaza_con_su_codigo_y_sin_reintento`; `ReplyReaderTest` (clasificación por código y por texto); `PIPE.Un_rechazo_de_negocio_de_LOGAWARE_vuelve_con_sus_errores_y_no_se_reintenta` (origen `provider`, `errores[]` traducidos); `E2E.Un_rechazo_de_negocio_de_LOGAWARE...` (cuerpo publicado con `origin` y `errors[]`); `ECO.Un_rechazo_se_publica_como_rechazada...` (el eco declara `provider`) |
 | 018 | `E2E.Una_falla_tecnica_que_se_recupera_sigue_normal_con_la_misma_clave` | `PIPE.Una_falla_tecnica_que_se_recupera_acepta_en_el_siguiente_intento_con_la_misma_clave`; `PIPE.Una_falla_5xx_es_indisponibilidad_de_infraestructura`; `PIPE.Un_tiempo_agotado_es_indisponibilidad` |
 | 019 | `E2E.Con_LOGAWARE_caido_el_circuito_se_abre_la_orden_va_a_la_DLQ_con_alerta_y_el_flujo_se_retoma_cuando_responde` | `AdapterCircuitBreakerTest` (Infrastructure); `ECO.Con_el_tercero_caido_el_circuito_se_abre_y_la_orden_va_a_la_DLQ_como_fallo_de_infraestructura` |
@@ -118,12 +118,12 @@ Medido con `bash scripts/verify-local.sh prepush` (secretos, solución completa,
 | Proyecto de prueba | Pruebas |
 | :--- | ---: |
 | `Unimar.Xms.Domain.Test` | 105 |
-| `Unimar.Xms.Application.Test` | 224 |
+| `Unimar.Xms.Application.Test` | 228 |
 | `Unimar.Xms.Infrastructure.Test` | 111 |
 | `Unimar.Xms.Infrastructure.IntegrationTest` (SQL Server real; incluye 8 del candado de líder) | 34 |
 | `Unimar.Xms.Adapters.Common.Test` | 7 |
 | `Unimar.Xms.Adapters.Lgw.Test` | 253 |
-| `Unimar.Xms.Adapters.Lgw.Ort06.Test` | 303 |
+| `Unimar.Xms.Adapters.Lgw.Ort06.Test` | 304 |
 | `Unimar.Xms.Adapters.Eco.Tst00.Test` | 21 |
 | `Unimar.Xms.Simulators.Logaware.Test` | 70 |
 | `Unimar.Xms.Migrator.Test` | 15 |
@@ -141,7 +141,7 @@ Lo que **no** queda verificado y por qué (no es un fallo: es lo que el simulado
 | :--- | :--- | :--- |
 | ~~Las rutas de LO-01 y CLI-01, el cuerpo de inicio de sesión y el campo del token~~ | **Cerrado el 2026-12-18** con el Swagger de test-api y una prueba en vivo de solo lectura (contrato 0.10.0) | — |
 | El umbral y la forma del bloqueo de la cuenta en LO-01, y qué responde LOGAWARE con un token vencido (401 sin cuerpo según el Swagger) | La aclaración de LogAware; no se prueba contra la cuenta real para no bloquearla | `LogawareSessionOptions.RejectedLoginCooldown`, `LogawareErrorCatalog`, simulador (`LockAfterFailedLogins`) |
-| Si ORT-06 devuelve siempre el número de ORT (en UNITST llegó en la raíz como `ortNumero`, que XMS todavía no lee; el Swagger documenta solo `isSuccess`) y su catálogo de errores (B-08, B-15) | La aclaración de LogAware | `LogawareReplyReader`, `Ort06ErrorRules`, `Ort06Gateway` |
+| Si ORT-06 devuelve siempre el número de ORT, también al reenviar y al anular (en UNITST llegó en la raíz al aceptar un alta, como `ortNumero`, y XMS lo lee de ahí; el Swagger documenta solo `isSuccess`) y su catálogo de errores (B-08, B-15) | La aclaración de LogAware | `LogawareReplyReader`, `Ort06ErrorRules`, `Ort06Gateway` |
 | Las posiciones de «Datos adicionales» (B-01), si la anulación «C» exige la cabecera completa, los códigos ERP de tipo y categoría de carga (nulos en UNITST) y si los lugares se reconocen por nombre | La aclaración de LogAware | `AdditionalDataMapper`, `CancelTranslation`, semilla UNITST, `ExportFclTemplate` |
 | La forma de `data` en los eventos de SIL | El modelo de datos de SIL (B-04) | `SilOrderData` |
 | El límite real de llamadas de LOGAWARE, si responde 429 y si envía `Retry-After` (segundos o fecha) | La respuesta de LogAware (SP-XMS-10) | `LogawareRateLimitOptions` (valores propuestos), escenario `429` del simulador |
@@ -161,6 +161,7 @@ Mientras no se cierre, el adaptador queda **«100 % contra simulador, cierre con
 | 0.1.2 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Presupuesto de llamadas por orden y tope de tiempo total (D-035): regla con sus pruebas y recuentos medidos |
 | 0.1.3 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Candado de líder por adaptador (D-036): regla con sus pruebas (unitarias, SQL Server real, dos hosts y dos procesos) y recuentos medidos |
 | 0.1.4 | 2026-11-19 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Bordes que fallan cerrado (D-038): reglas con sus pruebas, recuentos medidos y las pruebas de extremo a extremo de `LGW-ORT-06` del host que se saltaban en silencio por un plazo de manejador incoherente con D-035 ahora corren |
+| 0.1.8 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | CA-XMS-016 con las pruebas de la lectura de `ortNumero` y del aviso al cerrar la orden (dos cambian de nombre y se añaden dos); pendiente del número de ORT actualizado. Los recuentos medidos no cambian en esta versión |
 | 0.1.7 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | Carga por tramo (vacío y lleno), peso del vacío y regla de la suma en el simulador, con sus pruebas; pendiente del número de ORT actualizado. Los recuentos medidos no cambian en esta versión |
 | 0.1.6 | 2026-12-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Contrato real de LOGAWARE (Swagger y prueba en vivo): reglas nuevas con sus pruebas (orden plana, esquema del Swagger, prefijo de la URL base, LO-01 real con enfriamiento, sobre `isSuccess`, CLI-01 y PRO-01 por `GET`, aceptación sin número, guarda con `LoginUrl` y `CompanyCodeRef`) y pendientes del contraste actualizados |
 | 0.1.5 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Reglas de la v0.2 de ORT-06 con sus pruebas: dos tramos y carga común, selección de la plantilla por Factory, campos nuevos y contrato contra el ejemplo actualizado (D-052) |
