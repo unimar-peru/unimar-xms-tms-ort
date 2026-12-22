@@ -26,4 +26,26 @@ public sealed class DeliveryFailuresTest
         failed.OccurredAt.Should().Be(DateTimeOffset.UnixEpoch);
         publisher.Traces.Single().Should().Be(new AcknowledgementTrace(Samples.Eco, Samples.Tx));
     }
+
+    [Fact]
+    public async Task Deja_la_linea_de_movimiento_con_expediente_e_id_de_orden_y_el_transactionId_del_acuse()
+    {
+        var log = new MovementLogger();
+        var outbox = new AcknowledgementOutbox(new RecordingPublisher(), new InMemoryCorrelationStore(), new FixedTime(DateTimeOffset.UnixEpoch));
+        var failures = new DeliveryFailures(new InMemoryShortTransaction(), outbox, log.For<DeliveryFailures>());
+        var delivery = new DeadLetteredDelivery(Samples.Request().Dispatch!, new AcknowledgementTrace(Samples.Eco, Samples.Tx), false)
+        {
+            JobCode = "EXP-1",
+            OrderId = "ORD-1",
+        };
+
+        await failures.RecordAsync(delivery, CancellationToken.None);
+
+        var line = log.Movements.Should().ContainSingle().Subject;
+        var (kind, codes, detail) = MovementLines.Parts(line);
+        kind.Should().Be("Orden fallida en XMS");
+        codes.Split(' ').Should().Equal("ERP-1", "EXP-1", "ECO_TEST", "ORD-1", Samples.DispatchId.ToString("D"));
+        detail.Should().Be("a la cola de errores: reintentos agotados");
+        MovementLines.TransactionOf(line).Should().Be(Samples.Tx.Value);
+    }
 }

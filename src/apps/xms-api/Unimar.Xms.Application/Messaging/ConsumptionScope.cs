@@ -14,7 +14,7 @@ public interface IConsumptionScope
     /// <summary>Adaptador del grupo de consumo en curso; falla si no hay consumo en curso.</summary>
     AdapterCode Adapter { get; }
 
-    /// <summary>Localizador adoptado de las cabeceras de entrada, si traían uno válido.</summary>
+    /// <summary>Localizador del mensaje en consumo: el adoptado de las cabeceras o, si no traían uno válido, el acuñado al entrar; <c>null</c> fuera de un consumo.</summary>
     TransactionId? Transaction { get; }
 
     /// <summary>Entra al ámbito de un mensaje; al liberar el resultado se restaura el anterior.</summary>

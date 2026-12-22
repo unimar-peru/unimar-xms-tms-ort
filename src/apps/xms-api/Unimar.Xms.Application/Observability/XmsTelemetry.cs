@@ -26,6 +26,13 @@ public static class AdapterAttributes
     /// <summary>Atributo y clave de baggage del localizador (ADR-0096 §2.2).</summary>
     public const string TransactionId = "unimar.transaction.id";
 
+    /// <summary>
+    /// Campo de log del localizador (ADR-0096 §2.1: <c>transactionId</c>), el mismo que deja la API en cada línea de una petición: así
+    /// una consulta por <c>transactionId</c> encuentra tanto lo que entra por HTTP como lo que entra por Kafka. El atributo de traza y la
+    /// clave de baggage siguen siendo <see cref="TransactionId"/>.
+    /// </summary>
+    public const string LogTransactionId = "transactionId";
+
     /// <summary>Los tres atributos como etiquetas de métrica.</summary>
     public static KeyValuePair<string, object?>[] Tags(AdapterCode code)
     {
@@ -55,7 +62,7 @@ public static class AdapterAttributes
         activity.AddBaggage(Code, code.ToString());
     }
 
-    /// <summary>Ámbito de log con los atributos del adaptador y el localizador.</summary>
+    /// <summary>Ámbito de log con los atributos del adaptador y el localizador (este, con la clave <see cref="LogTransactionId"/>).</summary>
     public static IReadOnlyDictionary<string, object> LogScope(AdapterCode code, TransactionId transaction)
     {
         ArgumentNullException.ThrowIfNull(code);
@@ -65,7 +72,7 @@ public static class AdapterAttributes
             [Code] = code.ToString(),
             [Family] = code.FamilyGroup,
             [System] = code.SystemGroup,
-            [AdapterAttributes.TransactionId] = transaction.Value,
+            [LogTransactionId] = transaction.Value,
         };
     }
 }

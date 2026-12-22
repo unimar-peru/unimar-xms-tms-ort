@@ -1,6 +1,8 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Unimar.Shells.Net.Resilience;
 using Unimar.Xms.Application.Correlation;
+using Unimar.Xms.Application.Observability;
 using Unimar.Xms.Application.Pipeline;
 using Unimar.Xms.Application.Resilience;
 using Unimar.Xms.Domain.Adapters;
@@ -47,32 +49,34 @@ public sealed record CancellationStores(IDispatchStore Dispatches, ICancellation
 /// Caso de uso: anular en el tercero la orden de un envío aceptado, de forma síncrona e idempotente (ADR-0304 D8, D-058). (1) Si la clave ya
 /// tiene resultado, lo devuelve sin llamar a nadie. (2) Exige que el envío sea el aceptado de su orden. (3) Llama a la tubería del
 /// adaptador con la acción «anular» y la foto del envío, SIN transacción abierta. (4) Guarda el resultado por clave y, si el tercero
-/// aceptó, pasa la correlación a «anulada» y deja el acuse <c>xms.tms-order.cancelled</c> en el outbox, en una transacción corta.
+/// aceptó, pasa la correlación a «anulada» y deja el acuse <c>xms.tms-order.cancelled</c> en el outbox, en una transacción corta. Cada
+/// desenlace deja su línea de negocio (CA-XMS-022) después de guardarse; una respuesta repetida por la clave no la repite.
 /// </summary>
-public sealed class OrderCancellation(OrderPipeline pipeline, CancellationStores stores, CancellationRecording recording)
+public sealed class OrderCancellation(OrderPipeline pipeline, CancellationRecording recording, ILogger<OrderCancellation> logger)
 {
     /// <summary>Atiende la anulación.</summary>
     public async Task<CancellationResult> CancelAsync(CancellationCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        var stores = recording.Stores;
         var stored = await stores.Cancellations.FindAsync(command.IdempotencyKey, cancellationToken).ConfigureAwait(false);
         if (stored is not null)
         {
             return stored.BelongsTo(command.Caller)
                 ? Replay(stored)
-                : new CancellationResult.Conflict("La clave de idempotencia ya la usó otro cliente: no se repite ni se anula nada (ADR-0308 D5.5).");
+                : Conflict(command, null, "La clave de idempotencia ya la usó otro cliente: no se repite ni se anula nada (ADR-0308 D5.5).");
         }
 
         var dispatch = await stores.Dispatches.FindAsync(command.DispatchId, cancellationToken).ConfigureAwait(false);
         if (dispatch is null)
         {
-            return new CancellationResult.Conflict("XMS no conoce el envío: no lo recibió o no es de un adaptador encendido.");
+            return Conflict(command, null, "XMS no conoce el envío: no lo recibió o no es de un adaptador encendido.");
         }
 
         var correlation = await stores.Correlations.FindAsync(dispatch.Adapter, dispatch.OrderId, cancellationToken).ConfigureAwait(false);
         if (!dispatch.IsAcceptedIn(correlation))
         {
-            return new CancellationResult.Conflict("El envío no es el aceptado por el TMS: solo se anula una entrega con acuse ACCEPTED.");
+            return Conflict(command, dispatch, "El envío no es el aceptado por el TMS: solo se anula una entrega con acuse ACCEPTED.");
         }
 
         IOrderOutcome outcome;
@@ -82,10 +86,28 @@ public sealed class OrderCancellation(OrderPipeline pipeline, CancellationStores
         }
         catch (Exception error) when (error is ProviderUnavailableException or CircuitOpenException)
         {
+            OrderMovementLog.Write(logger, OrderMovements.CancellationUnavailable(dispatch));
             return new CancellationResult.Unavailable(dispatch.Adapter);
         }
 
-        return await recording.RecordAsync(new CancellationAttempt(command, dispatch, outcome, correlation!.OrtNumber), cancellationToken).ConfigureAwait(false);
+        var result = await recording.RecordAsync(new CancellationAttempt(command, dispatch, outcome, correlation!.OrtNumber), cancellationToken).ConfigureAwait(false);
+        switch (result)
+        {
+            case CancellationResult.Accepted accepted:
+                OrderMovementLog.Write(logger, OrderMovements.CancellationAccepted(dispatch, accepted.ExternalReference));
+                break;
+            case CancellationResult.Rejected rejected:
+                OrderMovementLog.Write(logger, OrderMovements.CancellationRejected(dispatch, rejected.ReasonCode, rejected.Reason));
+                break;
+        }
+
+        return result;
+    }
+
+    private CancellationResult.Conflict Conflict(CancellationCommand command, DispatchRecord? dispatch, string reason)
+    {
+        OrderMovementLog.Write(logger, OrderMovements.CancellationConflict(command.DispatchId, dispatch, reason));
+        return new CancellationResult.Conflict(reason);
     }
 
     private static CancellationResult Replay(CancellationRecord stored) => stored.Accepted
@@ -106,6 +128,9 @@ public sealed record CancellationAttempt(CancellationCommand Command, DispatchRe
 /// </summary>
 public sealed class CancellationRecording(IShortTransaction transaction, CancellationStores stores, AcknowledgementOutbox outbox)
 {
+    /// <summary>Los almacenes de la anulación, también para las lecturas previas del caso de uso.</summary>
+    public CancellationStores Stores => stores;
+
     /// <summary>La solicitud «anular» con la foto del envío: el adaptador saca de ella lo que su mensaje de anulación necesita.</summary>
     public OrderRequest RequestFor(DispatchRecord dispatch)
     {

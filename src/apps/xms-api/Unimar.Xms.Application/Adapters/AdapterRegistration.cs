@@ -47,4 +47,7 @@ public sealed record AdapterRegistration(
     /// <c>ServiceOrderSent</c>, D-055). Un envío a otro sistema se ignora en el grupo de este adaptador.
     /// </summary>
     public string? TargetSystem { get; init; }
+
+    /// <summary>Nombre del tercero en las líneas de negocio del log («Orden aceptada por LOGAWARE»); sin él se usa el código.</summary>
+    public string? ProviderName { get; init; }
 }

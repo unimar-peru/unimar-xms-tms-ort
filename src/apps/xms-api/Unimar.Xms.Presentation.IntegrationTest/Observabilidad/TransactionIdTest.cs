@@ -6,7 +6,8 @@ using Unimar.Xms.Presentation.Observability;
 
 namespace Unimar.Xms.Presentation.IntegrationTest.Observabilidad;
 
-public sealed class TransactionIdTest : IClassFixture<XmsApiFactory>, IDisposable
+[Collection(RegistroDePeticionesCollection.Name)]
+public sealed class TransactionIdTest : IDisposable
 {
     private const string Incoming = "TX-2026-ABCD1234";
     private readonly XmsApiFactory _factory;

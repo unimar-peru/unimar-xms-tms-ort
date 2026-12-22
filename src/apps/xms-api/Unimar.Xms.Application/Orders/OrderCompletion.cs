@@ -9,9 +9,10 @@ namespace Unimar.Xms.Application.Orders;
 
 /// <summary>
 /// Fase 3, «registrar el resultado» (D-027): en UNA transacción corta marca el inbox y registra el desenlace (correlación y
-/// outbox); las tres cosas se confirman juntas o ninguna. Si otra entrega del mismo mensaje ya lo resolvió, no hace nada.
+/// outbox); las tres cosas se confirman juntas o ninguna. Si otra entrega del mismo mensaje ya lo resolvió, no hace nada. El desenlace
+/// confirmado deja su línea de negocio (CA-XMS-022), una sola vez aunque la llamada se haya repetido.
 /// </summary>
-public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecorder recorder)
+public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecorder recorder, ILogger<OrderCompletion> logger)
 {
     /// <summary>Marca el inbox, aplica el desenlace, deja el resultado en el outbox y confirma.</summary>
     public async Task CompleteAsync(OrderRequest request, IOrderOutcome outcome, CancellationToken cancellationToken)
@@ -37,8 +38,15 @@ public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecord
                 new("xms.outcome", outcome.Label),
             };
             XmsTelemetry.OrdersProcessed.Add(1, [.. tags]);
+            OrderMovementLog.Write(logger, OrderMovements.Completed(request, outcome));
         }
     }
+
+    /// <summary>
+    /// Un intento sin desenlace por un fallo técnico: deja la línea con la etapa y el tipo de fallo. No hay nada que confirmar; el consumo
+    /// reintenta o manda la entrega a la cola de errores, que deja su propia línea.
+    /// </summary>
+    public void NoteFailure(OrderRequest request, Exception error) => OrderMovementLog.Write(logger, OrderMovements.Failed(request, error));
 }
 
 /// <summary>
@@ -103,7 +111,18 @@ public sealed class OrderProcessor(OrderIntake intake, OrderPipeline pipeline, O
             return;
         }
 
-        var outcome = await pipeline.RunAsync(request, cancellationToken).ConfigureAwait(false);
+        IOrderOutcome outcome;
+        try
+        {
+            outcome = await pipeline.RunAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // Un apagado no es un fallo de la orden; lo demás deja su línea de fallo y sigue su camino (reintento o cola de errores).
+            completion.NoteFailure(request, error);
+            throw;
+        }
+
         await completion.CompleteAsync(request, outcome, cancellationToken).ConfigureAwait(false);
     }
 }

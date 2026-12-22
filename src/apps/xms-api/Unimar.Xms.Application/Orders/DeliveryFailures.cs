@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Unimar.Xms.Application.Correlation;
+using Unimar.Xms.Application.Observability;
 using Unimar.Xms.Application.Pipeline;
 using Unimar.Xms.Domain.Common;
 
@@ -9,7 +10,14 @@ namespace Unimar.Xms.Application.Orders;
 /// <param name="Dispatch">El envío al que responde el acuse.</param>
 /// <param name="Trace">Adaptador y localizador de la entrega.</param>
 /// <param name="Permanent">Si el mensaje no se puede procesar nunca (sin reintentos) o se agotó el techo.</param>
-public sealed record DeadLetteredDelivery(DispatchReference Dispatch, AcknowledgementTrace Trace, bool Permanent);
+public sealed record DeadLetteredDelivery(DispatchReference Dispatch, AcknowledgementTrace Trace, bool Permanent)
+{
+    /// <summary>Código del expediente (<c>job.code</c>), si el mensaje lo trae: solo para la línea de negocio.</summary>
+    public string? JobCode { get; init; }
+
+    /// <summary>Id de la orden en SIL (<c>sentOrder.id</c>), si el mensaje lo trae: solo para la línea de negocio.</summary>
+    public string? OrderId { get; init; }
+}
 
 /// <summary>El reloj, el localizador y el outbox de los acuses que no salen del cierre de una orden.</summary>
 public sealed class AcknowledgementOutbox(IResultPublisher publisher, ICorrelationStore unitOfWork, TimeProvider time)
@@ -47,6 +55,10 @@ public sealed partial class DeliveryFailures(IShortTransaction transaction, Ackn
             },
             cancellationToken).ConfigureAwait(false);
         Recorded(logger, delivery.Dispatch.DispatchId, acknowledgement.ReasonCode!);
+
+        // Fuera del consumo ya no hay ámbito de log: la línea de negocio lleva el localizador del acuse (CA-XMS-022).
+        using var scope = logger.BeginScope(AdapterAttributes.LogScope(delivery.Trace.Adapter, delivery.Trace.Transaction));
+        OrderMovementLog.Write(logger, OrderMovements.DeadLettered(delivery));
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Acuse failed del envío {DispatchId} ({ReasonCode}) antes de mandarlo a la DLQ.")]

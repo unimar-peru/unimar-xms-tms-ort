@@ -98,7 +98,11 @@ internal sealed partial class DeadLetterAcknowledger(DeadLetterPolicy policy, IS
         }
 
         var transaction = TransactionHeaders.Read(headers) ?? TransactionId.Next(TimeProvider.System);
-        return new DeadLetteredDelivery(dispatch, new AcknowledgementTrace(adapter.Value, transaction), permanent);
+        return new DeadLetteredDelivery(dispatch, new AcknowledgementTrace(adapter.Value, transaction), permanent)
+        {
+            JobCode = ServiceOrderSentPhoto.Text(message.Job, "code"),
+            OrderId = ServiceOrderSentPhoto.Text(message.SentOrder, "id"),
+        };
     }
 
     private static ServiceOrderSent? Read(byte[]? value)
