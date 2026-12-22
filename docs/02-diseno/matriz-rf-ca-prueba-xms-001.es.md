@@ -5,7 +5,7 @@
 > **Fase:** 2 — Diseño y Arquitectura
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.1.6
+> **Versión:** 0.1.7
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [PRD-XMS-001](../01-concepcion/prd-xms-001.es.md) y [plan de implementación](./plan-implementacion-xms-001.es.md) (Incremento 2, salida «matriz RF → CA → prueba»)
 
@@ -104,7 +104,9 @@ Los nombres de abajo son los de la clase y el método de prueba; `E2E` es `Logaw
 | Sobre real `{errors, data, isSuccess}`: 2xx con `isSuccess` falso es rechazo de negocio; 2xx sin `isSuccess`, sin clasificar | `ReplyReaderTest.Un_200_con_isSuccess_falso_es_rechazo_de_negocio_con_sus_errors`; `ReplyReaderTest.Un_200_sin_isSuccess_queda_sin_clasificar` |
 | CLI-01 por `GET` con `identificador`: `data` vacía = no existe, `data` objeto o lista, solo cuenta el mismo identificador; PRO-01 por `GET` sin cuerpo filtra por `identificador`; un 404 es indisponibilidad | `CustomerDirectoryTest.CLI_01_con_data_vacia_significa_que_el_cliente_no_existe`; `CustomerDirectoryTest.CLI_01_tolera_data_como_objeto_o_lista`; `CustomerDirectoryTest.CLI_01_no_da_por_existente_un_elemento_con_otro_identificador`; `CarrierDirectoryTest.PRO_01_va_por_GET_sin_cuerpo_y_filtra_por_identificador` |
 | Guarda de `Uat` y `Production` con LOGAWARE encendido: `LoginUrl` presente y no local; `CompanyCodeRef` como referencia | `ManagedEnvironmentGuardTest.LOGAWARE_encendido_sin_LoginUrl_se_rechaza`; `ManagedEnvironmentGuardTest.LoginUrl_apuntando_a_la_propia_maquina_o_a_un_simulador_se_rechaza`; `ManagedEnvironmentGuardTest.Sin_CompanyCodeRef_o_con_el_valor_en_claro_se_rechaza`; `ManagedEnvironmentGuardTest.El_host_real_de_Uat_y_Production_con_LoginUrl_local_no_arranca` |
-| XMS arma siempre dos tramos y la carga (una línea por tipo y clase de contenedor, sin «Lleno» ni «Vacío») es la misma en la cabecera y en cada tramo (D-052) | `TranslatorAndContractTest.La_plantilla_de_exportacion_FCL_arma_dos_recojos_dos_entregas_y_dos_tramos`; `TranslatorAndContractTest.Hay_una_linea_de_carga_por_tipo_y_clase_de_contenedor_sin_lleno_ni_vacio_repetida_en_cada_tramo` |
+| XMS arma siempre dos tramos (D-052): el 1 lleva «Contenedor {ISO} Vacio», el 2 «Contenedor {ISO} Lleno», una línea por tipo y clase de contenedor, y `cargas[]` es la suma por nombre de los tramos (D-069) | `TranslatorAndContractTest.La_plantilla_de_exportacion_FCL_arma_dos_recojos_dos_entregas_y_dos_tramos`; `TranslatorAndContractTest.La_cabecera_lleva_la_carga_vacia_del_tramo_1_y_la_llena_del_tramo_2_por_tipo_de_contenedor`; `CargaPorTramoTest.Lo_repartido_en_los_tramos_suma_el_total_de_cada_carga`; `CargaPorTramoTest.Dos_lineas_del_mismo_tipo_viajan_como_una_sola_carga_sumada` |
+| El lleno pesa lo declarado o lo estimado por tipo y el vacío, el `EmptyWeightKg` del tipo o, si no está configurado, lo mismo que el lleno; un tipo sin ficha se rechaza antes de llamar a LOGAWARE (R-05, D-070) | `CargaPorTramoTest.El_peso_declarado_en_la_orden_es_el_del_lleno_y_el_vacio_usa_el_configurado_o_ese_mismo`; `CargaPorTramoTest.Un_tipo_sin_ficha_se_rechaza_antes_de_llamar_a_LOGAWARE_por_peso_y_por_volumen`; `ConfiguracionDeLogawareTest.El_archivo_trae_por_contenedor_la_tara_y_la_carga_maxima_que_dio_el_negocio` |
+| El simulador rechaza, como LOGAWARE, la orden cuya carga repartida en los tramos no suma `cargas[]` | `ContratoDeLaVersionActualizadaTest.Lo_repartido_que_no_suma_el_total_de_la_carga_se_rechaza_con_el_mensaje_de_LOGAWARE`; `ContratoDeLaVersionActualizadaTest.Las_dos_formas_que_LOGAWARE_acepto_en_UNITST_se_aceptan` |
 | La plantilla de tramos la elige la Factory y se exige exactamente una: sin plantilla, rechazo previo que nombra el tipo; con dos, falla de configuración; cada plantilla tiene su regla y su registro; validación y Factory coinciden (D-052) | `RouteTemplateSelectionTest` |
 | Campos de la v0.2: transportista, temperatura solo con refrigeración, presupuesto como lista con indicadores de texto (vacío si no hay valor), `dctoRef`; `paquetes[]` y lo «No soportado» no se envían | `CamposDeLaVersionActualizadaTest` (`El_presupuesto_configurado_viaja_como_lista_con_solo_lo_configurado`) |
 | El contrato ejecutable (esquema del Swagger incrustado en el simulador) acepta el ejemplo UNITST y rechaza campos desconocidos, obligatorios ausentes, tipos, largos y máximos; el simulador sirve las APIs bajo `/test-api`, el login en la raíz y exige `CompanyCode` | `ContratoDeLaVersionActualizadaTest.El_simulador_rechaza_un_campo_que_no_existe_en_el_Swagger` y demás (en `Simulators.Logaware.Test`); `LogawareSimulatorTest.El_simulador_sirve_las_APIs_bajo_test_api_y_el_login_en_la_raiz`; `LogawareSimulatorTest.El_login_del_simulador_exige_CompanyCode_y_responde_200_con_Successful_falso` |
@@ -115,15 +117,15 @@ Medido con `bash scripts/verify-local.sh prepush` (secretos, solución completa,
 
 | Proyecto de prueba | Pruebas |
 | :--- | ---: |
-| `Unimar.Xms.Domain.Test` | 97 |
-| `Unimar.Xms.Application.Test` | 170 |
-| `Unimar.Xms.Infrastructure.Test` | 85 |
+| `Unimar.Xms.Domain.Test` | 105 |
+| `Unimar.Xms.Application.Test` | 224 |
+| `Unimar.Xms.Infrastructure.Test` | 111 |
 | `Unimar.Xms.Infrastructure.IntegrationTest` (SQL Server real; incluye 8 del candado de líder) | 34 |
-| `Unimar.Xms.Adapters.Common.Test` | 15 |
+| `Unimar.Xms.Adapters.Common.Test` | 7 |
 | `Unimar.Xms.Adapters.Lgw.Test` | 253 |
-| `Unimar.Xms.Adapters.Lgw.Ort06.Test` | 289 |
+| `Unimar.Xms.Adapters.Lgw.Ort06.Test` | 303 |
 | `Unimar.Xms.Adapters.Eco.Tst00.Test` | 21 |
-| `Unimar.Xms.Simulators.Logaware.Test` | 62 |
+| `Unimar.Xms.Simulators.Logaware.Test` | 70 |
 | `Unimar.Xms.Migrator.Test` | 15 |
 | `Unimar.Xms.Presentation.IntegrationTest` (incluye los de extremo a extremo de `LGW-ORT-06` y 1 de dos réplicas, con Kafka y SQL Server reales) | 244 |
 
@@ -139,7 +141,7 @@ Lo que **no** queda verificado y por qué (no es un fallo: es lo que el simulado
 | :--- | :--- | :--- |
 | ~~Las rutas de LO-01 y CLI-01, el cuerpo de inicio de sesión y el campo del token~~ | **Cerrado el 2026-12-18** con el Swagger de test-api y una prueba en vivo de solo lectura (contrato 0.10.0) | — |
 | El umbral y la forma del bloqueo de la cuenta en LO-01, y qué responde LOGAWARE con un token vencido (401 sin cuerpo según el Swagger) | La aclaración de LogAware; no se prueba contra la cuenta real para no bloquearla | `LogawareSessionOptions.RejectedLoginCooldown`, `LogawareErrorCatalog`, simulador (`LockAfterFailedLogins`) |
-| Si ORT-06 devuelve el número de ORT (el Swagger documenta solo `isSuccess`) y su catálogo de errores (B-08, B-15) | La aclaración de LogAware | `LogawareReplyReader`, `Ort06ErrorRules`, `Ort06Gateway` |
+| Si ORT-06 devuelve siempre el número de ORT (en UNITST llegó en la raíz como `ortNumero`, que XMS todavía no lee; el Swagger documenta solo `isSuccess`) y su catálogo de errores (B-08, B-15) | La aclaración de LogAware | `LogawareReplyReader`, `Ort06ErrorRules`, `Ort06Gateway` |
 | Las posiciones de «Datos adicionales» (B-01), si la anulación «C» exige la cabecera completa, los códigos ERP de tipo y categoría de carga (nulos en UNITST) y si los lugares se reconocen por nombre | La aclaración de LogAware | `AdditionalDataMapper`, `CancelTranslation`, semilla UNITST, `ExportFclTemplate` |
 | La forma de `data` en los eventos de SIL | El modelo de datos de SIL (B-04) | `SilOrderData` |
 | El límite real de llamadas de LOGAWARE, si responde 429 y si envía `Retry-After` (segundos o fecha) | La respuesta de LogAware (SP-XMS-10) | `LogawareRateLimitOptions` (valores propuestos), escenario `429` del simulador |
@@ -159,6 +161,7 @@ Mientras no se cierre, el adaptador queda **«100 % contra simulador, cierre con
 | 0.1.2 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Presupuesto de llamadas por orden y tope de tiempo total (D-035): regla con sus pruebas y recuentos medidos |
 | 0.1.3 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Candado de líder por adaptador (D-036): regla con sus pruebas (unitarias, SQL Server real, dos hosts y dos procesos) y recuentos medidos |
 | 0.1.4 | 2026-11-19 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Bordes que fallan cerrado (D-038): reglas con sus pruebas, recuentos medidos y las pruebas de extremo a extremo de `LGW-ORT-06` del host que se saltaban en silencio por un plazo de manejador incoherente con D-035 ahora corren |
+| 0.1.7 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | Carga por tramo (vacío y lleno), peso del vacío y regla de la suma en el simulador, con sus pruebas; pendiente del número de ORT actualizado. Los recuentos medidos no cambian en esta versión |
 | 0.1.6 | 2026-12-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Contrato real de LOGAWARE (Swagger y prueba en vivo): reglas nuevas con sus pruebas (orden plana, esquema del Swagger, prefijo de la URL base, LO-01 real con enfriamiento, sobre `isSuccess`, CLI-01 y PRO-01 por `GET`, aceptación sin número, guarda con `LoginUrl` y `CompanyCodeRef`) y pendientes del contraste actualizados |
 | 0.1.5 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Reglas de la v0.2 de ORT-06 con sus pruebas: dos tramos y carga común, selección de la plantilla por Factory, campos nuevos y contrato contra el ejemplo actualizado (D-052) |
 

@@ -150,6 +150,63 @@ public sealed class ContratoDeLaVersionActualizadaTest : IAsyncLifetime
         reply.Errors.Should().Contain("contactoMail: formato de correo inválido.");
     }
 
+    public static TheoryData<string, string, string> Unbalanced => new()
+    {
+        { "la misma carga completa en dos tramos", """[{"nombre":"Contenedor 40DV","cantidad":1,"peso":22000,"volumen":67.7}]""", """[[{"nombre":"Contenedor 40DV","cantidad":1,"peso":22000,"volumen":67.7}],[{"nombre":"Contenedor 40DV","cantidad":1,"peso":22000,"volumen":67.7}]]""" },
+        { "solo no cuadra el peso", """[{"nombre":"Contenedor 40DV","cantidad":2,"peso":22000,"volumen":135.4}]""", """[[{"nombre":"Contenedor 40DV","cantidad":1,"peso":22000,"volumen":67.7}],[{"nombre":"Contenedor 40DV","cantidad":1,"peso":22000,"volumen":67.7}]]""" },
+        { "solo no cuadra el volumen", """[{"nombre":"Contenedor 40DV","cantidad":1,"peso":22000,"volumen":67.7}]""", """[[{"nombre":"Contenedor 40DV","cantidad":1,"peso":22000,"volumen":67.8}]]""" },
+        { "la carga no está en ningún tramo", """[{"nombre":"Contenedor 40DV","cantidad":1,"peso":22000,"volumen":67.7}]""", """[[]]""" },
+        { "el tramo reparte una carga que la orden no declara", """[]""", """[[{"nombre":"Contenedor 40DV","cantidad":1,"peso":22000,"volumen":67.7}]]""" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Unbalanced))]
+    public async Task Lo_repartido_que_no_suma_el_total_de_la_carga_se_rechaza_con_el_mensaje_de_LOGAWARE(string caso, string cargo, string legs)
+    {
+        var token = await _client.LoginAsync();
+
+        var reply = await _client.OrderAsync(WithCargo("E-SUM-X", cargo, legs), token);
+
+        reply.Status.Should().Be(400, caso);
+        reply.Errors.Should().Equal("La cantidad distribuida de “Contenedor 40DV” no coincide de la cantidad total de la carga.");
+    }
+
+    [Theory]
+    [InlineData("""[{"nombre":"Contenedor 40DV","cantidad":2,"peso":44000.2,"volumen":135.4}]""", """[[{"nombre":"Contenedor 40DV","cantidad":1,"peso":22000.1,"volumen":67.7}],[{"nombre":"Contenedor 40DV","cantidad":1,"peso":22000.1,"volumen":67.7}]]""")]
+    [InlineData("""[{"nombre":"Contenedor 40DV Vacio","cantidad":1,"peso":22000,"volumen":67.7},{"nombre":"Contenedor 40DV Lleno","cantidad":1,"peso":22000,"volumen":67.7}]""", """[[{"nombre":"Contenedor 40DV Vacio","cantidad":1,"peso":22000,"volumen":67.7}],[{"nombre":"Contenedor 40DV Lleno","cantidad":1,"peso":22000,"volumen":67.7}]]""")]
+    public async Task Las_dos_formas_que_LOGAWARE_acepto_en_UNITST_se_aceptan(string cargo, string legs)
+    {
+        var token = await _client.LoginAsync();
+
+        var reply = await _client.OrderAsync(WithCargo("E-SUM-OK", cargo, legs), token);
+
+        reply.Status.Should().Be(200, reply.Body);
+    }
+
+    [Fact]
+    public async Task Sin_planes_no_hay_reparto_que_comprobar()
+    {
+        var token = await _client.LoginAsync();
+
+        (await _client.OrderAsync(Orders.Valid("E-SUM-1", order => order.Remove("planes")), token)).Status.Should().Be(200);
+        (await _client.OrderAsync(Orders.Valid("E-SUM-2", order => order["planes"] = Array.Empty<object>()), token)).Status.Should().Be(200);
+    }
+
+    // La orden válida con las cargas dadas y un tramo por cada lista de legs.
+    private static string WithCargo(string erp, string cargo, string legs) => Orders.Valid(erp, order =>
+    {
+        order["cargas"] = JsonDocument.Parse(cargo).RootElement.EnumerateArray().Select(c => new
+        {
+            nombre = c.GetProperty("nombre").GetString(), undCantidadNombre = "Unidades", cantidad = c.GetProperty("cantidad"), peso = c.GetProperty("peso"), volumen = c.GetProperty("volumen"),
+        }).ToArray();
+        order["planes"] = JsonDocument.Parse(legs).RootElement.EnumerateArray().Select(lines => new
+        {
+            localRecojoNombre = "Deposito", localRecojoVentanaHorariaInicio = "2026-01-15T08:30", localRecojoVentanaHorariaFin = "2026-01-15T09:30",
+            localEntregaNombre = "Planta", localEntregaVentanaHorariaInicio = "2026-01-15T12:00:00", localEntregaVentanaHorariaFin = "2026-01-15T13:00:00",
+            cargas = lines,
+        }).ToArray();
+    });
+
     private static void Merge(Dictionary<string, object?> order, string patch)
     {
         foreach (var property in JsonDocument.Parse(patch).RootElement.EnumerateObject())

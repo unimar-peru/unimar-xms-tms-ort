@@ -4,7 +4,8 @@ namespace Unimar.Xms.Simulators.Logaware;
 
 /// <summary>
 /// ORT-06 del simulador: recibe la orden <b>plana</b> del Swagger, aplica el escenario que pide el <c>erpCodigo</c>, la valida contra el
-/// esquema (<see cref="OrtContract"/>) y la guarda con upsert por <c>erpCodigo</c>: reenviar la misma clave actualiza y no crea otra orden.
+/// esquema (<see cref="OrtContract"/>) y la suma de las cargas repartidas (<see cref="CargoDistribution"/>), y la guarda con upsert por
+/// <c>erpCodigo</c>: reenviar la misma clave actualiza y no crea otra orden.
 /// </summary>
 internal static class OrderHandler
 {
@@ -37,6 +38,12 @@ internal static class OrderHandler
         {
             errors.Add(ContactMailRequired);
         }
+
+        if (errors.Count == 0)
+        {
+            errors.AddRange(CargoDistribution.Check(root));
+        }
+
         return errors.Count > 0
             ? Replies.Error(StatusCodes.Status400BadRequest, [.. errors])
             : Apply(scenario, root, call);
@@ -74,7 +81,8 @@ internal static class OrderHandler
             case Scenario.Garbage:
                 return Results.Text("<html>no es JSON</html>", "text/html");
             case Scenario.Reject:
-                return Replies.Error(StatusCodes.Status200OK, "Dato obligatorio no válido: rechazo de negocio simulado.");
+                // Cita un RUC: la prueba de extremo a extremo comprueba que la línea de movimiento de XMS lo tapa.
+                return Replies.Error(StatusCodes.Status200OK, "Dato obligatorio no válido: rechazo de negocio simulado para el RUC 20100412447.");
             default:
                 return null;
         }

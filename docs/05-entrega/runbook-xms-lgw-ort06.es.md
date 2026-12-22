@@ -5,7 +5,7 @@
 > **Fase:** 5 — Entrega y Operaciones
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.16.0
+> **Versión:** 0.17.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [plan de implementación](../02-diseno/plan-implementacion-xms-001.es.md) (paso 2e), [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md) y [Blueprint](../02-diseno/blueprint-xms-001.es.md) §6.5.3
 
@@ -132,7 +132,7 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 | `Defaults:*` | `L`, `BAJA`, 1 PEN, entrega en un viaje = `false` | Obligatorios de ORT-06 que SIL no tiene (R-16); `Modality` y `DeliveryInOneTrip` siguen el seguimiento v0.2 (F-008, F-023; D-052). `Priority` ∈ `ALTA`, `MEDIA`, `BAJA` y `CargoValue` entre 1 y 999999999.99; se validan al arrancar |
 | `DefaultContact:*` (`Name`, `Mail`, `Mobile`) | Vacío (no se envía contacto por omisión) | Contacto de la cabecera cuando la orden no trae ninguno; si la orden trae uno, viaja el de la orden. `Mail` con formato de correo y hasta 60 caracteres, `Name` hasta 20 y `Mobile` hasta 20 dígitos (límites del Swagger); se valida al arrancar. LOGAWARE exige `contactoMail` aunque el Swagger lo declare opcional |
 | `Budget:*` | Vacío (no se envía `presupuesto`) | Elemento de la lista `presupuesto` del Swagger: el seguimiento de UNILOG no indica ningún valor a enviar (G-025). Lo que se configure viaja tal cual, con los indicadores como texto; si se configura algo, `CurrencyCode` (3 letras) es obligatoria, y `Notes` hasta 500; se validan al arrancar |
-| `ContainerSpecs` | Volumen nominal por tipo; **sin peso estimado** | R-05; sin peso estimado, una orden sin peso se rechaza. Volumen en (0, 999999.99] y peso estimado, si se informa, en (0, 9999999999.99]; el estimado por cantidad también debe caber (D-038) |
+| `ContainerSpecs:{ISO}:*` (`NominalVolumeM3`, `EstimatedWeightKg`, `EmptyWeightKg`) | Diez tipos, con sus tres valores en el [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md#2-salida-de-la-orden-a-ort-06) | R-05 (D-070), por contenedor. `EstimatedWeightKg` es el peso del **lleno** (carga máxima, sin sumar la tara) y solo se usa si la orden no declara el peso; `EmptyWeightKg` es el del **vacío** (la tara) y, si falta, el vacío viaja con el peso del lleno. Un tipo sin ficha se rechaza (`ort06.cargo.weight.missing`, `ort06.cargo.volume.missing`) si la orden no declara peso y volumen: se agrega aquí. Volumen en (0, 999999.99] y pesos, si se informan, en (0, 9999999999.99], validados al arrancar; cada valor por la cantidad también debe caber (D-038) |
 | `Endpoints:*` | Las del Swagger: `Customer` = `/api/Client/Client-01` (CLI-01, `GET`), `Carrier` = `/api/Supplier/Supplier-01` (PRO-01, `GET`) y `TransportOrder` = `/api/TransportOrder/TransportOrder-06` | Relativas a `BaseUrl` y sin perder su prefijo: empiezan por `/` y no llevan `://` ni `..` (D-038). El token viaja siempre en `Authorization: Bearer` |
 | `BaseUrl` | Sin valor (lo pone el entorno) | URL de la API **con su prefijo** (`…/test-api`). `https` obligatorio; `http` solo en loopback (D-038). El manejador HTTP no sigue redirecciones: un 307 o 308 del tercero no reenvía el token ni las credenciales |
 | `LoginUrl` | Sin valor (lo pone el entorno) | URL absoluta de LO-01 (`PUT`), en otro host que la API. Mismas reglas que `BaseUrl` y del mismo lado (ambas remotas o ambas en loopback) |
@@ -159,7 +159,7 @@ El reintento en sitio (3 más tope de tiempo) y la espera creciente son del bloq
 | :--- | :--- | :--- | :--- |
 | `xms_kafka_dead_lettered_total` | Métrica | Una orden fue a `dlq.xms-lgw-ort-06` | `XmsDlqConMensajes` (crítica) |
 | `unimar_resilience_circuit_opened_total` (etiqueta `resilience_key` = código del adaptador; antes `xms_circuit_opened_total`, D-045) | Métrica | LOGAWARE falla de forma sostenida | `XmsCircuitBreakerAbierto` |
-| `xms_orders_accepted_without_number_total` | Métrica | LOGAWARE aceptó sin devolver el n.° de ORT (B-15). Es lo **esperado**: el Swagger documenta la aceptación de ORT-06 como `{"isSuccess": true}`, sin número | `XmsLogawareAceptoSinNumeroDeOrt` (**informativa**) |
+| `xms_orders_accepted_without_number_total` | Métrica | LOGAWARE aceptó sin devolver el n.° de ORT (B-15). Es lo **esperado** por ahora: LOGAWARE lo envía como `ortNumero`, que XMS todavía no lee (4.6) | `XmsLogawareAceptoSinNumeroDeOrt` (**informativa**) |
 | `unimar_sessions_logins_total{session_name, session_reason}` (antes `xms_session_logins_total`, D-047) | Métrica | Inicios de sesión correctos de la shell `Sessions`, por sesión (`session_name` = código del adaptador, p. ej. `LGW-ORT-06`) y motivo (`initial`, `proactive`, `reactive`). Se agrupa por adaptador con `session_name` | `XmsLogawareSesionesEnTormenta` (más de 5 en 5 min) |
 | `unimar_sessions_login_failures_total{session_name, session_reason}` (nueva, D-047) | Métrica | Inicios de sesión fallidos (LO-01 rechaza, no responde, no trae token o está en enfriamiento). Antes no se contaba | — |
 | Registro de error «LOGAWARE rechazó las credenciales de LGW-ORT-06 en LO-01 … no se intenta otro inicio de sesión hasta …» | Log | Rechazo de credenciales: empieza el enfriamiento (`Session:RejectedLoginCooldown`). Una línea por rechazo, sin usuario ni compañía | — (ver 4.4) |
@@ -265,7 +265,7 @@ Si la orden vuelve a quedar huérfana tras la reentrega, el motivo es de infraes
 
 ### 4.6 LOGAWARE aceptó sin número de ORT
 
-Es lo **esperado**: el contrato documentado de ORT-06 (Swagger de test-api) responde solo `{"isSuccess": true}`. La orden se publica como aceptada con la ORT nula (SIL la admite), el contador `xms_orders_accepted_without_number_total` sube y `XmsLogawareAceptoSinNumeroDeOrt` salta como **informativa**: no requiere acción. Si hace falta el n.° de ORT, se confirma en el TMS (o por la conciliación por ORT-03, fuera de alcance de este adaptador). Si LOGAWARE empieza a devolverlo, XMS lo lee de `data.numero` y el contador deja de subir.
+Es lo **esperado** por ahora: el Swagger de test-api documenta solo `{"isSuccess": true}` y, aunque en UNITST LOGAWARE devolvió el número en la raíz como `ortNumero`, XMS todavía no lee ese campo. La orden se publica como aceptada con la ORT nula (SIL la admite), el contador `xms_orders_accepted_without_number_total` sube y `XmsLogawareAceptoSinNumeroDeOrt` salta como **informativa**: no requiere acción. Si hace falta el n.° de ORT, se confirma en el TMS (o por la conciliación por ORT-03, fuera de alcance de este adaptador). El contador dejará de subir cuando XMS lea `ortNumero`.
 
 ### 4.7 El límite de llamadas a LOGAWARE se agota o LOGAWARE responde 429
 
@@ -327,6 +327,7 @@ El escenario de cada orden lo elige su `erpCodigo` (`SIM-REJECT-…`, `SIM-PLANN
 
 | Versión | Fecha | Autor | Cambios |
 | :--- | :--- | :--- | :--- |
+| 0.17.0 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | `ContainerSpecs` con el peso del lleno y del vacío (`EmptyWeightKg`) por tipo; la aceptación sin número se explica porque XMS todavía no lee `ortNumero` |
 | 0.16.0 | 2026-12-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Contacto por omisión de ORT-06 (`DefaultContact:*`, variables `Xms__Adapters__LGW-ORT-06__DefaultContact__Mail`, `__Name` y `__Mobile`): LOGAWARE rechazó un alta sin `contactoMail` en la prueba real contra UNITST |
 | 0.15.0 | 2026-12-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Contrato real de LOGAWARE (Swagger de test-api y prueba en vivo): `LoginUrl` y `XMS_LGW_COMPANY` para encender, `BaseUrl` con el prefijo `/test-api`, rutas del Swagger, token JWT de 30 minutos, enfriamiento `Session:RejectedLoginCooldown` con el **aviso de bloqueo de la cuenta**, guarda de arranque con `LoginUrl` y `CompanyCodeRef`, sin `TokenPlacement`, y la aceptación sin número como lo esperado con su alerta informativa |
 | 0.14.0 | 2026-12-10 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Mapeo de cliente y transportista en XMS (D-061): tablas `[xms_lgw_ort06].[Sil_Logaware_Clientes]` y `[Sil_Logaware_Transportistas]` (las carga el negocio, por código SIL o RUC; sin fila vigente la orden se rechaza con `ort06.homologation.missing`), comprobación del transportista por PRO-01 (`LGW-PRO-01`, `CarrierCacheTtl`, rechazo `ort06.carrier.not_found`) y hasta 5 llamadas por orden |

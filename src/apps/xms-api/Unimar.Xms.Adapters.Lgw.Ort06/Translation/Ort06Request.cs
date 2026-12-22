@@ -197,7 +197,7 @@ public sealed record Ort06Budget
 /// <summary>Línea de carga de la orden.</summary>
 public sealed record Ort06Cargo
 {
-    /// <summary>Nombre: «Contenedor {tipo y clase ISO}» (sin «Lleno» ni «Vacío», D-052).</summary>
+    /// <summary>Nombre: «Contenedor {tipo y clase ISO} Vacio» o «… Lleno», el mismo con que lo reparten los tramos (STRING 60).</summary>
     [JsonPropertyName("nombre")]
     public required string Name { get; init; }
 
@@ -222,10 +222,10 @@ public sealed record Ort06Cargo
     public required decimal Volume { get; init; }
 }
 
-/// <summary>Línea de carga de un tramo.</summary>
+/// <summary>Línea de carga de un tramo: LOGAWARE la empareja por nombre con la de la orden y exige que las sumas coincidan.</summary>
 public sealed record Ort06LegCargo
 {
-    /// <summary>Nombre.</summary>
+    /// <summary>Nombre: «Contenedor {tipo y clase ISO} Vacio» o «… Lleno» (STRING 60).</summary>
     [JsonPropertyName("nombre")]
     public required string Name { get; init; }
 

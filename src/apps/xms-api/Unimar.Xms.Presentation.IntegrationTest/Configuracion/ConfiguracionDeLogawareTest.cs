@@ -39,6 +39,7 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
                 40HC:
                   NominalVolumeM3: 76.3
                   EstimatedWeightKg: 21000
+                  EmptyWeightKg: 3900
         """;
 
     private readonly string _directory = Directory.CreateTempSubdirectory("xms-lgw-").FullName;
@@ -101,13 +102,42 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         options.Defaults.Priority.Should().Be("BAJA");
         options.Endpoints.TransportOrder.Should().Be("/api/TransportOrder/TransportOrder-06");
         options.SpecOf("40rh")!.NominalVolumeM3.Should().Be(67.3m, "sin distinguir mayúsculas");
-        foreach (var iso in new[] { "20DV", "40DV", "40RF" })
+        foreach (var iso in new[] { "20DV", "20HC", "20RF", "20RH", "40DV", "40HC", "40RF", "40RH" })
         {
             options.SpecOf(iso).Should().NotBeNull($"SIL manda {iso} (tamaño + tipo, D-056): sin ficha la orden se rechaza por peso");
         }
-        options.SpecOf("40RH")!.EstimatedWeightKg.Should().Be(22000m, "D-056: SIL no trae el peso y lo estima R-05 por tipo (propuesta)");
         options.Defaults.EmptyPickupLead.Should().Be(TimeSpan.FromHours(4), "D-056: retiro del vacío estimado desde el llenado (propuesta)");
         options.Defaults.PortEntryLead.Should().Be(TimeSpan.FromHours(6), "D-056: ingreso a puerto estimado desde el llenado (propuesta)");
+    }
+
+    [Theory]
+    [InlineData("40DV", 3800, 28700)]
+    [InlineData("40GP", 3800, 28700)]   // supuesto: el mismo seco estándar que 40DV
+    [InlineData("40HC", 4000, 28600)]
+    [InlineData("40RH", 4800, 29000)]
+    [InlineData("40RF", 4800, 29000)]
+    [InlineData("20DV", 2300, 28200)]
+    [InlineData("20GP", 2300, 28200)]   // supuesto: el mismo seco estándar que 20DV
+    [InlineData("20HC", 2500, 28200)]
+    [InlineData("20RF", 3100, 27500)]
+    [InlineData("20RH", 3100, 27500)]
+    public void El_archivo_trae_por_contenedor_la_tara_y_la_carga_maxima_que_dio_el_negocio(string iso, int empty, int full)
+    {
+        var spec = Bind(Shipped()).SpecOf(iso);
+
+        spec.Should().NotBeNull();
+        spec!.EmptyWeightKg.Should().Be(empty);
+        spec.EstimatedWeightKg.Should().Be(full, "SIL no trae el peso (D-056): es la carga máxima, sin sumar la tara");
+    }
+
+    [Fact]
+    public void Los_diez_tipos_del_archivo_tienen_peso_de_vacio_y_volumen_nominal()
+    {
+        var options = Bind(Shipped());
+
+        options.ContainerSpecs.Should().HaveCount(10).And.OnlyContain(spec => spec.Value.EmptyWeightKg != null);
+        options.SpecOf("20RF")!.NominalVolumeM3.Should().Be(28.3m).And.Be(options.SpecOf("20RH")!.NominalVolumeM3);
+        options.SpecOf("20HC")!.NominalVolumeM3.Should().Be(37.4m, "supuesto: medidas internas estándar, 5.898 × 2.352 × 2.698 m");
     }
 
     [Fact]
@@ -130,6 +160,7 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         options.RateLimit.DefaultPause.Should().Be(TimeSpan.FromSeconds(20));
         options.RateLimit.MaxPause.Should().Be(TimeSpan.FromMinutes(2));
         options.SpecOf("40HC")!.EstimatedWeightKg.Should().Be(21000m);
+        options.SpecOf("40HC")!.EmptyWeightKg.Should().Be(3900m, "el peso del vacío se define solo con configuración");
         options.Problems().Should().BeEmpty();
     }
 

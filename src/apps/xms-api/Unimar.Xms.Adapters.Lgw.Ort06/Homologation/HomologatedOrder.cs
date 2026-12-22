@@ -12,8 +12,9 @@ public sealed record CodeName(string Code, string Name);
 /// <param name="IsoType">Tipo y clase de contenedor (código ISO).</param>
 /// <param name="Quantity">Cantidad de contenedores.</param>
 /// <param name="WeightKg">Peso de la línea en kg.</param>
-/// <param name="VolumeM3">Volumen de la línea en m³.</param>
-public sealed record CargoLine(string IsoType, int Quantity, decimal WeightKg, decimal VolumeM3);
+/// <param name="VolumeM3">Volumen de la línea en m³; el mismo vacío que lleno.</param>
+/// <param name="EmptyWeightKg">Peso de la línea en kg con los contenedores vacíos; el mismo que lleno si no hay peso de vacío configurado.</param>
+public sealed record CargoLine(string IsoType, int Quantity, decimal WeightKg, decimal VolumeM3, decimal EmptyWeightKg);
 
 /// <summary>Una ventana horaria: inicio y fin como instantes.</summary>
 /// <param name="Start">Inicio.</param>

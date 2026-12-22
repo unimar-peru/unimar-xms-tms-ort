@@ -91,24 +91,21 @@ public sealed class TranslatorAndContractTest
     }
 
     [Fact]
-    public async Task Hay_una_linea_de_carga_por_tipo_y_clase_de_contenedor_sin_lleno_ni_vacio_repetida_en_cada_tramo()
+    public async Task La_cabecera_lleva_la_carga_vacia_del_tramo_1_y_la_llena_del_tramo_2_por_tipo_de_contenedor()
     {
         var header = Header(await TranslatedAsync());
 
         var cargo = header["cargas"]!.AsArray();
-        cargo.Select(c => c!["nombre"]!.GetValue<string>()).Should().Equal("Contenedor 40RH", "Contenedor 20GP");
+        cargo.Select(c => c!["nombre"]!.GetValue<string>()).Should().Equal(
+            "Contenedor 40RH Vacio", "Contenedor 20GP Vacio", "Contenedor 40RH Lleno", "Contenedor 20GP Lleno");
         cargo.Should().OnlyContain(c => c!["dctoRef"]!.GetValue<string>() == "BKG 123456", "F-044: la carga lleva el N.° de booking");
         cargo.Should().OnlyContain(c => c!["undCantidadNombre"]!.GetValue<string>() == "Contenedor");
         cargo[0]!["cantidad"]!.GetValue<int>().Should().Be(2);
         cargo[0]!["peso"]!.GetValue<decimal>().Should().Be(52000.5m);
         cargo[0]!["volumen"]!.GetValue<decimal>().Should().Be(134.6m);
         var plan = header["planes"]!.AsArray();
-        foreach (var leg in plan)
-        {
-            leg!["cargas"]!.AsArray().Select(c => c!.ToJsonString()).Should().Equal(
-                cargo.Select(c => new JsonObject { ["nombre"] = c!["nombre"]!.DeepClone(), ["cantidad"] = c["cantidad"]!.DeepClone(), ["peso"] = c["peso"]!.DeepClone(), ["volumen"] = c["volumen"]!.DeepClone() }.ToJsonString()),
-                "la misma carga que la cabecera en cada tramo");
-        }
+        plan[0]!["cargas"]!.AsArray().Select(c => c!["nombre"]!.GetValue<string>()).Should().Equal("Contenedor 40RH Vacio", "Contenedor 20GP Vacio");
+        plan[1]!["cargas"]!.AsArray().Select(c => c!["nombre"]!.GetValue<string>()).Should().Equal("Contenedor 40RH Lleno", "Contenedor 20GP Lleno");
     }
 
     [Fact]

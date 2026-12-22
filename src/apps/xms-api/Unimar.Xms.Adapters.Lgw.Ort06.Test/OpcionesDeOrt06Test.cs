@@ -31,6 +31,8 @@ public sealed class OpcionesDeOrt06Test
         { "ContainerSpecs:BAD", o => o.ContainerSpecs["BAD"] = new ContainerSpec { NominalVolumeM3 = 1_000_000m } },
         { "ContainerSpecs:BAD", o => o.ContainerSpecs["BAD"] = new ContainerSpec { NominalVolumeM3 = 10m, EstimatedWeightKg = 0m } },
         { "ContainerSpecs:BAD", o => o.ContainerSpecs["BAD"] = new ContainerSpec { NominalVolumeM3 = 10m, EstimatedWeightKg = 10_000_000_000m } },
+        { "ContainerSpecs:BAD: EmptyWeightKg", o => o.ContainerSpecs["BAD"] = new ContainerSpec { NominalVolumeM3 = 10m, EmptyWeightKg = 0m } },
+        { "ContainerSpecs:BAD: EmptyWeightKg", o => o.ContainerSpecs["BAD"] = new ContainerSpec { NominalVolumeM3 = 10m, EmptyWeightKg = 10_000_000_000m } },
         { "ContainerSpecs:BAD", o => o.ContainerSpecs["BAD"] = null! },
     };
 
@@ -57,7 +59,7 @@ public sealed class OpcionesDeOrt06Test
             o.WindowTolerance = TimeSpan.FromDays(1);
             o.Defaults.Priority = "media";
             o.Defaults.CargoValue = 999_999_999.99m;
-            o.ContainerSpecs["EDGE"] = new ContainerSpec { NominalVolumeM3 = 999_999.99m, EstimatedWeightKg = 9_999_999_999.99m };
+            o.ContainerSpecs["EDGE"] = new ContainerSpec { NominalVolumeM3 = 999_999.99m, EstimatedWeightKg = 9_999_999_999.99m, EmptyWeightKg = 9_999_999_999.99m };
         });
 
         options.Problems().Should().BeEmpty();

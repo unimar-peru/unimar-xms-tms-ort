@@ -161,8 +161,8 @@ public sealed class HomologatorTest
         var order = await HomologateAsync();
 
         order.Lines.Should().HaveCount(2);
-        order.Lines[0].Should().Be(new CargoLine("40RH", 2, 52000.5m, 134.6m));
-        order.Lines[1].Should().Be(new CargoLine("20GP", 1, 18000m, 33.2m), "peso estimado de la tabla y capacidad nominal del tipo (R-05)");
+        order.Lines[0].Should().Be(new CargoLine("40RH", 2, 52000.5m, 134.6m, 52000.5m));
+        order.Lines[1].Should().Be(new CargoLine("20GP", 1, 18000m, 33.2m, 18000m), "peso estimado de la tabla y capacidad nominal del tipo (R-05)");
         order.WeightEstimated.Should().BeTrue();
     }
 

@@ -162,7 +162,7 @@ public sealed class ServiceOrderSentReaderTest
         // El RUC del ejemplo (20512345678) no cumple el dígito verificador de R-09, pero ya no se valida: es la llave del mapeo, y el RUC
         // que viaja sale de la tabla de XMS (D-061).
         var photo = Fixture();
-        var result = new Ort06Validator(Samples.Options(o => o.ContainerSpecs["40RH"] = new ContainerSpec { NominalVolumeM3 = 67.3m, EstimatedWeightKg = 22000m }))
+        var result = new Ort06Validator(Samples.Options(o => o.ContainerSpecs["40RH"] = new ContainerSpec { NominalVolumeM3 = 67.3m, EstimatedWeightKg = 29000m }))
             .Validate(Samples.Request(photo, erp: "OS-00012-01-03"));
 
         result.IsSuccess.Should().BeTrue(result.IsFailure ? result.Error.Message : string.Empty);

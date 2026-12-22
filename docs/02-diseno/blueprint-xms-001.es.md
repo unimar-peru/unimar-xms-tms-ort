@@ -3,7 +3,7 @@
 <p align="right">
   <img src="https://img.shields.io/badge/UNIMAR%20S.A.-Operador_Log%C3%ADstico_Aduanero-0f3e67?style=for-the-badge&logoColor=white" alt="Unimar S.A.">
   <img src="https://img.shields.io/badge/Estado-Borrador-825500?style=flat-square" alt="Estado">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.2.8-042139?style=flat-square" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.2.9-042139?style=flat-square" alt="Versión">
   <img src="https://img.shields.io/badge/Plantilla-plantilla--blueprint--arquitectura%200.1.0-003c6b?style=flat-square" alt="Plantilla">
 </p>
 
@@ -569,8 +569,8 @@ El contrato completo (95 campos, tipos, longitudes, obligatoriedad, origen en SI
 | R-01 Identidad | `erpCodigo` = N.° de solicitud, máximo 20 caracteres, nunca se reutiliza; reenviar actualiza, un código nuevo crea | `ErpCodigo`, `Ort06Translator` |
 | R-02 Acción | Alta o cambio antes de planificar: reenvío completo con el mismo código; anulación: evento «C»; si la orden ya está planificada, LOGAWARE rechaza y **no se reintenta** (la «tarea para el Coordinador» del Excel contradice D-019: TN-XMS-04) | `Strategy` de acción, `IErrorClassifier` |
 | R-03 Tramos | SIL no define planes: XMS arma **siempre** dos tramos (tramo 1: depósito temporal → lugar de llenado; tramo 2: lugar de llenado → puerto de embarque con su institución portuaria). La plantilla la elige `Unimar.Shells.Net.Factory` por el modelo homologado de la orden (tipo de operación y clase de carga) y el traductor exige exactamente una: cero es un rechazo previo `ort06.operation.unsupported`, más de una es una falla de configuración. Hoy: `EXPO` con contenedores → `ExportFclTemplate` (D-052, propuesta) | `RouteTemplateSelector`, `Ort06RouteRules`, `IRouteTemplate` |
-| R-04 Líneas de carga | **Actualizada (D-052, G-023):** los contenedores a mover manifestados en la OTR, una línea por tipo y clase de contenedor, sin distinguir «Lleno» de «Vacío», la misma en `carga[]` y en cada `plan[].cargas[]`; es común a toda plantilla | `CargoLines` |
-| R-05 Peso y volumen | Mayores que cero; peso estimado y volumen por tipo de contenedor si falta el declarado, con marca «Peso estimado» (dónde se aplica, TN-XMS-05) | Especificación, valor por defecto |
+| R-04 Líneas de carga | **Actualizada (D-069):** los contenedores a mover manifestados en la OTR, una línea por tipo y clase de contenedor en cada tramo: «Contenedor {ISO} Vacio» en el tramo 1 y «Contenedor {ISO} Lleno» en el tramo 2. `cargas[]` es la suma por nombre de `planes[].cargas[]`, porque LOGAWARE rechaza la orden si no cuadra ([contrato](./contrato-lgw-ort06-xms-001.es.md), discrepancia 20) | `CargoLines` |
+| R-05 Peso y volumen | Mayores que cero; peso estimado del lleno y volumen por tipo de contenedor si falta el declarado, y peso del vacío por tipo, con marca «Peso estimado» (dónde se aplica, TN-XMS-05) | Especificación, valor por defecto |
 | R-06 Fechas | Hora local de Lima sin zona, dos formatos según el campo (B-18); coherencia retiro < llenado < ingreso a puerto ≤ cut-off; tolerancia de ventana configurable (60 minutos por defecto, propuesta) | Especificación, conversión de huso |
 | R-07 Ubicaciones | Equivalencia obligatoria; siempre el mismo nombre y la misma dirección exactos, con UBIGEO, latitud y longitud | `ILocationDirectory`, `location_detail` |
 | R-08 Catálogos | Tipo de servicio, categoría y tipo de carga, unidad y centro de costo por tabla; sin equivalencia no se envía (la única defensa contra duplicados, B-17) | `IEquivalenceCatalog` |
@@ -1000,6 +1000,7 @@ Los 15 RF-XMS tienen componente; los 25 CA-XMS tienen paso asignado en el plan. 
 | 0.2.6 | 2026-11-19 | aarroyo, con el agente `unimar-dev-backend-dotnet` | XMS adopta `Unimar.Shells.Net.Aop` (D-043): el registro de cada paso pasa a `LoggerAspect` por proxy; medición, marca de etapa y circuit breaker siguen como comportamientos propios, declarados como desviación temporal; retira D-024 |
 | 0.2.7 | 2026-11-20 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Aop 1.1.0 (D-044): el registro usa el `SerilogLogger` de la shell, la etapa y las métricas pasan a `[StageAspect]` y `AopMetrics`; `TelemetryBehavior` conserva solo el span con el adaptador (G-013) |
 | 0.2.8 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | R-03 y R-04 con los dos tramos de siempre y la carga sin «Lleno»/«Vacío»; la plantilla de tramos se elige con `Unimar.Shells.Net.Factory` (D-052, propuesta; G-022 a G-028) |
+| 0.2.9 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | R-04 y R-05: contenedor vacío en el tramo 1, lleno en el tramo 2, `cargas[]` como suma de los tramos y peso del vacío por tipo (D-069, D-070) |
 
 > **No es opcional (S-13).** Un artefacto sin historial no puede decir cuándo cambió ni quién lo cambió.
 

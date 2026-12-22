@@ -351,7 +351,26 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         header.GetProperty("planes").GetArrayLength().Should().Be(2, "XMS arma siempre dos tramos");
         header.GetProperty("planes")[0].GetProperty("localRecojoNombre").GetString().Should().Be("DEPOSITO TEMPORAL CALLAO");
         header.GetProperty("planes")[1].GetProperty("localEntregaNombre").GetString().Should().Be("TERMINAL APM CALLAO");
-        header.GetProperty("cargas")[0].GetProperty("nombre").GetString().Should().Be("Contenedor 40GP", "D-056: sin tipo reefer, la carga es seca");
+        header.GetProperty("cargas").EnumerateArray().Select(c => c.GetProperty("nombre").GetString()).Should().Equal(
+            ["Contenedor 40GP Vacio", "Contenedor 40GP Lleno"], "el tramo 1 lleva el vacío y el 2 el lleno; sin tipo reefer, la carga es seca (D-056)");
+    }
+
+    [Fact]
+    public async Task Una_orden_20RF_se_acepta_con_los_pesos_y_el_volumen_del_archivo_que_viaja_con_el_host()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        var data = LogawareSeeds.Data(d => d["contenedores"] = new JsonArray(new JsonObject { ["tipoIso"] = "20RF", ["cantidad"] = 2 }));
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, data)));
+        await ResultAsync(order);
+
+        var body = broker.Simulator.State.LastBodyOf(erp);
+
+        body.Should().NotBeNull("sin ficha para 20RF la orden se rechaza antes de llamar a LOGAWARE");
+        JsonDocument.Parse(body!).RootElement.GetProperty("cargas").EnumerateArray()
+            .Select(c => (c.GetProperty("nombre").GetString(), c.GetProperty("cantidad").GetInt32(), c.GetProperty("peso").GetDecimal(), c.GetProperty("volumen").GetDecimal()))
+            .Should().Equal(("Contenedor 20RF Vacio", 2, 6200m, 56.6m), ("Contenedor 20RF Lleno", 2, 55000m, 56.6m));
     }
 
     [Fact]
@@ -474,7 +493,36 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         body.GetProperty("reason").GetString().Should().Contain("rechazo de negocio simulado");
         broker.Simulator.State.CallsOf(erp).Should().Be(1, "CA-XMS-017: sin reintento");
         broker.ReadUntilEnd(LogawareBrokerEnvironment.LogawareDeadLetterTopic, order).Should().BeEmpty();
+        var rejected = MovementsOf(erp).Should().Contain(e => Property(e, "MovementKind") == "Orden rechazada por LOGAWARE").Subject;
+        Property(rejected, "MovementDetail").Should().Contain("rechazo de negocio simulado", "el motivo de LOGAWARE entra saneado en el log")
+            .And.Contain("RUC ***").And.NotContain("20100412447", "el RUC que cita el tercero se tapa de punta a punta");
     }
+
+    [Fact]
+    public async Task Sin_localizador_de_SIL_las_lineas_de_movimiento_llevan_el_transactionId_acunado_que_vuelve_en_el_acuse()
+    {
+        Require();
+        var order = LogawareSeeds.NewOrderId();
+        var erp = LogawareSeeds.Erp("ACC");
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, 1));
+
+        var ack = await ResultAsync(order);
+
+        var transaction = Header(ack, "unimar.transaction.id");
+        transaction.Should().MatchRegex("^TX-[0-9]{4}-[0-9A-Z]{8}$", "SIL no lo manda: XMS acuña uno al consumir (ADR-0249)");
+        var lines = MovementsOf(erp);
+        lines.Select(e => Property(e, "MovementKind")).Should().Equal("Orden recibida de SIL", "Orden aceptada por LOGAWARE");
+        lines.Should().OnlyContain(e => e.Level == LogEventLevel.Information);
+        lines.Should().OnlyContain(e => Property(e, "transactionId") == transaction, "ADR-0096 §2.1: el mismo localizador en el log y en el acuse");
+        (await CorrelationAsync(order)).TransactionId.Value.Should().Be(transaction);
+    }
+
+    private List<LogEvent> MovementsOf(string code) =>
+        [.. broker.Host!.Sink.Events.Where(e =>
+            e.MessageTemplate.Text.StartsWith("Movimiento ·", StringComparison.Ordinal) && e.RenderMessage().Contains(code, StringComparison.Ordinal))];
+
+    private static string? Property(LogEvent evento, string name) =>
+        evento.Properties.TryGetValue(name, out var value) ? (value as ScalarValue)?.Value?.ToString() : null;
 
     [Fact]
     public async Task Un_cambio_sobre_una_orden_ya_planificada_se_rechaza_sin_reintento()

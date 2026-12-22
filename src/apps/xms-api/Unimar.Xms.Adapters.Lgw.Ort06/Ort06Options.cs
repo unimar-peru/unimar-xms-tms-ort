@@ -9,8 +9,18 @@ public sealed class ContainerSpec
     /// <summary>Volumen nominal en m³ (NUMERIC 8,2), mayor que cero.</summary>
     public decimal NominalVolumeM3 { get; set; }
 
-    /// <summary>Peso estimado por contenedor en kg (NUMERIC 12,2), mayor que cero; vacío si no se estima.</summary>
+    /// <summary>
+    /// Peso del contenedor <b>lleno</b> que se informa en el tramo que lo lleva a puerto, en kg por contenedor (NUMERIC 12,2), mayor que
+    /// cero; sin valor si no se estima. Es la carga máxima del tipo (payload), <b>sin sumar la tara</b>, y viaja tal cual. Solo se usa si la
+    /// orden no declara el peso.
+    /// </summary>
     public decimal? EstimatedWeightKg { get; set; }
+
+    /// <summary>
+    /// Peso del contenedor <b>vacío</b> (la tara) que se informa en el tramo que lo lleva al lugar de llenado, en kg por contenedor
+    /// (NUMERIC 12,2), mayor que cero. No se suma a <see cref="EstimatedWeightKg"/>. Sin valor, el vacío viaja con el peso del lleno.
+    /// </summary>
+    public decimal? EmptyWeightKg { get; set; }
 }
 
 /// <summary>Valores por omisión de lo que ORT-06 exige y SIL no tiene (R-16, RF-ORT-011). Todos son <b>propuesta</b> por validar con LogAware y el negocio.</summary>
@@ -212,6 +222,7 @@ internal static class Ort06OptionProblems
         null => "falta la ficha.",
         { NominalVolumeM3: <= 0 or > Validation.Ort06Limits.Volume } => "NominalVolumeM3 debe ser mayor que cero y caber en NUMERIC(8,2).",
         { EstimatedWeightKg: <= 0 or > Validation.Ort06Limits.Weight } => "EstimatedWeightKg, si se informa, debe ser mayor que cero y caber en NUMERIC(12,2).",
+        { EmptyWeightKg: <= 0 or > Validation.Ort06Limits.Weight } => "EmptyWeightKg, si se informa, debe ser mayor que cero y caber en NUMERIC(12,2).",
         _ => null,
     };
 }

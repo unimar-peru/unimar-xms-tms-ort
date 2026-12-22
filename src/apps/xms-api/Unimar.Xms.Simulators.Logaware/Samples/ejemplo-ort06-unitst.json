@@ -17,7 +17,8 @@
   "fechaInicioReq": "2026-12-21T08:00:00",
   "fechaFinReq": "2026-12-21T18:00:00",
   "cargas": [
-    { "nombre": "Contenedor 40RH", "dctoRef": "BKG-UNITST-0001", "undCantidadNombre": "Unidades", "cantidad": 1, "peso": 22000, "volumen": 67.3 }
+    { "nombre": "Contenedor 40RH Vacio", "dctoRef": "BKG-UNITST-0001", "undCantidadNombre": "Unidades", "cantidad": 1, "peso": 4800, "volumen": 67.3 },
+    { "nombre": "Contenedor 40RH Lleno", "dctoRef": "BKG-UNITST-0001", "undCantidadNombre": "Unidades", "cantidad": 1, "peso": 29000, "volumen": 67.3 }
   ],
   "localRecojos": [
     { "localRecojoNombre": "DPW", "localRecojoDireccion": "Av. Manco Cápac 113, Callao", "localRecojoUbigeo": "070101", "localRecojoLatitud": "0.0", "localRecojoLongitud": "0.0", "ventanaHorariaInicio": "2026-12-21T08:00", "ventanaHorariaFin": "2026-12-21T09:00" },
@@ -31,12 +32,12 @@
     {
       "localRecojoNombre": "DPW", "localRecojoVentanaHorariaInicio": "2026-12-21T08:00", "localRecojoVentanaHorariaFin": "2026-12-21T09:00",
       "localEntregaNombre": "PLANTA CHINCHA", "localEntregaVentanaHorariaInicio": "2026-12-21T13:00:00", "localEntregaVentanaHorariaFin": "2026-12-21T14:00:00",
-      "cargas": [ { "nombre": "Contenedor 40RH", "cantidad": 1, "peso": 22000, "volumen": 67.3 } ]
+      "cargas": [ { "nombre": "Contenedor 40RH Vacio", "cantidad": 1, "peso": 4800, "volumen": 67.3 } ]
     },
     {
       "localRecojoNombre": "PLANTA CHINCHA", "localRecojoVentanaHorariaInicio": "2026-12-21T13:00", "localRecojoVentanaHorariaFin": "2026-12-21T14:00",
       "localEntregaNombre": "DPW", "localEntregaVentanaHorariaInicio": "2026-12-21T17:00:00", "localEntregaVentanaHorariaFin": "2026-12-21T18:00:00",
-      "cargas": [ { "nombre": "Contenedor 40RH", "cantidad": 1, "peso": 22000, "volumen": 67.3 } ]
+      "cargas": [ { "nombre": "Contenedor 40RH Lleno", "cantidad": 1, "peso": 29000, "volumen": 67.3 } ]
     }
   ]
 }

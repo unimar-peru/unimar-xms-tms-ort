@@ -3,8 +3,9 @@ using Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Translation;
 
 /// <summary>
-/// Arma la orden plana de ORT-06 con lo <b>común</b> a toda plantilla: identidad, referencias, catálogos, carga, presupuesto y campos
-/// nuevos de la v0.2 (D-052). Los recojos, las entregas y los planes los aporta la plantilla de tramos (<see cref="RouteLayout"/>).
+/// Arma la orden plana de ORT-06 con lo <b>común</b> a toda plantilla: identidad, referencias, catálogos, presupuesto y campos
+/// nuevos de la v0.2 (D-052). Los recojos, las entregas y los planes los aporta la plantilla de tramos (<see cref="RouteLayout"/>), y
+/// <c>cargas[]</c> es la suma de lo que esos planes reparten (<see cref="CargoLines.ForHeader"/>).
 /// <c>paquetes[]</c> no se envía (G-024); lo «No soportado» sin valor por defecto en el seguimiento se omite.
 /// </summary>
 public static class Ort06OrderMapper
@@ -36,7 +37,7 @@ public static class Ort06OrderMapper
             RequestedEnd = LimaTime.Seconds(order.Windows.PortEntry.End),
             Notes = order.Notes,
             Budget = order.Budget is { IsEmpty: false } budget ? [budget] : null,
-            Cargo = CargoLines.ForHeader(order),
+            Cargo = CargoLines.ForHeader(order, layout.Plan),
             Pickups = layout.Pickups,
             Deliveries = layout.Deliveries,
             Plan = layout.Plan,

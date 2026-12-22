@@ -97,9 +97,12 @@ public static class HomologatedOrderBuilder
             var quantity = line.Quantity!.Value;
             var weight = line.WeightKg ?? spec!.EstimatedWeightKg!.Value * quantity;
             var volume = line.VolumeM3 ?? spec!.NominalVolumeM3 * quantity;
-            return (new CargoLine(iso, quantity, Math.Round(weight, Decimals, MidpointRounding.AwayFromZero), Math.Round(volume, Decimals, MidpointRounding.AwayFromZero)), line.WeightKg is null);
+            var emptyWeight = spec?.EmptyWeightKg * quantity ?? weight;
+            return (new CargoLine(iso, quantity, Rounded(weight), Rounded(volume), Rounded(emptyWeight)), line.WeightKg is null);
         }),
     ];
+
+    private static decimal Rounded(decimal value) => Math.Round(value, Decimals, MidpointRounding.AwayFromZero);
 
     // El contacto de la orden, normalizado; si no trae ningún dato, null para que entre el contacto por omisión.
     private static Ort06Contact? Contact(Ort06Contact? contact)
