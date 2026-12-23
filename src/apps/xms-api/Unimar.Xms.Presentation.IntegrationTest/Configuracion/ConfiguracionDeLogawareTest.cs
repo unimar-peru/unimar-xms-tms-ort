@@ -35,6 +35,10 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
                 MaxPause: "00:02:00"
               Defaults:
                 Priority: MEDIA
+              CustomsOffices:
+                PEPAI: 046
+              CustomsRegimes:
+                EXPO: 40
               ContainerSpecs:
                 40HC:
                   NominalVolumeM3: 76.3
@@ -110,6 +114,40 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         options.Defaults.PortEntryLead.Should().Be(TimeSpan.FromHours(6), "D-056: ingreso a puerto estimado desde el llenado (propuesta)");
     }
 
+    [Fact]
+    public void El_archivo_trae_la_aduana_de_los_dos_puertos_de_embarque_y_el_regimen_de_la_exportacion()
+    {
+        var options = Bind(Shipped());
+
+        options.CustomsOffices.Should().BeEquivalentTo(new Dictionary<string, string> { ["PECLL"] = "118", ["PEPAI"] = "046" });
+        options.CustomsRegimes.Should().BeEquivalentTo(new Dictionary<string, string> { ["EXPO"] = "40" });
+    }
+
+    [Fact]
+    public void El_entorno_puede_anadir_la_aduana_de_otro_puerto()
+    {
+        var options = Bind(new ConfigurationBuilder()
+            .AddXmsAdapterFiles(Path.Combine(AppContext.BaseDirectory, "config", "adapters"))
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Xms:Adapters:LGW-ORT-06:CustomsOffices:XXTST"] = "999" })
+            .Build());
+
+        options.CustomsOfficeOf("xxtst").Should().Be("999");
+        options.CustomsOfficeOf("PECLL").Should().Be("118");
+    }
+
+    [Fact]
+    public void El_archivo_envia_la_aduana_y_el_regimen_una_sola_vez_y_el_entorno_puede_anadir_otro_dato()
+    {
+        var added = new ConfigurationBuilder()
+            .AddXmsAdapterFiles(Path.Combine(AppContext.BaseDirectory, "config", "adapters"))
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Xms:Adapters:LGW-ORT-06:AdditionalData:2"] = "dato03" })
+            .Build();
+
+        Bind(Shipped()).AdditionalDataToSend.Should().Equal("dato01", "dato02");
+        Bind(added).AdditionalDataToSend.Should().Equal("dato01", "dato02", "dato03");
+        new Ort06Options().AdditionalDataToSend.Should().Equal("dato01", "dato02");
+    }
+
     [Theory]
     [InlineData("40DV", 3800, 28700)]
     [InlineData("40GP", 3800, 28700)]   // supuesto: el mismo seco estándar que 40DV
@@ -160,6 +198,8 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         options.RateLimit.DefaultPause.Should().Be(TimeSpan.FromSeconds(20));
         options.RateLimit.MaxPause.Should().Be(TimeSpan.FromMinutes(2));
         options.SpecOf("40HC")!.EstimatedWeightKg.Should().Be(21000m);
+        options.CustomsOfficeOf("PEPAI").Should().Be("046", "es texto: el cero se conserva aunque el YAML no lleve comillas");
+        options.CustomsRegimeOf("EXPO").Should().Be("40");
         options.SpecOf("40HC")!.EmptyWeightKg.Should().Be(3900m, "el peso del vacío se define solo con configuración");
         options.Problems().Should().BeEmpty();
     }

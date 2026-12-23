@@ -19,6 +19,8 @@ public static class Ort06Specifications
     /// <summary>Campo del transportista terrestre en los rechazos: su código SIL o, de respaldo, su RUC de SIL (D-061).</summary>
     public const string CarrierField = "transportista";
 
+    private const string PortOfLoadingField = "maritimo.pol";
+
     /// <summary>La especificación completa de la acción pedida.</summary>
     public static Specification<Ort06Candidate> For(OrderAction action) => action == OrderAction.Cancel ? Cancellation : Upsert;
 
@@ -30,6 +32,7 @@ public static class Ort06Specifications
         .And(Customer)
         .And(Carrier)
         .And(Operation)
+        .And(Customs)
         .And(Catalogs)
         .And(Texts)
         .And(Refrigeration)
@@ -101,6 +104,30 @@ public static class Ort06Specifications
         return !hasCargo || RoutePredicates.IsSupported(profile) ? [] : [RouteTemplateSelector.Unsupported(profile)];
     });
 
+    // Como un tipo de contenedor sin ficha: LOGAWARE rechaza la orden sin su aduana, así que se rechaza aquí, sin gastar la llamada y
+    // diciendo qué falta configurar. Una operación que ninguna plantilla atiende ya la rechaza la regla anterior.
+    private static Specification<Ort06Candidate> Customs => Specification<Ort06Candidate>.From(candidate =>
+    {
+        var (data, options) = (candidate.Data, candidate.Options);
+        var port = data.Maritime?.PortOfLoading;
+        var errors = new List<Error>();
+        if (options.AdditionalDataToSend.Contains(AdditionalDataKeys.CustomsOffice) && options.CustomsOfficeOf(port) is null)
+        {
+            errors.Add(string.IsNullOrWhiteSpace(port)
+                ? new Error("ort06.field.required", "Falta el puerto de embarque: de él sale el código de aduana.", PortOfLoadingField)
+                : new Error("ort06.customs.office.missing", $"No hay código de aduana configurado para el puerto de embarque «{QuotedValue.Of(port)}».", PortOfLoadingField));
+        }
+
+        if (options.AdditionalDataToSend.Contains(AdditionalDataKeys.CustomsRegime)
+            && RoutePredicates.IsSupported(HomologatedOrderBuilder.ProfileOf(data))
+            && options.CustomsRegimeOf(data.OperationType) is null)
+        {
+            errors.Add(new Error("ort06.customs.regime.missing", $"No hay régimen aduanero configurado para el tipo de operación «{QuotedValue.Of(data.OperationType)}».", "tipoOperacion"));
+        }
+
+        return errors;
+    });
+
     // Solo aplica con carga refrigerada: una temperatura que no es número no se manda en `temperatura` ni se descarta en silencio.
     private static Specification<Ort06Candidate> Refrigeration => Specification<Ort06Candidate>.Rule(
         c => c.Data.Refrigerated is not true || c.Data.Reefer?.Temperature is null || Ort06Temperature.TryParse(c.Data.Reefer.Temperature, out _),
@@ -150,7 +177,8 @@ public static class Ort06Specifications
         Limit(errors, data.Customer?.Contact?.Name, new FieldLimit("cliente.contacto.nombre", Ort06Limits.ContactShort));
         Limit(errors, data.Customer?.Contact?.Mobile, new FieldLimit("cliente.contacto.celular", Ort06Limits.ContactShort));
         Limit(errors, data.Customer?.Contact?.Mail, new FieldLimit("cliente.contacto.correo", Ort06Limits.ContactMail));
-        foreach (var (name, value) in AdditionalTexts(data))
+        // Solo se mide lo que viaja: un dato que no se envía no puede rechazar la orden.
+        foreach (var (_, name, value) in AdditionalTexts(data).Where(text => candidate.Options.AdditionalDataToSend.Contains(text.Key)))
         {
             Limit(errors, value, new FieldLimit(name, Ort06Limits.AdditionalData));
         }
@@ -170,17 +198,17 @@ public static class Ort06Specifications
         yield return ("ubicaciones.terminal", data.Places?.Port);
     }
 
-    private static IEnumerable<(string Field, string? Value)> AdditionalTexts(Input.Ort06OrderData data)
+    private static IEnumerable<(string Key, string Field, string? Value)> AdditionalTexts(Input.Ort06OrderData data)
     {
-        yield return ("maritimo.naviera", data.Maritime?.ShippingLine);
-        yield return ("maritimo.nave", data.Maritime?.Vessel);
-        yield return ("maritimo.viaje", data.Maritime?.Voyage);
-        yield return ("maritimo.pol", data.Maritime?.PortOfLoading);
-        yield return ("maritimo.pod", data.Maritime?.PortOfDischarge);
-        yield return ("maritimo.citaDeposito", data.Maritime?.DepotAppointmentNumber);
-        yield return ("maritimo.citaPuerto", data.Maritime?.PortAppointmentNumber);
-        yield return ("reefer.temperatura", data.Reefer?.Temperature);
-        yield return ("reefer.ventilacion", data.Reefer?.Ventilation);
+        yield return (AdditionalDataKeys.ShippingLine, "maritimo.naviera", data.Maritime?.ShippingLine);
+        yield return (AdditionalDataKeys.Vessel, "maritimo.nave", data.Maritime?.Vessel);
+        yield return (AdditionalDataKeys.Voyage, "maritimo.viaje", data.Maritime?.Voyage);
+        yield return (AdditionalDataKeys.PortOfLoading, PortOfLoadingField, data.Maritime?.PortOfLoading);
+        yield return (AdditionalDataKeys.PortOfDischarge, "maritimo.pod", data.Maritime?.PortOfDischarge);
+        yield return (AdditionalDataKeys.DepotAppointment, "maritimo.citaDeposito", data.Maritime?.DepotAppointmentNumber);
+        yield return (AdditionalDataKeys.PortAppointment, "maritimo.citaPuerto", data.Maritime?.PortAppointmentNumber);
+        yield return (AdditionalDataKeys.Temperature, "reefer.temperatura", data.Reefer?.Temperature);
+        yield return (AdditionalDataKeys.Ventilation, "reefer.ventilacion", data.Reefer?.Ventilation);
     }
 
     internal static void Require(List<Error> errors, string? value, string field)

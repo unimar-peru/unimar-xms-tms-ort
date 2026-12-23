@@ -3,7 +3,7 @@
 <p align="right">
   <img src="https://img.shields.io/badge/UNIMAR%20S.A.-Operador_Log%C3%ADstico_Aduanero-0f3e67?style=for-the-badge&logoColor=white" alt="Unimar S.A.">
   <img src="https://img.shields.io/badge/Estado-Borrador-825500?style=flat-square" alt="Estado">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.2.9-042139?style=flat-square" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.2.10-042139?style=flat-square" alt="Versión">
   <img src="https://img.shields.io/badge/Plantilla-plantilla--blueprint--arquitectura%200.1.0-003c6b?style=flat-square" alt="Plantilla">
 </p>
 
@@ -575,7 +575,7 @@ El contrato completo (95 campos, tipos, longitudes, obligatoriedad, origen en SI
 | R-07 Ubicaciones | Equivalencia obligatoria; siempre el mismo nombre y la misma dirección exactos, con UBIGEO, latitud y longitud | `ILocationDirectory`, `location_detail` |
 | R-08 Catálogos | Tipo de servicio, categoría y tipo de carga, unidad y centro de costo por tabla; sin equivalencia no se envía (la única defensa contra duplicados, B-17) | `IEquivalenceCatalog` |
 | R-09 Cliente | RUC de 11 dígitos con dígito verificador y existencia en LOGAWARE (CLI-01, caché diaria) | `CustomerChecker` |
-| R-10 Datos adicionales | `dato01` a `dato20` sin etiqueta; posiciones **propuesta**, no confirmadas por LogAware (B-01) | `Ort06Translator`, por validar |
+| R-10 Datos adicionales | Viajan solo `dato01` (aduana, por puerto de embarque) y `dato02` (régimen, por tipo de operación), con códigos fijos en la configuración; sin código, rechazo previo. Las demás posiciones quedan definidas y apagadas, **propuesta** (B-01) ([contrato](./contrato-lgw-ort06-xms-001.es.md), sección 2) | `AdditionalDataMapper`, `Ort06Specifications`, `Ort06Options` |
 | R-11 Normalización | Recorte de espacios, mayúsculas donde corresponde, sin caracteres de control, longitudes máximas por confirmar | `Ort06Translator` |
 | R-12 Adjuntos | ORT-07 después del OK de ORT-06 | **Fuera de alcance** (PRD posterior) |
 | R-13 Sede | El centro de costo hace de sede; CeBe y sociedad sin campo destino | Homologación; por validar (B-05) |
@@ -1001,6 +1001,7 @@ Los 15 RF-XMS tienen componente; los 25 CA-XMS tienen paso asignado en el plan. 
 | 0.2.7 | 2026-11-20 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Aop 1.1.0 (D-044): el registro usa el `SerilogLogger` de la shell, la etapa y las métricas pasan a `[StageAspect]` y `AopMetrics`; `TelemetryBehavior` conserva solo el span con el adaptador (G-013) |
 | 0.2.8 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | R-03 y R-04 con los dos tramos de siempre y la carga sin «Lleno»/«Vacío»; la plantilla de tramos se elige con `Unimar.Shells.Net.Factory` (D-052, propuesta; G-022 a G-028) |
 | 0.2.9 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | R-04 y R-05: contenedor vacío en el tramo 1, lleno en el tramo 2, `cargas[]` como suma de los tramos y peso del vacío por tipo (D-069, D-070) |
+| 0.2.10 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | R-10: solo viajan la aduana por puerto de embarque y el régimen por tipo de operación, fijos en la configuración; las demás posiciones quedan apagadas (D-072) |
 
 > **No es opcional (S-13).** Un artefacto sin historial no puede decir cuándo cambió ni quién lo cambió.
 

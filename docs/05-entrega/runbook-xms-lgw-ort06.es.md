@@ -5,7 +5,7 @@
 > **Fase:** 5 — Entrega y Operaciones
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.18.0
+> **Versión:** 0.19.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [plan de implementación](../02-diseno/plan-implementacion-xms-001.es.md) (paso 2e), [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md) y [Blueprint](../02-diseno/blueprint-xms-001.es.md) §6.5.3
 
@@ -38,7 +38,7 @@ El host falla **al arrancar**, con el mensaje que nombra la clave, en vez de que
 | Mensaje (empieza por) | Causa | Qué hacer |
 | :--- | :--- | :--- |
 | `Adaptadores encendidos (…) sin Messaging:Kafka:BootstrapServers` | Hay adaptadores encendidos y falta Kafka: no consumirían ninguna orden y el outbox quedaría `Pending` | Configurar `Messaging__Kafka__BootstrapServers` (y su seguridad). **No** poner la bandera en un entorno real |
-| `Configuración inválida de LOGAWARE para LGW-ORT-06: …` | `BaseUrl` o `LoginUrl` falta o no es `https` (solo `http` en loopback: `localhost`, `127.0.0.1`, `::1`, `*.localhost`), lleva usuario, `?` o `#`, o una es de loopback y la otra no; `Credentials:CompanyCodeRef` no es una referencia; `Session:RejectedLoginCooldown` no es positivo; una ruta de `Endpoints:*` no es relativa (debe empezar por `/` y no contener `://`, `//` inicial ni `..`), `Session:ExpiryMargin` negativo, u opciones propias de ORT-06 fuera de rango (`WindowTolerance`, `Defaults:Priority`, `Defaults:CargoValue`, `ContainerSpecs:<ISO>`) | Corregir la clave que nombra el mensaje |
+| `Configuración inválida de LOGAWARE para LGW-ORT-06: …` | `BaseUrl` o `LoginUrl` falta o no es `https` (solo `http` en loopback: `localhost`, `127.0.0.1`, `::1`, `*.localhost`), lleva usuario, `?` o `#`, o una es de loopback y la otra no; `Credentials:CompanyCodeRef` no es una referencia; `Session:RejectedLoginCooldown` no es positivo; una ruta de `Endpoints:*` no es relativa (debe empezar por `/` y no contener `://`, `//` inicial ni `..`), `Session:ExpiryMargin` negativo, u opciones propias de ORT-06 fuera de rango (`WindowTolerance`, `Defaults:Priority`, `Defaults:CargoValue`, `ContainerSpecs:<ISO>`) o inválidas (`AdditionalData`, `CustomsOffices`, `CustomsRegimes`; ver 2.2) | Corregir la clave que nombra el mensaje |
 | `Xms:Adapters:<CÓDIGO>:CallTimeout …` o `…:CircuitBreaker:<clave> …` | `CallTimeout` ≤ 0, `FailureRatio` fuera de (0, 1], `MinimumThroughput` < 2, `SamplingDuration` o `BreakDuration` < 500 ms | Corregir la clave |
 
 **Bandera `Xms:AllowInertConsumer` (solo desarrollo y pruebas).** `Xms__AllowInertConsumer=true` deja arrancar un host con adaptadores encendidos y sin Kafka: arranca **inerte** (no consume ni publica) y deja una advertencia en el registro con los adaptadores («Xms:AllowInertConsumer=true y sin Messaging:Kafka:BootstrapServers…»). Sirve para levantar la API sola en una máquina de desarrollo; **nunca** va en UAT ni en producción. Si aparece esa advertencia en un entorno real, es un error de despliegue: quitar la bandera y configurar Kafka.
@@ -131,6 +131,9 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 | `WindowTolerance` | 60 min | Ventana cuando SIL solo trae la hora de la cita. Entre cero (excluido) y un día; se valida al arrancar |
 | `Defaults:*` | `L`, `BAJA`, 1 PEN, entrega en un viaje = `false` | Obligatorios de ORT-06 que SIL no tiene (R-16); `Modality` y `DeliveryInOneTrip` siguen el seguimiento v0.2 (F-008, F-023; D-052). `Priority` ∈ `ALTA`, `MEDIA`, `BAJA` y `CargoValue` entre 1 y 999999999.99; se validan al arrancar |
 | `DefaultContact:*` (`Name`, `Mail`, `Mobile`) | Vacío (no se envía contacto por omisión) | Contacto de la cabecera cuando la orden no trae ninguno; si la orden trae uno, viaja el de la orden. `Mail` con formato de correo y hasta 60 caracteres, `Name` hasta 20 y `Mobile` hasta 20 dígitos (límites del Swagger); se valida al arrancar. LOGAWARE exige `contactoMail` aunque el Swagger lo declare opcional |
+| `AdditionalData` | `dato01` y `dato02` | Qué «Datos adicionales» se envían. Solo admite `dato01` a `dato19`; se valida al arrancar. Ver 2.2 |
+| `CustomsOffices:{PUERTO}` | `PECLL` = `118`, `PEPAI` = `046` | Código de aduana (`dato01`) por puerto de embarque: texto de exactamente tres dígitos, con sus ceros. No puede quedar vacío si se envía `dato01`; se valida al arrancar |
+| `CustomsRegimes:{OPERACIÓN}` | `EXPO` = `40` | Código de régimen aduanero (`dato02`) por tipo de operación, solo dígitos. No puede quedar vacío si se envía `dato02`; se valida al arrancar |
 | `Budget:*` | Vacío (no se envía `presupuesto`) | Elemento de la lista `presupuesto` del Swagger: el seguimiento de UNILOG no indica ningún valor a enviar (G-025). Lo que se configure viaja tal cual, con los indicadores como texto; si se configura algo, `CurrencyCode` (3 letras) es obligatoria, y `Notes` hasta 500; se validan al arrancar |
 | `ContainerSpecs:{ISO}:*` (`NominalVolumeM3`, `EstimatedWeightKg`, `EmptyWeightKg`) | Diez tipos, con sus tres valores en el [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md#2-salida-de-la-orden-a-ort-06) | R-05 (D-070), por contenedor. `EstimatedWeightKg` es el peso del **lleno** (carga máxima, sin sumar la tara) y solo se usa si la orden no declara el peso; `EmptyWeightKg` es el del **vacío** (la tara) y, si falta, el vacío viaja con el peso del lleno. Un tipo sin ficha se rechaza (`ort06.cargo.weight.missing`, `ort06.cargo.volume.missing`) si la orden no declara peso y volumen: se agrega aquí. Volumen en (0, 999999.99] y pesos, si se informan, en (0, 9999999999.99], validados al arrancar; cada valor por la cantidad también debe caber (D-038) |
 | `Endpoints:*` | Las del Swagger: `Customer` = `/api/Client/Client-01` (CLI-01, `GET`), `Carrier` = `/api/Supplier/Supplier-01` (PRO-01, `GET`) y `TransportOrder` = `/api/TransportOrder/TransportOrder-06` | Relativas a `BaseUrl` y sin perder su prefijo: empiezan por `/` y no llevan `://` ni `..` (D-038). El token viaja siempre en `Authorization: Bearer` |
@@ -152,6 +155,19 @@ El reintento en sitio (3 más tope de tiempo) y la espera creciente son del bloq
 **Si el arranque falla con «Configuración incoherente de plazos»:** el mensaje trae `HandlerTimeout`, `OrderTimeout`, `RateLimit:MaxWait`, `CallTimeout`, las llamadas por orden, el mínimo que exige la fórmula y las claves a cambiar. Elegir UNA salida: bajar `OrderTimeout` (preferible: es el tope de la orden), `RateLimit:MaxWait` o `CallTimeout`, o subir `Messaging__Kafka__HandlerTimeout` por encima del mínimo sin pasar de la cota superior. Si el bloque rechaza el arranque por «(InPlaceRetries + 1) × HandlerTimeout … no es menor que MaxPollInterval», el plazo es demasiado alto para el `MaxPollInterval` configurado: bajar el plazo (y `OrderTimeout` con él) o subir `MaxPollInterval` (retrasa la detección de un hilo de consumo que dejó de sondear; un proceso caído lo detecta `session.timeout.ms`, que no cambia). Revisar también `OrphanWatch:MaxAge` (15 min), que debe superar el total por orden (4 intentos de 120 s + backoff ≈ 8,1 min). Solo se valida con Kafka configurado y el adaptador encendido.
 
 **Qué pasa cuando vence `OrderTimeout`:** la llamada en vuelo se corta, la orden falla como indisponibilidad de LOGAWARE (infraestructura: no consume reintentos, pausa el consumo y, agotado `InfrastructureProbeLimit`, va a la DLQ) y la correlación queda «en curso», igual que con cualquier otra indisponibilidad: la reentrega la retoma y repite la llamada, idempotente por `erpCodigo`; si no llega, el vigilante (4.5) la detecta. Si LOGAWARE responde de forma sostenida cerca del tope, subirlo es una decisión que se mide: cada segundo de `OrderTimeout` obliga a subir `HandlerTimeout` y, pasado ~72 s de plazo, `MaxPollInterval`.
+
+### 2.2 Aduana, régimen y otros datos adicionales
+
+SIL no envía la aduana ni el régimen: XMS los toma de su configuración (`config/adapters/LGW-ORT-06.json`), que el entorno puede ampliar. Todo cambio exige **reiniciar el host**, y un valor inválido no lo deja arrancar (1.1).
+
+| Qué | Cómo |
+| :--- | :--- |
+| Añadir un puerto de embarque | Pedir el código de aduana al área usuaria, nunca deducirlo, y poner `Xms__Adapters__LGW-ORT-06__CustomsOffices__<PUERTO>=<tres dígitos>`, con el UN/LOCODE del puerto. Un lugar propio del puerto (`PECLL-DT01`) ya usa el código de su puerto; solo necesita entrada si su aduana es otra |
+| Añadir un tipo de operación | `Xms__Adapters__LGW-ORT-06__CustomsRegimes__<OPERACIÓN>=<código>`. No basta para enviarla: la operación necesita además su plantilla de tramos (`ort06.operation.unsupported`) |
+| Activar otro dato | Confirmar antes que está registrado en el TMS de LOGAWARE y que SIL lo envía ([contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md), secciones 2 y 6). Después, añadirlo en la siguiente posición libre de la lista: `Xms__Adapters__LGW-ORT-06__AdditionalData__2=dato03` (0 y 1 son la aduana y el régimen) |
+| Dejar de enviar un dato | Quitarlo de `AdditionalData` en el archivo: por entorno la lista se amplía o se cambia por posición, pero no se acorta |
+
+Lo que deba valer en todos los ambientes va en el archivo versionado, no en el entorno de cada uno.
 
 ## 3. Qué vigilar
 
@@ -189,6 +205,8 @@ El rechazo **es un resultado**, no un fallo: SIL lo recibe en `xms.tms-order.eve
 | `ort06.customer.not_found` | Dar de alta al cliente en LOGAWARE (CLI-02 o el TMS) y reenviar |
 | `ort06.contract.length` | Una equivalencia o un dato de lugar no cabe en ORT-06: corregir el valor en su dueño, nunca truncarlo |
 | `ort06.cargo.*`, `ort06.schedule.*`, `ort06.field.*`, `ort06.customer.ruc.invalid` | El dato viene mal de SIL: corregir en SIL y reenviar |
+| `ort06.customs.office.missing` | El puerto de embarque que nombra el motivo no tiene código de aduana en XMS. Si el puerto es correcto, pedir el código al área usuaria, añadirlo (2.2) y reiniciar; si no lo es, corregirlo en SIL. En ambos casos, SIL reenvía la orden con una versión nueva |
+| `ort06.customs.regime.missing` | El tipo de operación que nombra el motivo no tiene régimen en XMS: pedir el código al área usuaria, añadirlo (2.2) y reiniciar; SIL reenvía la orden con una versión nueva |
 | `lgw.ort06.already_planned` | LOGAWARE no admite cambios tras planificar: se resuelve fuera de SIL y no se reintenta; no hay tarea automática (D-019 de SIL) |
 | `lgw.rejected` | Leer los errores del motivo; si el texto describe una falla técnica y no una regla, ajustar `Ort06ErrorRules` (B-08) |
 
@@ -333,6 +351,7 @@ El escenario de cada orden lo elige su `erpCodigo` (`SIM-REJECT-…`, `SIM-PLANN
 
 | Versión | Fecha | Autor | Cambios |
 | :--- | :--- | :--- | :--- |
+| 0.19.0 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | Aduana y régimen de ORT-06 fijos en la configuración: parámetros `AdditionalData`, `CustomsOffices` y `CustomsRegimes`, sección 2.2 (añadir un puerto, activar otro dato) y qué hacer ante `ort06.customs.office.missing` y `ort06.customs.regime.missing` (D-072) |
 | 0.18.0 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | Aceptación sin número de ORT (3 y 4.6): deja de ser lo esperado porque XMS ya lee `ortNumero`; se avisa y se cuenta al cerrar la orden, solo si XMS no conoce ningún número; la alerta sigue informativa y solo cuenta los adaptadores de LOGAWARE; pasos para soporte (D-071, G-037) |
 | 0.17.0 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | `ContainerSpecs` con el peso del lleno y del vacío (`EmptyWeightKg`) por tipo; la aceptación sin número se explica porque XMS todavía no lee `ortNumero` |
 | 0.16.0 | 2026-12-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Contacto por omisión de ORT-06 (`DefaultContact:*`, variables `Xms__Adapters__LGW-ORT-06__DefaultContact__Mail`, `__Name` y `__Mobile`): LOGAWARE rechazó un alta sin `contactoMail` en la prueba real contra UNITST |

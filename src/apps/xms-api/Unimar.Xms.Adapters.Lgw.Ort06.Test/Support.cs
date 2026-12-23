@@ -22,6 +22,9 @@ internal static class Samples
         options.ContainerSpecs["40RH"] = new ContainerSpec { NominalVolumeM3 = 67.3m, EstimatedWeightKg = 20000m };
         options.ContainerSpecs["20GP"] = new ContainerSpec { NominalVolumeM3 = 33.2m, EstimatedWeightKg = 18000m };
         options.ContainerSpecs["40HC"] = new ContainerSpec { NominalVolumeM3 = 76.3m };
+        options.CustomsOffices["PECLL"] = "118";
+        options.CustomsOffices["PEPAI"] = "046";
+        options.CustomsRegimes["EXPO"] = "40";
         change?.Invoke(options);
         return options;
     }

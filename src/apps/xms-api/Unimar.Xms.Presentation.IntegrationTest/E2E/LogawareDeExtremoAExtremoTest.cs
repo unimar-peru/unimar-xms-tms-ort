@@ -80,6 +80,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         body.GetProperty("targetSystem").GetProperty("code").GetString().Should().Be("LOGAWARE_TMS");
         simulated.Submissions.Should().Be(1, "CA-XMS-008: una sola orden en LOGAWARE");
         broker.Simulator.State.LastBodyOf(erp).Should().NotContain("TX-2026-", "CA-XMS-025: el sistema externo no recibe el identificador de transacción");
+        broker.Simulator.State.LastBodyOf(erp).Should().Contain("""{"dato01":"118","dato02":"40"}""", "embarca por PECLL y es EXPO, con los mapas del archivo del host");
 
         var row = await CorrelationAsync(order);
         row.Status.Should().Be(CorrelationStatus.Accepted);

@@ -223,7 +223,7 @@ public sealed record Ort06Window
     public DateTimeOffset? End { get; init; }
 }
 
-/// <summary>Datos marítimos (R-10: <c>dato01</c> a <c>dato09</c>, propuesta).</summary>
+/// <summary>Datos marítimos (R-10; sus posiciones, propuestas, en <see cref="Translation.AdditionalDataKeys"/>).</summary>
 public sealed record Ort06Maritime
 {
     /// <summary>Naviera.</summary>
@@ -243,7 +243,7 @@ public sealed record Ort06Maritime
     [JsonConverter(typeof(RequireOffsetConverter))]
     public DateTimeOffset? Etd { get; init; }
 
-    /// <summary>Puerto de embarque (UN/LOCODE).</summary>
+    /// <summary>Puerto de embarque: UN/LOCODE (<c>PECLL</c>) o un lugar propio dentro de él (<c>PECLL-DT01</c>). De él sale la aduana.</summary>
     [JsonPropertyName("pol")]
     public string? PortOfLoading { get; init; }
 

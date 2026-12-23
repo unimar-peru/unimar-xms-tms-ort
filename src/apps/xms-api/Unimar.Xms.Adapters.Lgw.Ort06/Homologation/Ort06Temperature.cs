@@ -5,7 +5,7 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
 
 /// <summary>
 /// La temperatura de la carga refrigerada como número (<c>temperatura</c>, NUMERIC 8,2). SIL la informa como texto con signo
-/// (<c>-0.5</c>); el mismo texto va a <c>dato10</c> de «Datos adicionales». Solo aplica con carga refrigerada (F-096).
+/// (<c>-0.5</c>); el mismo texto va a <c>dato10</c> de «Datos adicionales» si se activa. Solo aplica con carga refrigerada (F-096).
 /// </summary>
 public static class Ort06Temperature
 {

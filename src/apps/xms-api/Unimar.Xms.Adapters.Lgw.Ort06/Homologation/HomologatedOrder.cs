@@ -124,6 +124,15 @@ public sealed record HomologatedOrder
     /// <summary>Observaciones.</summary>
     public string? Notes { get; init; }
 
+    /// <summary>Los datos adicionales que se envían, por su clave (<c>dato01</c>…): los configurados.</summary>
+    public IReadOnlyList<string> SentAdditionalData { get; init; } = Translation.AdditionalDataKeys.SentByDefault;
+
+    /// <summary>Código de la aduana del puerto de embarque, como texto (<c>046</c>); sale de la configuración, no de SIL.</summary>
+    public string? CustomsOffice { get; init; }
+
+    /// <summary>Código del régimen aduanero del tipo de operación; sale de la configuración, no de SIL.</summary>
+    public string? CustomsRegime { get; init; }
+
     /// <summary>Datos marítimos.</summary>
     public Ort06Maritime? Maritime { get; init; }
 

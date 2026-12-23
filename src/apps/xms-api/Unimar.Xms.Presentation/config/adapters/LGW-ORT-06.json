@@ -47,6 +47,14 @@
         "CustomerCacheTtl": "1.00:00:00",
         "CarrierCacheTtl": "1.00:00:00",
         "WindowTolerance": "01:00:00",
+        "AdditionalData": ["dato01", "dato02"],
+        "CustomsOffices": {
+          "PECLL": "118",
+          "PEPAI": "046"
+        },
+        "CustomsRegimes": {
+          "EXPO": "40"
+        },
         "Defaults": {
           "Modality": "L",
           "Priority": "BAJA",

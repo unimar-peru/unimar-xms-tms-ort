@@ -46,6 +46,9 @@ public static class HomologatedOrderBuilder
             Refrigerated = refrigerated,
             CutOff = data.Appointments!.CutOff,
             Notes = TextNormalizer.Clean(data.Notes),
+            SentAdditionalData = options.AdditionalDataToSend,
+            CustomsOffice = options.CustomsOfficeOf(data.Maritime?.PortOfLoading),
+            CustomsRegime = options.CustomsRegimeOf(data.OperationType),
             Maritime = data.Maritime,
             Reefer = data.Reefer,
         };

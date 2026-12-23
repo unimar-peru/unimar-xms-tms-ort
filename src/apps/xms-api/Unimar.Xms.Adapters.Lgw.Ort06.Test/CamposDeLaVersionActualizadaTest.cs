@@ -55,7 +55,7 @@ public sealed class CamposDeLaVersionActualizadaTest
     [Fact]
     public async Task La_temperatura_viaja_como_numero_solo_con_carga_refrigerada()
     {
-        var header = await HeaderAsync();
+        var header = await HeaderAsync(options: Samples.Options(o => o.AdditionalData = AdditionalDataKeys.All));
 
         header["temperatura"]!.GetValue<decimal>().Should().Be(-0.5m);
         header["datosAdicionales"]!["dato10"]!.GetValue<string>().Should().Be("-0.5", "el texto sigue yendo a «Datos adicionales»");

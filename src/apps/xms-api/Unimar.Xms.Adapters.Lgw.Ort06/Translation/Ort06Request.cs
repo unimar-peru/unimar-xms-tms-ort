@@ -135,7 +135,7 @@ public sealed record Ort06Order
     [JsonPropertyName("planes")]
     public IReadOnlyList<Ort06Leg>? Plan { get; init; }
 
-    /// <summary>Datos adicionales <c>dato01</c> a <c>dato20</c> (R-10, posiciones propuestas).</summary>
+    /// <summary>Datos adicionales <c>dato01</c> a <c>dato20</c> (R-10): solo los que la configuración envía.</summary>
     [JsonPropertyName("datosAdicionales")]
     public IReadOnlyDictionary<string, string>? AdditionalData { get; init; }
 }

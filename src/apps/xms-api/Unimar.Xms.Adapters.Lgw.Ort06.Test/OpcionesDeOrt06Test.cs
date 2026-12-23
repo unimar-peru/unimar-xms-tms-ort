@@ -34,6 +34,16 @@ public sealed class OpcionesDeOrt06Test
         { "ContainerSpecs:BAD: EmptyWeightKg", o => o.ContainerSpecs["BAD"] = new ContainerSpec { NominalVolumeM3 = 10m, EmptyWeightKg = 0m } },
         { "ContainerSpecs:BAD: EmptyWeightKg", o => o.ContainerSpecs["BAD"] = new ContainerSpec { NominalVolumeM3 = 10m, EmptyWeightKg = 10_000_000_000m } },
         { "ContainerSpecs:BAD", o => o.ContainerSpecs["BAD"] = null! },
+        { "AdditionalData: «dato20»", o => o.AdditionalData = ["dato01", "dato20"] },
+        { "AdditionalData: «naviera»", o => o.AdditionalData = ["naviera"] },
+        { "CustomsOffices:PEMRI", o => o.CustomsOffices["PEMRI"] = "46" },
+        { "CustomsOffices:PEMRI", o => o.CustomsOffices["PEMRI"] = "0046" },
+        { "CustomsOffices:PEMRI", o => o.CustomsOffices["PEMRI"] = "O46" },
+        { "CustomsOffices:PEMRI", o => o.CustomsOffices["PEMRI"] = null! },
+        { "CustomsOffices está vacío", o => o.CustomsOffices.Clear() },
+        { "CustomsRegimes:IMPO", o => o.CustomsRegimes["IMPO"] = "" },
+        { "CustomsRegimes:IMPO", o => o.CustomsRegimes["IMPO"] = "diez" },
+        { "CustomsRegimes está vacío", o => o.CustomsRegimes.Clear() },
     };
 
     [Fact]
@@ -60,6 +70,19 @@ public sealed class OpcionesDeOrt06Test
             o.Defaults.Priority = "media";
             o.Defaults.CargoValue = 999_999_999.99m;
             o.ContainerSpecs["EDGE"] = new ContainerSpec { NominalVolumeM3 = 999_999.99m, EstimatedWeightKg = 9_999_999_999.99m, EmptyWeightKg = 9_999_999_999.99m };
+        });
+
+        options.Problems().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Sin_enviar_la_aduana_ni_el_regimen_sus_mapas_pueden_estar_vacios()
+    {
+        var options = Valid(o =>
+        {
+            o.AdditionalData = ["dato03"];
+            o.CustomsOffices.Clear();
+            o.CustomsRegimes.Clear();
         });
 
         options.Problems().Should().BeEmpty();

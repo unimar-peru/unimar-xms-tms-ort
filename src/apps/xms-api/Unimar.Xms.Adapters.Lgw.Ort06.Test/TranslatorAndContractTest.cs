@@ -16,10 +16,10 @@ public sealed class TranslatorAndContractTest
 {
     private static readonly CancellationToken Cancel = TestContext.Current.CancellationToken;
 
-    private static async Task<JsonObject> TranslatedAsync(JsonObject? data = null, string? erp = "SIM-ACC-001")
+    private static async Task<JsonObject> TranslatedAsync(JsonObject? data = null, string? erp = "SIM-ACC-001", Ort06Options? options = null)
     {
         var catalog = Samples.Catalog();
-        var homologated = await Samples.Homologator(catalog, Samples.Options()).HomologateAsync(Samples.Request(data ?? Samples.Data(), erp: erp), Cancel);
+        var homologated = await Samples.Homologator(catalog, options ?? Samples.Options()).HomologateAsync(Samples.Request(data ?? Samples.Data(), erp: erp), Cancel);
         var call = Ort06Translator.Default.Translate(homologated.Value);
         call.IsSuccess.Should().BeTrue();
         call.Value.Operation.Should().Be("TransportOrder-06");
@@ -125,19 +125,35 @@ public sealed class TranslatorAndContractTest
     }
 
     [Fact]
-    public async Task Los_datos_adicionales_usan_las_posiciones_propuestas_con_valores_normalizados()
+    public async Task Por_omision_solo_viajan_la_aduana_y_el_regimen()
     {
-        var extra = Header(await TranslatedAsync())["datosAdicionales"]!.AsObject();
+        (await TranslatedAsync())["datosAdicionales"]!.ToJsonString().Should().Be("""{"dato01":"118","dato02":"40"}""");
+    }
 
-        extra["dato01"]!.GetValue<string>().Should().Be("MSC");
-        extra["dato02"]!.GetValue<string>().Should().Be("MSC ANNA");
+    [Fact]
+    public async Task Otro_dato_adicional_se_activa_solo_con_la_configuracion_y_se_puede_no_enviar_ninguno()
+    {
+        var one = await TranslatedAsync(options: Samples.Options(o => o.AdditionalData = ["dato01", "dato02", "dato09"]));
+        var none = await TranslatedAsync(options: Samples.Options(o => o.AdditionalData = []));
+
+        one["datosAdicionales"]!.ToJsonString().Should().Be("""{"dato01":"118","dato02":"40","dato09":"MSC ANNA"}""");
+        none.ContainsKey("datosAdicionales").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Con_todos_activados_cada_dato_adicional_usa_su_posicion_con_valores_normalizados()
+    {
+        var extra = Header(await TranslatedAsync(options: Samples.Options(o => o.AdditionalData = AdditionalDataKeys.All)))["datosAdicionales"]!.AsObject();
+
+        extra["dato01"]!.GetValue<string>().Should().Be("118");
+        extra["dato02"]!.GetValue<string>().Should().Be("40");
         extra["dato03"]!.GetValue<string>().Should().Be("FX123A");
         extra["dato04"]!.GetValue<string>().Should().Be("2026-12-04T00:00", "ETD en hora de Lima");
         extra["dato05"]!.GetValue<string>().Should().Be("2026-12-02T17:00");
         extra["dato06"]!.GetValue<string>().Should().Be("PECLL");
         extra["dato07"]!.GetValue<string>().Should().Be("NLRTM");
-        extra["dato08"]!.GetValue<string>().Should().Be("CD-77");
-        extra["dato09"]!.GetValue<string>().Should().Be("CP-88");
+        extra["dato08"]!.GetValue<string>().Should().Be("MSC");
+        extra["dato09"]!.GetValue<string>().Should().Be("MSC ANNA");
         extra["dato10"]!.GetValue<string>().Should().Be("-0.5");
         extra["dato11"]!.GetValue<string>().Should().Be("15");
         extra["dato12"]!.GetValue<string>().Should().Be("Sí");
@@ -145,10 +161,13 @@ public sealed class TranslatorAndContractTest
         extra["dato15"]!.GetValue<string>().Should().Be("Sí");
         extra["dato16"]!.GetValue<string>().Should().Be("Sí");
         extra["dato17"]!.GetValue<string>().Should().Be("Sí", "un peso se estimó");
+        extra["dato18"]!.GetValue<string>().Should().Be("CD-77");
+        extra["dato19"]!.GetValue<string>().Should().Be("CP-88");
+        OrtContract.PropertiesOf("TransportOrderTransportOperation.TransportOrderAdditionalDataCriteriaModel").Should().Contain(AdditionalDataKeys.All);
     }
 
     [Fact]
-    public async Task Sin_datos_maritimos_ni_reefer_ni_estimado_no_hay_datos_adicionales_ni_aire_acondicionado()
+    public async Task Sin_datos_maritimos_ni_reefer_ni_estimado_solo_queda_el_regimen_y_no_hay_aire_acondicionado()
     {
         var data = Samples.Mutate(d =>
         {
@@ -159,9 +178,9 @@ public sealed class TranslatorAndContractTest
             d["contenedores"]![1]!["pesoKg"] = 100;
         });
 
-        var header = Header(await TranslatedAsync(data));
+        var header = Header(await TranslatedAsync(data, options: Samples.Options(o => o.AdditionalData = AdditionalDataKeys.All)));
 
-        header["datosAdicionales"].Should().BeNull();
+        header["datosAdicionales"]!.ToJsonString().Should().Be("""{"dato02":"40"}""", "un dato que la orden no trae no viaja vacío");
         header["aireAcondicionado"].Should().BeNull();
     }
 
@@ -257,7 +276,7 @@ public sealed class TranslatorAndContractTest
     public async Task Los_acentos_viajan_tal_cual_y_no_como_secuencias_de_escape()
     {
         var catalog = Samples.Catalog();
-        var homologated = await Samples.Homologator(catalog, Samples.Options()).HomologateAsync(Samples.Request(Samples.Data()), Cancel);
+        var homologated = await Samples.Homologator(catalog, Samples.Options(o => o.AdditionalData = AdditionalDataKeys.All)).HomologateAsync(Samples.Request(Samples.Data()), Cancel);
 
         var body = Ort06Translator.Default.Translate(homologated.Value).Value.Body;
 

@@ -88,6 +88,26 @@ public sealed class Ort06Options : LogawareOptions
     /// <summary>Contacto que viaja cuando la orden no trae ninguno (<c>Xms:Adapters:LGW-ORT-06:DefaultContact:*</c>); vacío por omisión.</summary>
     public Ort06DefaultContact DefaultContact { get; set; } = new();
 
+    /// <summary>
+    /// Los datos adicionales que se envían, por su clave (<c>dato01</c>…<c>dato19</c>; el significado de cada una, en
+    /// <see cref="Translation.AdditionalDataKeys"/>). Sin configurar, la aduana y el régimen. Los demás se activan aquí cuando el área
+    /// usuaria los registre en el TMS. Nula por omisión a propósito: el enlace de configuración añade a una lista con valores en vez de
+    /// reemplazarla.
+    /// </summary>
+    public IReadOnlyList<string>? AdditionalData { get; set; }
+
+    /// <summary>Los datos adicionales que se envían: los configurados o, sin configurar, los de por omisión.</summary>
+    public IReadOnlyList<string> AdditionalDataToSend => AdditionalData ?? Translation.AdditionalDataKeys.SentByDefault;
+
+    /// <summary>
+    /// Código de aduana (tres dígitos, como texto: <c>046</c>) por puerto de embarque. SIL no lo envía. Es por el puerto y no por la
+    /// sede: hay expedientes de una sede que embarcan por el puerto de otra.
+    /// </summary>
+    public Dictionary<string, string> CustomsOffices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Código de régimen aduanero (<c>40</c>) por tipo de operación de SIL (<c>EXPO</c>). SIL no lo envía.</summary>
+    public Dictionary<string, string> CustomsRegimes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Capacidad y peso estimado por código ISO de contenedor (por ejemplo <c>40RH</c>).</summary>
     public Dictionary<string, ContainerSpec> ContainerSpecs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -100,11 +120,25 @@ public sealed class Ort06Options : LogawareOptions
 
     /// <summary>Busca la ficha de un tipo de contenedor, sin distinguir mayúsculas.</summary>
     public ContainerSpec? SpecOf(string isoType) => ContainerSpecs.GetValueOrDefault(isoType);
+
+    /// <summary>
+    /// La aduana de un puerto de embarque, sin distinguir mayúsculas; <c>null</c> si no está configurada. SIL admite como puerto un lugar
+    /// propio dentro de un UN/LOCODE (<c>PECLL-DT01</c>): sin entrada propia, vale la de su puerto (<c>PECLL</c>).
+    /// </summary>
+    public string? CustomsOfficeOf(string? portOfLoading) =>
+        Homologation.TextNormalizer.Clean(portOfLoading) is { } port
+            ? CustomsOffices.GetValueOrDefault(port) ?? CustomsOffices.GetValueOrDefault(port.Split('-')[0])
+            : null;
+
+    /// <summary>El régimen de un tipo de operación, sin distinguir mayúsculas; <c>null</c> si no está configurado.</summary>
+    public string? CustomsRegimeOf(string? operationType) =>
+        Homologation.TextNormalizer.Clean(operationType) is { } operation ? CustomsRegimes.GetValueOrDefault(operation) : null;
 }
 
 /// <summary>Las reglas de configuración propias de ORT-06: fallan al armar la conexión, no en la primera orden.</summary>
 internal static class Ort06OptionProblems
 {
+    private const int CustomsOfficeDigits = 3;
     private static readonly TimeSpan MaxTolerance = TimeSpan.FromDays(1);
     private static readonly string[] Priorities = ["ALTA", "MEDIA", "BAJA"];
 
@@ -130,7 +164,7 @@ internal static class Ort06OptionProblems
             yield return "Defaults:CargoValue debe estar entre 1 y 999999999.99.";
         }
 
-        foreach (var problem in BudgetProblems(options.Budget).Concat(ContactProblems(options.DefaultContact)))
+        foreach (var problem in BudgetProblems(options.Budget).Concat(ContactProblems(options.DefaultContact)).Concat(AdditionalDataProblems(options)))
         {
             yield return problem;
         }
@@ -179,6 +213,36 @@ internal static class Ort06OptionProblems
         if (budget.Notes is { } notes && notes.Length > Validation.Ort06Limits.Notes)
         {
             yield return $"Budget:Notes excede {Validation.Ort06Limits.Notes} caracteres.";
+        }
+    }
+
+    // Un mapa vacío con su dato activado rechazaría todas las órdenes: falla aquí, no en cada una.
+    private static IEnumerable<string> AdditionalDataProblems(Ort06Options options)
+    {
+        var keys = options.AdditionalDataToSend;
+        foreach (var key in keys.Where(key => !Translation.AdditionalDataKeys.All.Contains(key)))
+        {
+            yield return $"AdditionalData: «{key}» no es un dato adicional conocido; se admiten {string.Join(", ", Translation.AdditionalDataKeys.All)}.";
+        }
+
+        if (options.CustomsOffices.Count == 0 && keys.Contains(Translation.AdditionalDataKeys.CustomsOffice))
+        {
+            yield return $"CustomsOffices está vacío y {Translation.AdditionalDataKeys.CustomsOffice} (aduana) se envía: falta la aduana de cada puerto de embarque.";
+        }
+
+        if (options.CustomsRegimes.Count == 0 && keys.Contains(Translation.AdditionalDataKeys.CustomsRegime))
+        {
+            yield return $"CustomsRegimes está vacío y {Translation.AdditionalDataKeys.CustomsRegime} (régimen) se envía: falta el régimen de cada tipo de operación.";
+        }
+
+        foreach (var (port, _) in options.CustomsOffices.Where(office => office.Value is not { Length: CustomsOfficeDigits } || !office.Value.All(char.IsAsciiDigit)))
+        {
+            yield return $"CustomsOffices:{port} debe ser un código de aduana de {CustomsOfficeDigits} dígitos, con sus ceros (046).";
+        }
+
+        foreach (var (operation, _) in options.CustomsRegimes.Where(regime => string.IsNullOrEmpty(regime.Value) || !regime.Value.All(char.IsAsciiDigit)))
+        {
+            yield return $"CustomsRegimes:{operation} debe ser un código de régimen, solo dígitos (40).";
         }
     }
 
