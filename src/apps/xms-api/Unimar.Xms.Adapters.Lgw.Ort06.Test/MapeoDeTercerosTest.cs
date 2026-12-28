@@ -11,8 +11,9 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Test;
 
 /// <summary>
 /// El mapeo de cliente y transportista de XMS (D-061): llave código SIL con respaldo por RUC de SIL, tablas propias por tercero, rechazo
-/// sin fila vigente (nunca viaja el dato de SIL sin mapear), documento del cliente con RUC válido y de hasta 20 caracteres, el del
-/// transportista de hasta 20, y la anulación con el documento mapeado. Los rechazos citan la llave de SIL, nunca el documento (S-34).
+/// sin fila vigente, documento del cliente con RUC válido y de hasta 20 caracteres, el del transportista de hasta 20, y la anulación con el
+/// documento mapeado. Los rechazos citan la llave de SIL, nunca el documento (S-34). El cliente sin fila que trae RUC de SIL no se rechaza:
+/// lo cubre <see cref="RucDelClienteTest"/>.
 /// </summary>
 public sealed class MapeoDeTercerosTest
 {
@@ -56,7 +57,7 @@ public sealed class MapeoDeTercerosTest
 
         var order = await HomologateAsync(data);
 
-        order.CustomerRuc.Should().Be("20512345671", "viaja el documento de LOGAWARE, nunca el RUC de SIL");
+        order.CustomerRuc.Should().Be("20512345671", "con fila vigente viaja el documento de la fila");
     }
 
     [Fact]
@@ -88,32 +89,6 @@ public sealed class MapeoDeTercerosTest
     }
 
     [Fact]
-    public async Task Un_cliente_sin_mapeo_por_codigo_se_rechaza_aunque_su_RUC_tenga_fila_y_nunca_se_envia_el_RUC_de_SIL()
-    {
-        var result = await RejectAsync(Samples.Mutate(d => d["cliente"]!["codigo"] = "CLI-DESCONOCIDO"));
-
-        result.Error.Code.Should().Be("ort06.homologation.missing");
-        result.Error.Field.Should().Be("cliente");
-        result.Error.Message.Should().Contain("código SIL «CLI-DESCONOCIDO»", "con código no se cae al RUC: el código manda (D-061)");
-    }
-
-    [Fact]
-    public async Task Un_cliente_sin_codigo_cuyo_RUC_no_tiene_fila_se_rechaza_citando_el_RUC_de_SIL()
-    {
-        var data = Samples.Mutate(d =>
-        {
-            d["cliente"]!.AsObject().Remove("codigo");
-            d["cliente"]!["ruc"] = "20999999990";
-        });
-
-        var result = await RejectAsync(data);
-
-        result.Error.Code.Should().Be("ort06.homologation.missing");
-        result.Error.Field.Should().Be("cliente");
-        result.Error.Message.Should().Contain("RUC de SIL «20999999990»");
-    }
-
-    [Fact]
     public async Task Un_transportista_sin_mapeo_se_rechaza_con_su_campo()
     {
         var result = await RejectAsync(Samples.Mutate(d => d["transportista"]!["codigo"] = "TRA-DESCONOCIDO"));
@@ -124,11 +99,11 @@ public sealed class MapeoDeTercerosTest
     }
 
     [Theory]
-    [InlineData(PartyKind.Customer, "cliente", "CLI-BAJA")]
-    [InlineData(PartyKind.Carrier, "transportista", "TRA-BAJA")]
-    public async Task Un_mapeo_dado_de_baja_es_como_si_no_existiera(PartyKind kind, string field, string code)
+    [InlineData("cliente", "CLI-BAJA")]
+    [InlineData("transportista", "TRA-BAJA")]
+    public async Task Un_mapeo_dado_de_baja_sin_RUC_de_SIL_es_como_si_no_existiera(string field, string code)
     {
-        var data = Samples.Mutate(d => d[kind == PartyKind.Customer ? "cliente" : "transportista"]!["codigo"] = code);
+        var data = Samples.Mutate(d => d[field] = new JsonObject { ["codigo"] = code });
 
         var result = await RejectAsync(data);
 
@@ -209,7 +184,7 @@ public sealed class MapeoDeTercerosTest
         var catalog = Samples.Catalog().Without(EquivalenceKind.CostCenter, "CALLAO");
         var data = Samples.Mutate(d =>
         {
-            d["cliente"]!["codigo"] = "CLI-X";
+            d["cliente"] = new JsonObject { ["codigo"] = "CLI-X" };
             d["transportista"]!["codigo"] = "TRA-X";
         });
 
@@ -248,9 +223,9 @@ public sealed class MapeoDeTercerosTest
     }
 
     [Fact]
-    public async Task La_anulacion_de_un_cliente_sin_mapeo_o_con_RUC_mal_mapeado_se_rechaza()
+    public async Task La_anulacion_de_un_cliente_sin_mapeo_ni_RUC_o_con_RUC_mal_mapeado_se_rechaza()
     {
-        var unmapped = await Samples.Homologator(Samples.Catalog()).HomologateAsync(Samples.Request(Samples.CancelData(code: "CLI-DESCONOCIDO"), OrderAction.Cancel), Cancel);
+        var unmapped = await Samples.Homologator(Samples.Catalog()).HomologateAsync(Samples.Request(Samples.CancelData(code: "CLI-DESCONOCIDO", ruc: null), OrderAction.Cancel), Cancel);
         var badRuc = await Samples.Homologator(Samples.Catalog()).HomologateAsync(Samples.Request(Samples.CancelData(code: "CLI-RUCMALO"), OrderAction.Cancel), Cancel);
 
         unmapped.Error.Code.Should().Be("ort06.homologation.missing");

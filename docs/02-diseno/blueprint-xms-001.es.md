@@ -3,7 +3,7 @@
 <p align="right">
   <img src="https://img.shields.io/badge/UNIMAR%20S.A.-Operador_Log%C3%ADstico_Aduanero-0f3e67?style=for-the-badge&logoColor=white" alt="Unimar S.A.">
   <img src="https://img.shields.io/badge/Estado-Borrador-825500?style=flat-square" alt="Estado">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.2.10-042139?style=flat-square" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.2.11-042139?style=flat-square" alt="Versión">
   <img src="https://img.shields.io/badge/Plantilla-plantilla--blueprint--arquitectura%200.1.0-003c6b?style=flat-square" alt="Plantilla">
 </p>
 
@@ -573,7 +573,7 @@ El contrato completo (95 campos, tipos, longitudes, obligatoriedad, origen en SI
 | R-05 Peso y volumen | Mayores que cero; peso estimado del lleno y volumen por tipo de contenedor si falta el declarado, y peso del vacío por tipo, con marca «Peso estimado» (dónde se aplica, TN-XMS-05) | Especificación, valor por defecto |
 | R-06 Fechas | Hora local de Lima sin zona, dos formatos según el campo (B-18); coherencia retiro < llenado < ingreso a puerto ≤ cut-off; tolerancia de ventana configurable (60 minutos por defecto, propuesta) | Especificación, conversión de huso |
 | R-07 Ubicaciones | Equivalencia obligatoria; siempre el mismo nombre y la misma dirección exactos, con UBIGEO, latitud y longitud | `ILocationDirectory`, `location_detail` |
-| R-08 Catálogos | Tipo de servicio, categoría y tipo de carga, unidad y centro de costo por tabla; sin equivalencia no se envía (la única defensa contra duplicados, B-17) | `IEquivalenceCatalog` |
+| R-08 Catálogos | Tipo de servicio, unidad y centro de costo por tabla; sin equivalencia no se envía (la única defensa contra duplicados, B-17). Categoría y tipo de carga viajan con el código y el nombre de SIL, y su equivalencia es opcional ([D-073](../../DECISIONS.md#decisiones-locales); [contrato](./contrato-lgw-ort06-xms-001.es.md), sección 2) | `IEquivalenceCatalog` |
 | R-09 Cliente | RUC de 11 dígitos con dígito verificador y existencia en LOGAWARE (CLI-01, caché diaria) | `CustomerChecker` |
 | R-10 Datos adicionales | Viajan solo `dato01` (aduana, por puerto de embarque) y `dato02` (régimen, por tipo de operación), con códigos fijos en la configuración; sin código, rechazo previo. Las demás posiciones quedan definidas y apagadas, **propuesta** (B-01) ([contrato](./contrato-lgw-ort06-xms-001.es.md), sección 2) | `AdditionalDataMapper`, `Ort06Specifications`, `Ort06Options` |
 | R-11 Normalización | Recorte de espacios, mayúsculas donde corresponde, sin caracteres de control, longitudes máximas por confirmar | `Ort06Translator` |
@@ -936,7 +936,7 @@ Un ADR vincula solo si su estado es `Aceptado` (SD-03). Estos no, y el diseño n
 | **`erpCodigo`** | Clave estable de la orden en ORT-06: el N.° de solicitud; reenviar la actualiza; **no** es el `transactionId` |
 | **EV-06** | Evento de SIL con la orden de transporte, versionada; en `EXPO`, una por solicitud y sin N.° de contenedor (D-045) |
 | **Guarda de versión** | Control que descarta el mensaje de una orden cuya versión es menor que la última resuelta |
-| **Homologar** | Traducir un valor de SIL a su equivalente en LOGAWARE con una tabla; sin equivalencia no se envía |
+| **Homologar** | Traducir un valor de SIL a su equivalente en LOGAWARE con una tabla; sin equivalencia no se envía, salvo la excepción de RN-XMS-07 |
 | **Inbox / outbox** | Tabla de eventos ya recibidos (idempotencia) y tabla de eventos por publicar (atomicidad) |
 | **LO-01 / CLI-01** | Llamadas de LOGAWARE para iniciar sesión y para comprobar el cliente por RUC; son llamadas internas del adaptador |
 | **ORT-06** | API de LOGAWARE para crear, actualizar o anular una orden de transporte |
@@ -1002,6 +1002,7 @@ Los 15 RF-XMS tienen componente; los 25 CA-XMS tienen paso asignado en el plan. 
 | 0.2.8 | 2026-11-23 | aarroyo, con el agente `unimar-dev-backend-dotnet` | R-03 y R-04 con los dos tramos de siempre y la carga sin «Lleno»/«Vacío»; la plantilla de tramos se elige con `Unimar.Shells.Net.Factory` (D-052, propuesta; G-022 a G-028) |
 | 0.2.9 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | R-04 y R-05: contenedor vacío en el tramo 1, lleno en el tramo 2, `cargas[]` como suma de los tramos y peso del vacío por tipo (D-069, D-070) |
 | 0.2.10 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | R-10: solo viajan la aduana por puerto de embarque y el régimen por tipo de operación, fijos en la configuración; las demás posiciones quedan apagadas (D-072) |
+| 0.2.11 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | R-08 y glosario: categoría y tipo de carga viajan con el código y el nombre de SIL; su equivalencia es opcional (D-073) |
 
 > **No es opcional (S-13).** Un artefacto sin historial no puede decir cuándo cambió ni quién lo cambió.
 

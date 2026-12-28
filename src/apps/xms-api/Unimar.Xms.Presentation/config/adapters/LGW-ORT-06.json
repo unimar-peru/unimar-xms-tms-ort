@@ -55,9 +55,10 @@
         "CustomsRegimes": {
           "EXPO": "40"
         },
+        "ConsolidatedShipmentTypes": ["LCL", "LCL-LCL", "CONS-TERRESTRE", "CONS-AEREO"],
         "Defaults": {
-          "Modality": "L",
-          "Priority": "BAJA",
+          "Modality": "F",
+          "Priority": "MEDIA",
           "CargoValue": 1,
           "DeliveryInOneTrip": false,
           "EmptyPickupLead": "04:00:00",

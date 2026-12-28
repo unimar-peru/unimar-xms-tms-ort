@@ -59,17 +59,17 @@ public sealed class TranslatorAndContractTest
     }
 
     [Fact]
-    public async Task Los_catalogos_homologados_viajan_con_codigo_y_nombre_de_LOGAWARE()
+    public async Task Los_catalogos_viajan_con_lo_homologado_y_el_producto_sin_equivalencia_con_lo_de_SIL()
     {
         var header = Header(await TranslatedAsync());
 
-        header["tipoCargaCodigoERP"]!.GetValue<string>().Should().Be("TC-REEFER");
-        header["tipoCargaNombre"]!.GetValue<string>().Should().Be("Refrigerada");
+        header["tipoCargaCodigoERP"]!.GetValue<string>().Should().Be("PALTA-HASS", "el producto no tiene equivalencia: viaja el de SIL");
+        header["tipoCargaNombre"]!.GetValue<string>().Should().Be("Palta Hass");
         header["categoriaCargaCodigoERP"]!.GetValue<string>().Should().Be("CAT-AGRO");
-        header["tipoServicioNombre"]!.GetValue<string>().Should().Be("Exportación FCL");
+        header["tipoServicioNombre"]!.GetValue<string>().Should().Be("EXPO", "F-014: el código del tipo de operación");
         header["centroCostoCodigo"]!.GetValue<string>().Should().Be("CC-CALLAO");
         header["prioridadNombre"]!.GetValue<string>().Should().Be("MEDIA");
-        header["ftlltl"]!.GetValue<string>().Should().Be("L", "F-008: el seguimiento fija LTL por defecto");
+        header["ftlltl"]!.GetValue<string>().Should().Be("F", "F-008: full por omisión en la fase 1");
         header["aireAcondicionado"]!.GetValue<bool>().Should().BeTrue();
     }
 
@@ -99,7 +99,7 @@ public sealed class TranslatorAndContractTest
         cargo.Select(c => c!["nombre"]!.GetValue<string>()).Should().Equal(
             "Contenedor 40RH Vacio", "Contenedor 20GP Vacio", "Contenedor 40RH Lleno", "Contenedor 20GP Lleno");
         cargo.Should().OnlyContain(c => c!["dctoRef"]!.GetValue<string>() == "BKG 123456", "F-044: la carga lleva el N.° de booking");
-        cargo.Should().OnlyContain(c => c!["undCantidadNombre"]!.GetValue<string>() == "Contenedor");
+        cargo.Should().OnlyContain(c => c!["undCantidadNombre"]!.GetValue<string>() == "CNT", "F-045");
         cargo[0]!["cantidad"]!.GetValue<int>().Should().Be(2);
         cargo[0]!["peso"]!.GetValue<decimal>().Should().Be(52000.5m);
         cargo[0]!["volumen"]!.GetValue<decimal>().Should().Be(134.6m);
@@ -113,7 +113,7 @@ public sealed class TranslatorAndContractTest
     {
         var header = Header(await TranslatedAsync());
 
-        header["fechaInicioReq"]!.GetValue<string>().Should().Be("2026-12-01T08:00:00", "13:00Z es 08:00 en Lima");
+        header["fechaInicioReq"]!.GetValue<string>().Should().Be("2026-12-01T13:00:00", "F-024: fecha y hora de llenado; 18:00Z es 13:00 en Lima");
         header["fechaFinReq"]!.GetValue<string>().Should().Be("2026-12-02T10:00:00", "el fin de la última ventana (ingreso a puerto + 60 min)");
         var pickup = header["localRecojos"]![0]!;
         pickup["ventanaHorariaInicio"]!.GetValue<string>().Should().Be("2026-12-01T08:00");
@@ -280,6 +280,6 @@ public sealed class TranslatorAndContractTest
 
         var body = Ort06Translator.Default.Translate(homologated.Value).Value.Body;
 
-        body.Should().Contain("Exportación FCL").And.Contain("\"Sí\"");
+        body.Should().Contain("Panamericana Sur, Lurín").And.Contain("\"Sí\"");
     }
 }

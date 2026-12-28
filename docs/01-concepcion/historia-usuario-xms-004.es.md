@@ -3,7 +3,7 @@
 <p align="right">
   <img src="https://img.shields.io/badge/UNIMAR%20S.A.-Operador_Log%C3%ADstico_Aduanero-0f3e67?style=for-the-badge&logoColor=white" alt="Unimar S.A.">
   <img src="https://img.shields.io/badge/Estado-Borrador-825500?style=flat-square" alt="Estado">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.1.2-042139?style=flat-square" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.1.3-042139?style=flat-square" alt="Versión">
 </p>
 
 > **Artefacto:** Historia de Usuario
@@ -39,7 +39,7 @@
 ### 1. Descripción Funcional
 
 **Como** Planificador de SIL (SUPUESTO, SP-XMS-09)
-**Quiero** que cada ubicación, tipo de servicio, tipo y categoría de carga, unidad y centro de costo se traduzca con su equivalencia y que, si falta, el rechazo diga cuál
+**Quiero** que cada ubicación, tipo de servicio, unidad y centro de costo se traduzca con su equivalencia y que, si falta, el rechazo diga cuál (tipo y categoría de carga: excepción de RN-XMS-07)
 **Para** que LOGAWARE no cree maestros duplicados por un nombre mal escrito.
 
 ### 2. Actores y Stakeholders
@@ -94,9 +94,9 @@ sequenceDiagram
 
 **Escenario 1 — CA-XMS-006:**
 
-- **Dado que** una ubicación, tipo de servicio, tipo o categoría de carga, unidad o centro de costo sin equivalencia
+- **Dado que** una ubicación, tipo de servicio, unidad o centro de costo sin equivalencia
 - **Cuando** XMS intenta enviarla
-- **Entonces** la orden no se envía y el rechazo dice cuál falta; nunca viaja un nombre sin homologar
+- **Entonces** la orden no se envía y el rechazo dice cuál falta; ninguno de esos datos viaja sin homologar (tipo y categoría de carga: excepción de RN-XMS-07)
 
 **Escenario 2 — CA-XMS-007:**
 
@@ -123,13 +123,13 @@ sequenceDiagram
 
 | ID | Requisito funcional | Resultado observable |
 |---|---|---|
-| RF-XMS-004 | Homologar ubicaciones y catálogos | Cada valor se traduce con su equivalencia; sin equivalencia no se envía y el rechazo dice cuál falta. |
+| RF-XMS-004 | Homologar ubicaciones y catálogos | Cada valor se traduce con su equivalencia; sin equivalencia no se envía y el rechazo dice cuál falta (tipo y categoría de carga: excepción de RN-XMS-07). |
 
 #### 4.4 Reglas de Negocio
 
 | ID | Regla de negocio | Respaldo |
 |---|---|---|
-| RN-XMS-07 | Homologación estricta: ubicaciones, tipo de servicio, tipo y categoría de carga, unidad y centro de costo se envían solo con su equivalencia; cada ubicación viaja siempre con el mismo nombre y la misma dirección | Excel R-07, R-08, B-17 |
+| RN-XMS-07 | Homologación estricta: ubicaciones, tipo de servicio, unidad y centro de costo se envían solo con su equivalencia; cada ubicación viaja siempre con el mismo nombre y la misma dirección. **Excepción, solo en `LGW-ORT-06`:** la categoría de carga (tipo de producto) y el tipo de carga (producto) viajan con el código y el nombre de SIL; su equivalencia es opcional y, si está vigente, manda | Excel R-07, R-08, B-17; [D-073](../../DECISIONS.md#decisiones-locales) |
 | RN-XMS-06 | La validación previa bloquea el envío: dato obligatorio vacío, maestro sin homologar, fechas incoherentes, peso o volumen no mayor que cero o cliente no válido no llegan a LOGAWARE, y el error vuelve a SIL con el motivo | Excel R-14, R-06, R-05, R-08 |
 
 #### 4.5 Flujos Alternativos y de Excepción
@@ -184,6 +184,7 @@ Antes de llevar la historia a Sprint Planning, confirma:
 | 0.1.0 | 2026-11-17 | aarroyo, con el agente `unimar-analyst` | Versión inicial desde PRD-XMS-001 §5.4 y §5.5 (RF-XMS-004, CA-XMS-006, CA-XMS-007) |
 | 0.1.1 | 2026-11-17 | aarroyo, con el agente `unimar-analyst` | Cabecera: declara el código del adaptador `LGW-ORT-06`, según el catálogo de adaptadores (sin cambios de requisitos, criterios ni reglas) |
 | 0.1.2 | 2026-11-17 | aarroyo, con el agente `unimar-architect` | Dueño de las homologaciones decidido (TN-XMS-01, D-011): se corrige lo que decía «por decidir»; sin cambios de requisitos ni criterios |
+| 0.1.3 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | Descripción, CA-XMS-006, RF-XMS-004 y RN-XMS-07: en `LGW-ORT-06`, categoría y tipo de carga viajan con el código y el nombre de SIL y su equivalencia es opcional (D-073) |
 
 ---
 

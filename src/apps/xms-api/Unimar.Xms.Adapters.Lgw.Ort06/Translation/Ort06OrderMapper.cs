@@ -33,7 +33,8 @@ public static class Ort06OrderMapper
             ContactMobile = order.Contact?.Mobile,
             PointToPoint = false,
             DeliveryInOneTrip = order.DeliveryInOneTrip,
-            RequestedStart = LimaTime.Seconds(order.Windows.DepotPickup.Start),
+            // F-024 (v0.2): el inicio requerido es el llenado, aunque el retiro del vacío sea antes.
+            RequestedStart = LimaTime.Seconds(order.Windows.Filling.Start),
             RequestedEnd = LimaTime.Seconds(order.Windows.PortEntry.End),
             Notes = order.Notes,
             Budget = order.Budget is { IsEmpty: false } budget ? [budget] : null,

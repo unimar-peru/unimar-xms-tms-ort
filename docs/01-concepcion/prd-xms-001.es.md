@@ -3,7 +3,7 @@
 <p align="right">
   <img src="https://img.shields.io/badge/UNIMAR%20S.A.-Operador_Log%C3%ADstico_Aduanero-0f3e67?style=for-the-badge&logoColor=white" alt="Unimar S.A.">
   <img src="https://img.shields.io/badge/Estado-Borrador-825500?style=flat-square" alt="Estado">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.1.3-042139?style=flat-square" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.1.4-042139?style=flat-square" alt="Versión">
   <img src="https://img.shields.io/badge/Plantilla-plantilla--prd%200.2.0-003c6b?style=flat-square" alt="Plantilla">
 </p>
 
@@ -48,7 +48,7 @@
 - **Suite:** Suite UNIMAR — XMS es la única vía de la suite hacia sistemas externos (D-087)
 - **Sistema:** XMS
 - **Código del adaptador:** `LGW-ORT-06` (grupo `LGW-ORT`, sistema `LGW`), según el [catálogo de adaptadores](../02-diseno/catalogo-adaptadores-xms.es.md). El código sigue el código de API del proveedor y no lleva dirección ni modo (son atributos del adaptador); `LGW-LO-01` (autenticación) y `LGW-CLI-01` (comprobación del cliente) son llamadas del proveedor que usa el adaptador, no adaptadores aparte. La extensión de esta codificación al vocabulario de [ADR-0096](https://github.com/unimar-peru/unimar_arch/blob/main/reference/architecture/adrs/core/0096-contrato-trazabilidad-funcional-narrativa.es.md) es _propuesta_ a `unimar_arch`
-- **Versión:** 0.1.3
+- **Versión:** 0.1.4
 - **Estado:** Borrador
 - **Autor(es):** Producto XMS — aarroyo; redacción con el agente `unimar-pm`
 - **Aprobador de Negocio:** por designar — dueño del proceso de transporte de UNILOG (Callao y Piura), el mismo que aprueba PRD-SIL-002
@@ -196,7 +196,7 @@ Prioridad: **Must** para lo que el adaptador necesita para existir; **Should** p
 | RF-XMS-001 | Consumir los eventos de la orden de servicio de SIL desde Kafka | XMS toma cada evento del bus con su propio grupo de consumo; SIL nunca llama directo; un evento recibido dos veces produce una sola orden | RN-XMS-01, RN-XMS-04 | Must |
 | RF-XMS-002 | Descartar mensajes de versión menor | Un mensaje con versión menor a la ya procesada de la misma orden se descarta con registro y no llega a LOGAWARE | RN-XMS-05 | Must |
 | RF-XMS-003 | Validar antes de llamar | El adaptador no llama a LOGAWARE si falta un dato obligatorio, las fechas son incoherentes, el peso o volumen no es mayor que cero, o el RUC no es válido o no existe en LOGAWARE (CLI-01); el motivo vuelve a SIL como rechazo | RN-XMS-06, RN-XMS-08 | Must |
-| RF-XMS-004 | Homologar ubicaciones y catálogos | Cada ubicación, tipo de servicio, tipo y categoría de carga, unidad y centro de costo se traduce con su equivalencia; sin equivalencia no se envía y el rechazo dice cuál falta | RN-XMS-07 | Must |
+| RF-XMS-004 | Homologar ubicaciones y catálogos | Cada ubicación, tipo de servicio, unidad y centro de costo se traduce con su equivalencia; sin equivalencia no se envía y el rechazo dice cuál falta (tipo y categoría de carga: excepción de RN-XMS-07) | RN-XMS-07 | Must |
 | RF-XMS-005 | Traducir el alta y el reenvío completo a ORT-06 | Una orden válida se convierte al formato de ORT-06 con el `erpCodigo` de la solicitud; un cambio viaja completo con la misma clave y actualiza, no crea otra | RN-XMS-03, RN-XMS-16 | Must |
 | RF-XMS-006 | Traducir la anulación | La anulación de la solicitud llega a LOGAWARE como anulación «C» de la misma orden, con su motivo donde LogAware lo confirme | RN-XMS-03, RN-XMS-10 | Must |
 | RF-XMS-007 | Autenticarse con LO-01 y mantener la sesión vigente | La sesión con LOGAWARE nunca vence a mitad de una orden sin recuperarse: XMS vuelve a autenticarse sin intervención de nadie; con un solo inicio de sesión a la vez (propuesta) | RN-XMS-09 | Must |
@@ -218,7 +218,7 @@ Prioridad: **Must** para lo que el adaptador necesita para existir; **Should** p
 | CA-XMS-003 | **Dado** que la versión 2 de una orden ya se procesó y llega después la versión 1, **entonces** la 1 se descarta con registro, no se llama a LOGAWARE y la orden conserva los datos de la 2 | RF-XMS-002 |
 | CA-XMS-004 | **Dado** una orden con un dato obligatorio vacío, fechas incoherentes o peso o volumen no mayor que cero, **entonces** no sale ninguna llamada a LOGAWARE y SIL recibe un rechazo con el motivo | RF-XMS-003 |
 | CA-XMS-005 | **Dado** un RUC con dígito verificador inválido o que no existe en LOGAWARE, **entonces** no sale ninguna llamada a ORT-06 y SIL recibe un rechazo que lo dice | RF-XMS-003 |
-| CA-XMS-006 | **Dado** una ubicación, tipo de servicio, tipo o categoría de carga, unidad o centro de costo sin equivalencia, **entonces** la orden no se envía y el rechazo dice cuál falta; nunca viaja un nombre sin homologar | RF-XMS-004 |
+| CA-XMS-006 | **Dado** una ubicación, tipo de servicio, unidad o centro de costo sin equivalencia, **entonces** la orden no se envía y el rechazo dice cuál falta; ninguno de esos datos viaja sin homologar (tipo y categoría de carga: excepción de RN-XMS-07) | RF-XMS-004 |
 | CA-XMS-007 | **Dado** una ubicación homologada, **entonces** su nombre y su dirección llegan a LOGAWARE exactamente iguales en cada envío | RF-XMS-004 |
 | CA-XMS-008 | **Dado** una orden válida de alta, **entonces** LOGAWARE la recibe con el N.° de solicitud como `erpCodigo` y sin N° de contenedor | RF-XMS-005 |
 | CA-XMS-009 | **Dado** una orden ya enviada y corregida en SIL, **entonces** el adaptador la reenvía completa con el mismo `erpCodigo` y LOGAWARE la actualiza sin crear otra | RF-XMS-005 |
@@ -275,7 +275,7 @@ Las personas de uso son **SUPUESTO** (SP-XMS-09): se infieren de PRD-SIL-002 y d
 | RN-XMS-04 | **Idempotencia.** Procesar el mismo mensaje más de una vez produce el mismo resultado que procesarlo una vez; el bus entrega al menos una vez, así que el adaptador lo tolera. Un mensaje de la misma versión ya procesada no vuelve a llamar a LOGAWARE (propuesta) | ADR-0033; guía de mensajería de la suite (entrega al menos una vez, consumidor idempotente); Excel R-01 |
 | RN-XMS-05 | **Un mensaje de versión menor se descarta.** Lo más reciente de SIL manda sobre lo ya enviado, aunque llegue antes; el descarte queda registrado. La versión de la orden la entrega SIL (propuesta; la mecánica es de Fase 2) | Excel B-09 (regla de negocio); PRD-SIL-002 RN-ORT-07, RF-ORT-010 |
 | RN-XMS-06 | **La validación previa bloquea el envío.** Un dato obligatorio vacío, un maestro sin homologar, fechas incoherentes (retiro < llenado < ingreso a puerto ≤ cut-off), peso o volumen no mayor que cero, o un cliente no válido **no llega a LOGAWARE**; el error vuelve a SIL con el motivo y no consume la API | Excel R-14, R-06, R-05, R-08 |
-| RN-XMS-07 | **Homologación estricta.** Ubicaciones, tipo de servicio, tipo y categoría de carga, unidad y centro de costo se envían solo con su equivalencia; cada ubicación viaja siempre con el mismo nombre y la misma dirección. LOGAWARE crea esos maestros solo si no coinciden, y esta validación es la **única defensa** contra duplicados | Excel R-07, R-08, B-17 |
+| RN-XMS-07 | **Homologación estricta.** Ubicaciones, tipo de servicio, unidad y centro de costo se envían solo con su equivalencia; cada ubicación viaja siempre con el mismo nombre y la misma dirección. LOGAWARE crea esos maestros solo si no coinciden, y esta validación es la **única defensa** contra duplicados. **Excepción, solo en `LGW-ORT-06`:** la categoría de carga (tipo de producto) y el tipo de carga (producto) viajan con el código y el nombre de SIL; su equivalencia es opcional y, si está vigente, manda | Excel R-07, R-08, B-17; [D-073](../../DECISIONS.md#decisiones-locales) |
 | RN-XMS-08 | **Cliente válido.** El RUC tiene 11 dígitos con dígito verificador válido y existe en LOGAWARE (CLI-01, con caché diaria). Si no existe, la orden se rechaza con ese motivo: el alta del cliente (CLI-02 o en el TMS) está fuera del alcance de este adaptador | Excel R-09, M-05 |
 | RN-XMS-09 | **La sesión se renueva volviendo a autenticarse.** El token de LO-01 dura 20 minutos y LOGAWARE no soporta refresh token, así que XMS debe autenticarse de nuevo. _Propuesta, por validar con LogAware:_ hacerlo antes de que venza (alrededor de 15 minutos); ante un error de autenticación, volver a autenticarse **una sola vez** y repetir la llamada con el mismo `erpCodigo`; un solo inicio de sesión a la vez. Las cuatro preguntas abiertas a LogAware están en §8.2 | Excel F-001; SP-XMS-05 |
 | RN-XMS-10 | **El rechazo de negocio no se reintenta.** Un dato faltante, una orden ya planificada (LOGAWARE rechaza entonces el cambio y la anulación por API) o un error de homologación vuelven a SIL como rechazo y no se repiten. Solo se reintenta una **falla técnica**. Distinguir una de otra depende del catálogo de errores (B-08, por validar) | Excel R-02, R-14, B-07, B-08; PRD-SIL-002 RN-ORT-05 |
@@ -436,7 +436,7 @@ Cada requisito tiene su historia de usuario `US-XMS-NNN` (la misma numeración q
 - **ACL (capa anticorrupción):** capa de XMS que traduce entre los sistemas de la suite y un tercero y es la única vía hacia él; así el lenguaje del tercero no contamina al resto (D-087).
 - **Adaptador:** la pieza del ACL de XMS dedicada a un tercero; aquí, el de LOGAWARE por ORT-06 (`LGW-ORT-06`).
 - **Código de adaptador:** identificador del adaptador con la forma `<SIS>-<FAM>-<NN>`: sistema (`LGW` = LOGAWARE), familia (`LGW-ORT`) y número del código de API del proveedor (`LGW-ORT-06`). No lleva dirección ni modo; son atributos. Ver el [catálogo de adaptadores](../02-diseno/catalogo-adaptadores-xms.es.md).
-- **Homologar:** traducir un valor de SIL a su equivalente en LOGAWARE con una tabla; sin equivalencia no se envía.
+- **Homologar:** traducir un valor de SIL a su equivalente en LOGAWARE con una tabla; sin equivalencia no se envía, salvo la excepción de RN-XMS-07.
 - **Planificada:** orden que LOGAWARE ya asignó a un viaje; desde ahí rechaza cambios y anulación por API (SP-XMS-04).
 - **Mensaje obsoleto:** reenvío anterior en el tiempo (de versión menor) que llega después de uno más reciente.
 - **EXPO:** tipo de operación de exportación (Embarque); **FCL:** contenedor completo, única carga cubierta por las plantillas del Excel.
@@ -450,6 +450,7 @@ Cada requisito tiene su historia de usuario `US-XMS-NNN` (la misma numeración q
 | 0.1.1 | 2026-11-17 | aarroyo, con el agente `unimar-analyst` | §11: sustituye «Por asignar» por los enlaces a US-XMS-001 a US-XMS-015 y ajusta el texto que decía que las historias no existían |
 | 0.1.2 | 2026-11-17 | aarroyo, con el agente `unimar-analyst` | Declara el código del adaptador `LGW-ORT-06` en metadatos y resumen, y añade «Código de adaptador» al glosario; sin cambios de requisitos, criterios ni reglas |
 | 0.1.3 | 2026-11-17 | aarroyo, con el agente `unimar-architect` | TN-XMS-01 resuelta por el propietario (D-011): equivalencias de XMS, datos de lugar de MDM; se corrige lo que decía «por decidir». Sin cambios de requisitos, criterios ni reglas |
+| 0.1.4 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | RN-XMS-07, CA-XMS-006, RF-XMS-004 y glosario: en `LGW-ORT-06`, categoría y tipo de carga viajan con el código y el nombre de SIL y su equivalencia es opcional (D-073) |
 
 ---
 

@@ -5,7 +5,7 @@
 > **Fase:** 5 — Entrega y Operaciones
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.19.0
+> **Versión:** 0.24.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [plan de implementación](../02-diseno/plan-implementacion-xms-001.es.md) (paso 2e), [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md) y [Blueprint](../02-diseno/blueprint-xms-001.es.md) §6.5.3
 
@@ -27,7 +27,7 @@ El adaptador viene **apagado**. Lo enciende el entorno, no el archivo.
 | Credenciales de LO-01 | `Credentials:UsernameRef`, `Credentials:PasswordRef` y `Credentials:CompanyCodeRef` del archivo apuntan a `env:XMS_LGW_USER`, `env:XMS_LGW_PASSWORD` y `env:XMS_LGW_COMPANY` (el código de compañía de LOGAWARE; `UNITST` en su entorno de pruebas), o a `file:/ruta` para un secreto montado | **Los valores solo en el almacén de secretos del entorno** (S-43) |
 | Base y Kafka | `ConnectionStrings__Xms`, `Messaging__Kafka__BootstrapServers` | Entorno |
 | Esquema | `Unimar.Xms.Migrator` antes de arrancar la API; la API no migra (D-015) | Despliegue |
-| Equivalencias y lugares | Tablas `xms_homologation.Equivalences` y `xms_homologation.Locations`; sin filas, **toda orden se rechaza** por «sin equivalencia». `Locations` se alimenta de `mdm.party.state` (grupo `xms-mdm-locations`, DLQ `dlq.xms-mdm-locations`): depósitos, sus establecimientos y lugares de llenado; las instalaciones portuarias siguen por SQL | Negocio y MDM |
+| Equivalencias y lugares | Tablas `xms_homologation.Equivalences` y `xms_homologation.Locations`; sin filas, **toda orden se rechaza** por «sin equivalencia». `Locations` se alimenta de `mdm.party.state` (grupo `xms-mdm-locations`, DLQ `dlq.xms-mdm-locations`): depósitos, sus establecimientos y lugares de llenado; las instalaciones portuarias siguen por SQL. Los lugares de MDM se guardan además por su id en `xms_homologation.MdmLocations`, porque dos empresas pueden usar el mismo código; **al actualizar desde una versión sin esa tabla hay que rellenarla (4.9)** | Negocio y MDM |
 
 El host **no arranca** si el adaptador está encendido y falta la base, **Kafka**, la URL o una referencia de credencial, o si alguna opción es inválida (sección 1.1). Solo **una réplica consume** por adaptador: el limitador (D-033), el circuit breaker (D-010) y el token de sesión (P-04, aún sin respuesta de LogAware) son por proceso, y desde D-036 lo impone un **candado de líder** en la base de XMS y no una costumbre. Se pueden desplegar dos réplicas como activa/espera (procedimiento 4.8); **no** como dos activas.
 
@@ -129,7 +129,8 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 | `Leader:AcquireInterval` | 10 s (propuesta, por medir) | Cada cuánto reintenta tomar el candado de líder una réplica que espera (D-036). Mínimo 1 s |
 | `Leader:HeartbeatInterval` y `Leader:HeartbeatTimeout` | 2 s y 2 s (propuesta, por medir) | Cada cuánto el líder comprueba que sigue teniendo el candado y en cuánto da la comprobación por fallida (entonces para el consumo). Mínimo 1 s cada uno. El relevo espera su suma (4 s) antes de consumir; no es configurable |
 | `WindowTolerance` | 60 min | Ventana cuando SIL solo trae la hora de la cita. Entre cero (excluido) y un día; se valida al arrancar |
-| `Defaults:*` | `L`, `BAJA`, 1 PEN, entrega en un viaje = `false` | Obligatorios de ORT-06 que SIL no tiene (R-16); `Modality` y `DeliveryInOneTrip` siguen el seguimiento v0.2 (F-008, F-023; D-052). `Priority` ∈ `ALTA`, `MEDIA`, `BAJA` y `CargoValue` entre 1 y 999999999.99; se validan al arrancar |
+| `ConsolidatedShipmentTypes` | `LCL`, `LCL-LCL`, `CONS-TERRESTRE`, `CONS-AEREO` | Códigos de tipo de embarque de SIL que viajan con `ftlltl` = `L` (F-008). Los demás van con `Defaults:Modality`. Si MDM añade un tipo consolidado, hay que sumarlo aquí: un código que no está en la lista no avisa |
+| `Defaults:*` | `F`, `MEDIA`, 1 PEN, entrega en un viaje = `false` | Obligatorios de ORT-06 que SIL no tiene (R-16); `Modality`, `Priority` y `DeliveryInOneTrip` siguen el seguimiento v0.2 (F-008, F-015, F-023). `Priority` ∈ `ALTA`, `MEDIA`, `BAJA` y `CargoValue` entre 1 y 999999999.99; se validan al arrancar |
 | `DefaultContact:*` (`Name`, `Mail`, `Mobile`) | Vacío (no se envía contacto por omisión) | Contacto de la cabecera cuando la orden no trae ninguno; si la orden trae uno, viaja el de la orden. `Mail` con formato de correo y hasta 60 caracteres, `Name` hasta 20 y `Mobile` hasta 20 dígitos (límites del Swagger); se valida al arrancar. LOGAWARE exige `contactoMail` aunque el Swagger lo declare opcional |
 | `AdditionalData` | `dato01` y `dato02` | Qué «Datos adicionales» se envían. Solo admite `dato01` a `dato19`; se valida al arrancar. Ver 2.2 |
 | `CustomsOffices:{PUERTO}` | `PECLL` = `118`, `PEPAI` = `046` | Código de aduana (`dato01`) por puerto de embarque: texto de exactamente tres dígitos, con sus ceros. No puede quedar vacío si se envía `dato01`; se valida al arrancar |
@@ -200,15 +201,18 @@ El rechazo **es un resultado**, no un fallo: SIL lo recibe en `xms.tms-order.eve
 
 | Código | Qué hacer |
 | :--- | :--- |
-| `ort06.homologation.missing` | Cargar la equivalencia que dice el motivo en `xms_homologation.Equivalences`; SIL reenvía la orden con una versión nueva |
-| `ort06.location.missing` | MDM debe proyectar el lugar (vigente); no se corrige en XMS |
-| `ort06.customer.not_found` | Dar de alta al cliente en LOGAWARE (CLI-02 o el TMS) y reenviar |
-| `ort06.contract.length` | Una equivalencia o un dato de lugar no cabe en ORT-06: corregir el valor en su dueño, nunca truncarlo |
-| `ort06.cargo.*`, `ort06.schedule.*`, `ort06.field.*`, `ort06.customer.ruc.invalid` | El dato viene mal de SIL: corregir en SIL y reenviar |
+| `ort06.homologation.missing` | Mirar el campo del motivo. **Equivalencia:** cargarla en `xms_homologation.Equivalences`. **`cliente`:** SIL no envió su RUC (PE-RUC) y no tiene fila vigente; completar el RUC en SIL o cargar su fila en `[xms_lgw_ort06].[Sil_Logaware_Clientes]`. **`transportista`:** cargar su fila en `[xms_lgw_ort06].[Sil_Logaware_Transportistas]`. Después, SIL reenvía la orden con una versión nueva |
+| `ort06.location.missing` | MDM debe proyectar el lugar (vigente); no se corrige en XMS. Si el motivo dice que XMS solo tiene ese código en **otro lugar**, el de la orden aún no ha llegado de MDM: comprobar el retraso del grupo `xms-mdm-locations` y su cola de errores o, si se acaba de actualizar XMS, rellenar los ids (4.9). En el depósito de vacíos solo sale si SIL no envió la dirección elegida completa (línea de dirección y UBIGEO): completarla en MDM también lo resuelve |
+| `ort06.location.ambiguous` | Varias empresas usan ese código en MDM y la orden llegó sin el id del lugar, que SIL envía siempre: revisar en SIL por qué falta. En el puerto, que se busca solo por código, el código del terminal coincide con el de lugares de varias empresas: hay que cambiarlo en MDM |
+| `ort06.customer.not_found` | Dar de alta al cliente en LOGAWARE (CLI-02 o el TMS) con el RUC que envía SIL y reenviar; XMS no lo crea. Si el cliente tiene fila en `[xms_lgw_ort06].[Sil_Logaware_Clientes]`, comprobar antes que su documento sea el correcto: la fila vigente manda sobre el RUC de SIL |
+| `ort06.contract.length` | Una equivalencia o un dato de lugar no cabe en ORT-06: corregir el valor en su dueño, nunca truncarlo. Si el motivo nombra un código SIL de tipo de carga (producto) o de categoría de carga (tipo de producto), registrar su equivalencia en `xms_homologation.Equivalences`, con código y nombre de hasta 20 caracteres; SIL reenvía la orden con una versión nueva |
+| `ort06.cargo.*`, `ort06.schedule.*`, `ort06.field.*`, `ort06.customer.ruc.invalid` | El dato viene mal de SIL: corregir en SIL y reenviar. Si el motivo de `ort06.customer.ruc.invalid` habla del documento mapeado, lo que se corrige es la fila del cliente en XMS |
 | `ort06.customs.office.missing` | El puerto de embarque que nombra el motivo no tiene código de aduana en XMS. Si el puerto es correcto, pedir el código al área usuaria, añadirlo (2.2) y reiniciar; si no lo es, corregirlo en SIL. En ambos casos, SIL reenvía la orden con una versión nueva |
 | `ort06.customs.regime.missing` | El tipo de operación que nombra el motivo no tiene régimen en XMS: pedir el código al área usuaria, añadirlo (2.2) y reiniciar; SIL reenvía la orden con una versión nueva |
 | `lgw.ort06.already_planned` | LOGAWARE no admite cambios tras planificar: se resuelve fuera de SIL y no se reintenta; no hay tarea automática (D-019 de SIL) |
 | `lgw.rejected` | Leer los errores del motivo; si el texto describe una falla técnica y no una regla, ajustar `Ort06ErrorRules` (B-08) |
+
+**Fila de un cliente en XMS.** Solo hace falta si LOGAWARE lo tiene registrado con otro RUC. Darla de baja no bloquea al cliente: vuelve a viajar su RUC de SIL. No conviene crearla, cambiarla ni darla de baja mientras el cliente tenga órdenes que aún se puedan anular: la anulación vuelve a mirar la tabla y llevaría un RUC distinto del que llevó el alta.
 
 ### 4.2 Una orden está en la cola de errores (`dlq.xms-lgw-ort-06`)
 
@@ -323,6 +327,35 @@ Cada adaptador encendido tiene su **candado de líder** en la base de XMS (recur
 
 **Qué NO hace el candado.** No sustituye a la idempotencia (la corrección sigue en el inbox, la guardia de versión y la llamada idempotente por `erpCodigo`) ni resuelve P-04: mientras LogAware no responda si un nuevo inicio de sesión invalida el anterior, el diseño sigue exigiendo un solo consumidor. Si P-04 se responde con «no invalida», se puede estudiar consumir en más de una réplica, pero eso exige antes un limitador y un breaker compartidos (D-010, D-033) y es otra decisión.
 
+### 4.9 Rellenar los ids de los lugares de MDM
+
+La tabla `xms_homologation.MdmLocations` nace vacía y se llena con lo que llega de `mdm.party.state`. Los lugares que XMS ya había leído no vuelven solos: el grupo `xms-mdm-locations` sigue desde su offset. Hay que hacerlo una vez al actualizar desde una versión sin esa tabla, y también después de volver a una versión anterior y actualizar de nuevo.
+
+**Mientras no se haga**, un lugar que aún no tiene su id se busca por su código, como antes: si dos empresas lo comparten, puede salir la dirección de la otra. Cuando ya llegó el lugar de una de ellas, la orden de la otra se rechaza con `ort06.location.missing`.
+
+1. Elegir un momento sin órdenes en curso y aplicar la migración (`Unimar.Xms.Migrator`). Solo crea la tabla: la versión anterior puede seguir funcionando.
+2. Detener **todas** las réplicas de XMS. Kafka no deja mover el offset de un grupo con miembros; tras una parada brusca, esperar 45 s.
+3. Volver el grupo al principio del topic, que es compactado y conserva el último estado de cada empresa:
+
+   ```bash
+   kafka-consumer-groups.sh --bootstrap-server <servidores> --group xms-mdm-locations \
+     --topic mdm.party.state --reset-offsets --to-earliest --execute
+   ```
+
+4. Arrancar XMS y esperar a que el grupo quede sin retraso (`--describe`, columna `LAG` en 0).
+5. Comprobar en la base de XMS:
+
+   ```sql
+   -- Lugares que solo tienen código: deben quedar solo los sembrados a mano (terminales y datos de prueba).
+   SELECT l.PlaceCode, l.Name FROM [xms_homologation].[Locations] l
+   WHERE NOT EXISTS (SELECT 1 FROM [xms_homologation].[MdmLocations] m WHERE m.PlaceCode = l.PlaceCode);
+   -- Códigos que usan varias empresas: los que antes se pisaban.
+   SELECT PlaceCode, COUNT(DISTINCT OwnerReferenceId) AS Empresas FROM [xms_homologation].[MdmLocations]
+   GROUP BY PlaceCode HAVING COUNT(DISTINCT OwnerReferenceId) > 1;
+   ```
+
+Repetirlo no hace daño: cada mensaje deja las mismas filas, y no se tocan las sembradas a mano ni el código ERP. No borrar filas de `Locations`: guarda los terminales y es la única tabla que lee la versión anterior.
+
 ## 5. Probar y reproducir en local
 
 ```bash
@@ -351,6 +384,11 @@ El escenario de cada orden lo elige su `erpCodigo` (`SIM-REJECT-…`, `SIM-PLANN
 
 | Versión | Fecha | Autor | Cambios |
 | :--- | :--- | :--- | :--- |
+| 0.24.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Lugares de MDM por su id: tabla `MdmLocations`, cómo rellenarla al actualizar (4.9) y qué hacer con `ort06.location.ambiguous` y `ort06.location.missing` (4.1) |
+| 0.23.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | El cliente viaja con su RUC de SIL y su fila de mapeo es opcional (enmienda de D-061): qué hacer con `ort06.homologation.missing`, `ort06.customer.not_found` y `ort06.customer.ruc.invalid`, y cuándo tocar la fila de un cliente (4.1) |
+| 0.22.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Parámetro `ConsolidatedShipmentTypes` (F-008) y `ort06.location.missing` en el depósito de vacíos, que ya sale de la dirección elegida en SIL |
+| 0.21.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | `Defaults:Modality` pasa a `F` y `Defaults:Priority` a `MEDIA` (F-008 y F-015 del seguimiento v0.2) |
+| 0.20.0 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | `ort06.contract.length` (4.1): un código de producto o de tipo de producto que no cabe se resuelve registrando su equivalencia (enmienda de D-056, punto 5) |
 | 0.19.0 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | Aduana y régimen de ORT-06 fijos en la configuración: parámetros `AdditionalData`, `CustomsOffices` y `CustomsRegimes`, sección 2.2 (añadir un puerto, activar otro dato) y qué hacer ante `ort06.customs.office.missing` y `ort06.customs.regime.missing` (D-072) |
 | 0.18.0 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | Aceptación sin número de ORT (3 y 4.6): deja de ser lo esperado porque XMS ya lee `ortNumero`; se avisa y se cuenta al cerrar la orden, solo si XMS no conoce ningún número; la alerta sigue informativa y solo cuenta los adaptadores de LOGAWARE; pasos para soporte (D-071, G-037) |
 | 0.17.0 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | `ContainerSpecs` con el peso del lleno y del vacío (`EmptyWeightKg`) por tipo; la aceptación sin número se explica porque XMS todavía no lee `ortNumero` |

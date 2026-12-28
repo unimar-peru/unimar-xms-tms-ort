@@ -34,7 +34,8 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
                 DefaultPause: "00:00:20"
                 MaxPause: "00:02:00"
               Defaults:
-                Priority: MEDIA
+                Priority: ALTA
+              ConsolidatedShipmentTypes: [LCL]
               CustomsOffices:
                 PEPAI: 046
               CustomsRegimes:
@@ -103,7 +104,9 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         options.Endpoints.Customer.Should().Be("/api/Client/Client-01", "ruta del Swagger");
         options.Endpoints.Carrier.Should().Be("/api/Supplier/Supplier-01", "ruta del Swagger");
         options.WindowTolerance.Should().Be(TimeSpan.FromMinutes(60));
-        options.Defaults.Priority.Should().Be("BAJA");
+        options.Defaults.Priority.Should().Be("MEDIA", "F-015 del seguimiento v0.2");
+        options.Defaults.Modality.Should().Be("F", "F-008 del seguimiento v0.2");
+        options.ConsolidatedShipmentTypes.Should().BeEquivalentTo("LCL", "LCL-LCL", "CONS-TERRESTRE", "CONS-AEREO");
         options.Endpoints.TransportOrder.Should().Be("/api/TransportOrder/TransportOrder-06");
         options.SpecOf("40rh")!.NominalVolumeM3.Should().Be(67.3m, "sin distinguir mayúsculas");
         foreach (var iso in new[] { "20DV", "20HC", "20RF", "20RH", "40DV", "40HC", "40RF", "40RH" })
@@ -190,7 +193,8 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         options.Session.RenewAfter.Should().Be(TimeSpan.FromMinutes(12));
         options.Session.RejectedLoginCooldown.Should().Be(TimeSpan.FromMinutes(5));
         options.WindowTolerance.Should().Be(TimeSpan.FromMinutes(45));
-        options.Defaults.Priority.Should().Be("MEDIA");
+        options.Defaults.Priority.Should().Be("ALTA");
+        options.ConsolidatedShipmentTypes.Should().Equal("LCL");
         options.Credentials.PasswordRef.Should().Be("file:/run/secrets/xms-lgw-password");
         options.RateLimit.PermitsPerSecond.Should().Be(2.5);
         options.RateLimit.Burst.Should().Be(4);

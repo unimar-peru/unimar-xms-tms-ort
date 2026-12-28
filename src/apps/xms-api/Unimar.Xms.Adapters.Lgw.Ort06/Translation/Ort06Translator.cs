@@ -46,8 +46,8 @@ public sealed class UpsertTranslation(RouteTemplateSelector selector) : IActionT
 }
 
 /// <summary>
-/// Anulación «C» (R-02, RF-XMS-006): la misma orden por su <c>erpCodigo</c> con el evento <c>C</c> y el documento del cliente ya mapeado por
-/// la homologación (<c>clienteDctoIdentidadNumero</c> es obligatorio y es el de LOGAWARE, no el RUC de SIL, D-061). El motivo viaja en
+/// Anulación «C» (R-02, RF-XMS-006): la misma orden por su <c>erpCodigo</c> con el evento <c>C</c> y el documento del cliente que resolvió
+/// la homologación con la misma regla que el alta (<c>clienteDctoIdentidadNumero</c> es obligatorio, D-061). El motivo viaja en
 /// <c>notas</c> del mismo mensaje (propuesta: ORT-06 no documenta un campo de motivo, B-12). <b>Pregunta abierta a LOGAWARE:</b> el
 /// esquema del Swagger declara obligatorios 11 campos de cabecera (<c>ftlltl</c>, <c>valor</c>, catálogos, prioridad, centro de costo,
 /// <c>puntoaPunto</c>, <c>entregaTotalUnViaje</c>) también para la anulación; si LOGAWARE la rechaza por eso, habrá que enviar la

@@ -210,9 +210,8 @@ public static class LogawareSimulatorApp
 
     /// <summary>
     /// Una orden de ORT-06 de ejemplo, plana y válida contra el esquema del Swagger, con los datos del entorno de pruebas de LOGAWARE
-    /// (UNITST): cliente 20104420282, transportista 20601258481, centro de costo OPE, locales DPW y PLANTA CHINCHA, unidad «Unidades» y
-    /// tipo y categoría «General». Los códigos ERP de tipo y categoría van como <c>POR-CONFIRMAR</c>: en UNITST el catálogo los trae
-    /// nulos y el Swagger los exige (pregunta abierta a LOGAWARE).
+    /// (UNITST): cliente 20104420282, transportista 20601258481, centro de costo OPE, locales DPW y PLANTA CHINCHA, unidad CNT y
+    /// tipo de servicio EXPO (F-045 y F-014 del seguimiento v0.2), y el producto y el tipo de producto de SIL como tipo y categoría de carga.
     /// </summary>
     public static string Example()
     {

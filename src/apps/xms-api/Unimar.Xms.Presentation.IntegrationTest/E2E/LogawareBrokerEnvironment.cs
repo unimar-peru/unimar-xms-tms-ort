@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Unimar.Xms.Application.Homologation;
 using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Infrastructure.Messaging;
 using Unimar.Xms.Presentation.IntegrationTest.Arquitectura;
@@ -94,7 +95,7 @@ public class LogawareBrokerEnvironment : BrokerEnvironment
         _openTransactionsWhenCalled[erpCodigo] = open;
     }
 
-    protected override string[] TopicsToCreate => [ServiceOrderSentContract.Topic, TmsOrderAcknowledgementContract.Topic, LogawareDeadLetterTopic];
+    protected override string[] TopicsToCreate => [ServiceOrderSentContract.Topic, TmsOrderAcknowledgementContract.Topic, LogawareDeadLetterTopic, MdmPartyStateContract.Topic, "dlq." + MdmPartyStateContract.ConsumerGroup];
 
     public override async ValueTask InitializeAsync()
     {
@@ -168,7 +169,7 @@ public static class LogawareSeeds
               "expediente": "exp-2026-0001",
               "booking": "bkg 123456",
               "cliente": { "codigo": "CLI-0001", "ruc": "20100412447", "contacto": { "nombre": "Juan Perez", "correo": "jperez@cliente.pe", "celular": "999-123-456" } },
-              "tipoCarga": "REFRIGERADA", "categoriaCarga": "AGRO", "tipoServicio": "EXPO", "centroCosto": "CALLAO",
+              "tipoCarga": "PALTA-HASS", "tipoCargaNombre": "Palta Hass", "categoriaCarga": "AGRO", "categoriaCargaNombre": "Agro", "tipoServicio": "EXPO", "centroCosto": "CALLAO",
               "prioridad": "media", "valorReferencial": 150000.5, "refrigerada": true,
               "contenedores": [ { "tipoIso": "40RH", "cantidad": 2, "pesoKg": 52000.5 }, { "tipoIso": "20GP", "cantidad": 1, "pesoKg": 21000 } ],
               "ubicaciones": { "depositoTemporal": "DEP-CALLAO-01", "planta": "PLA-AGRO-01", "terminal": "TER-APM-01" },

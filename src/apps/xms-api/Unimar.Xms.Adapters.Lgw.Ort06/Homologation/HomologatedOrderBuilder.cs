@@ -18,7 +18,7 @@ public sealed record ResolvedCatalogs(
     Equivalence CostCenter,
     TripPlaces Places)
 {
-    /// <summary>El cliente y, si SIL lo envía, el transportista, mapeados a LOGAWARE (D-061).</summary>
+    /// <summary>El cliente y, si SIL lo envía, el transportista, con el documento que viaja a LOGAWARE (D-061).</summary>
     public required ResolvedParties Parties { get; init; }
 }
 
@@ -39,7 +39,7 @@ public static class HomologatedOrderBuilder
         return Identity(input, resolved, lines) with
         {
             Profile = ProfileOf(data),
-            CarrierDocument = resolved.Parties.Carrier?.Mapping.TargetDocument,
+            CarrierDocument = resolved.Parties.Carrier?.Document,
             CarrierKey = resolved.Parties.Carrier?.Key,
             Temperature = Ort06Temperature.ToSend(refrigerated, data.Reefer?.Temperature),
             Budget = options.Budget is { IsEmpty: false } budget ? budget : null,
@@ -72,7 +72,7 @@ public static class HomologatedOrderBuilder
             Profile = ProfileOf(data),
             Booking = TextNormalizer.Upper(data.Booking),
             Expedient = TextNormalizer.Upper(data.Expedient),
-            CustomerRuc = resolved.Parties.Customer.Mapping.TargetDocument,
+            CustomerRuc = resolved.Parties.Customer.Document,
             CustomerKey = resolved.Parties.Customer.Key,
             Contact = Contact(data.Customer?.Contact) ?? DefaultContact(options.DefaultContact),
             CargoType = new CodeName(resolved.CargoType.TargetCode, resolved.CargoType.TargetName),
@@ -81,7 +81,7 @@ public static class HomologatedOrderBuilder
             UnitName = resolved.Unit.TargetName,
             CostCenterCode = resolved.CostCenter.TargetCode,
             Priority = (TextNormalizer.Upper(data.Priority) ?? options.Defaults.Priority).ToUpperInvariant(),
-            Modality = options.Defaults.Modality,
+            Modality = options.ModalityOf(data.ShipmentType),
             CargoValue = Math.Round(data.CargoValue ?? options.Defaults.CargoValue, Decimals, MidpointRounding.AwayFromZero),
             DeliveryInOneTrip = options.Defaults.DeliveryInOneTrip,
             Lines = lines.Select(line => line.Line).ToList(),

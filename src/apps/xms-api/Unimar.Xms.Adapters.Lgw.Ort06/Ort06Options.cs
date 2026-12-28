@@ -26,11 +26,14 @@ public sealed class ContainerSpec
 /// <summary>Valores por omisión de lo que ORT-06 exige y SIL no tiene (R-16, RF-ORT-011). Todos son <b>propuesta</b> por validar con LogAware y el negocio.</summary>
 public sealed class Ort06Defaults
 {
-    /// <summary><c>ftlltl</c>: el seguimiento de UNILOG fija «L» (LTL) por defecto (F-008, v0.2; antes F, M-46).</summary>
-    public string Modality { get; set; } = "L";
+    /// <summary><c>ftlltl</c> de la carga consolidada (F-008).</summary>
+    public const string ConsolidatedModality = "L";
 
-    /// <summary><c>prioridadNombre</c> cuando SIL no la trae (defecto de la API: BAJA).</summary>
-    public string Priority { get; set; } = "BAJA";
+    /// <summary><c>ftlltl</c> de todo tipo de embarque que no es carga consolidada: «F» (full, F-008 de la v0.2).</summary>
+    public string Modality { get; set; } = "F";
+
+    /// <summary><c>prioridadNombre</c> cuando SIL no la trae: «MEDIA» en la fase 1 (F-015, v0.2; el defecto de la API es BAJA).</summary>
+    public string Priority { get; set; } = "MEDIA";
 
     /// <summary><c>valor</c> en PEN cuando SIL no lo trae (la API exige al menos 1).</summary>
     public decimal CargoValue { get; set; } = 1m;
@@ -79,6 +82,13 @@ public sealed class Ort06Options : LogawareOptions
     public Ort06Defaults Defaults { get; set; } = new();
 
     /// <summary>
+    /// Los tipos de embarque de SIL que son carga consolidada y viajan con <c>ftlltl</c> = «L» (F-008); los demás, y el dato ausente, van con
+    /// <see cref="Ort06Defaults.Modality"/>. Es una lista y no la primera letra del código: <c>CONS-AEREO</c> es consolidado y
+    /// <c>FCL-LCL</c>, no.
+    /// </summary>
+    public IReadOnlyList<string> ConsolidatedShipmentTypes { get; set; } = [];
+
+    /// <summary>
     /// El elemento de <c>presupuesto</c> (una lista en el Swagger; XMS envía uno). Vacío por omisión: el seguimiento no indica ningún
     /// valor que enviar y entonces no viaja (propuesta, G-025). Si se configura algo, <c>CurrencyCode</c> es obligatoria (el Swagger
     /// exige <c>presupuestoMonedaAbreviatura</c>) y los indicadores viajan como texto.
@@ -117,6 +127,12 @@ public sealed class Ort06Options : LogawareOptions
         .. base.Problems(),
         .. Ort06OptionProblems.Of(this),
     ];
+
+    /// <summary>La modalidad (<c>ftlltl</c>) de un tipo de embarque de SIL, sin distinguir mayúsculas. Un código desconocido no rechaza la orden.</summary>
+    public string ModalityOf(string? shipmentType) =>
+        ConsolidatedShipmentTypes.Contains(Homologation.TextNormalizer.Clean(shipmentType), StringComparer.OrdinalIgnoreCase)
+            ? Ort06Defaults.ConsolidatedModality
+            : Defaults.Modality;
 
     /// <summary>Busca la ficha de un tipo de contenedor, sin distinguir mayúsculas.</summary>
     public ContainerSpec? SpecOf(string isoType) => ContainerSpecs.GetValueOrDefault(isoType);

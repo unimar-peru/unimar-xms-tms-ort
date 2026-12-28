@@ -77,6 +77,7 @@ public static class SilPhoto
         ["id"] = JobId(order),
         ["code"] = Text(data, "expediente"),
         ["operationType"] = Text(data, "tipoOperacion"),
+        ["shipmentType"] = Code(Text(data, "tipoEmbarque")),
         ["bookingNumber"] = Text(data, "booking"),
         ["site"] = Code(Text(data, "centroCosto")),
         ["customer"] = Party(data["cliente"], "Cliente"),
@@ -96,13 +97,27 @@ public static class SilPhoto
 
     private static JsonObject Transport(JsonObject data) => new()
     {
-        ["emptyContainerDepotAddress"] = Code(Text(data["ubicaciones"], "depositoTemporal")),
-        ["fillingPlace"] = Code(Text(data["ubicaciones"], "planta")),
+        ["emptyContainerDepot"] = Text(data["ubicaciones"], "depositoTemporalNombre") is { } depot ? Place("DEPOSITO", null, depot) : null,
+        ["emptyContainerDepotAddress"] = ChosenAddress(data["ubicaciones"]),
+        ["fillingPlace"] = Place(Text(data["ubicaciones"], "planta"), Text(data["ubicaciones"], "plantaId")),
         ["fillingAt"] = data["citas"]?["llenado"]?["inicio"]?.DeepClone(),
         ["observations"] = data["notas"]?.DeepClone(),
         // D-061: el transportista terrestre es propuesta a SIL; solo va si el modelo interno lo trae.
         ["carrier"] = Party(data["transportista"], "Transportista"),
     };
+
+    // La dirección elegida del depósito; sin dirección en el modelo interno, solo su código.
+    private static JsonObject? ChosenAddress(JsonNode? places)
+    {
+        var address = Place(Text(places, "depositoTemporal"), Text(places, "depositoTemporalId"));
+        if (address is not null && Text(places, "depositoTemporalDireccion") is { } line)
+        {
+            address["addressLine1"] = line;
+            address["ubigeo"] = Text(places, "depositoTemporalUbigeo");
+        }
+
+        return address;
+    }
 
     // Un tercero como lo enviaría SIL: el código (propuesta, D-061) solo si el modelo interno lo trae, y el RUC como identificador tributario.
     private static JsonObject? Party(JsonNode? party, string name)
@@ -140,7 +155,8 @@ public static class SilPhoto
                 ["containerCount"] = line?["cantidad"]?.DeepClone(),
                 ["containerSize"] = Code(iso.Length >= 2 ? iso[..2] : iso),
                 ["containerType"] = Code(iso.Length > 2 ? iso[2..] : null),
-                ["productType"] = Code(Text(data, "categoriaCarga")),
+                ["productType"] = Code(Text(data, "categoriaCarga"), Text(data, "categoriaCargaNombre")),
+                ["product"] = Code(Text(data, "tipoCarga"), Text(data, "tipoCargaNombre")),
                 ["dangerousGoodsDivisionCodes"] = new JsonArray(),
             });
         }
@@ -148,7 +164,20 @@ public static class SilPhoto
         return groups;
     }
 
-    private static JsonObject? Code(string? code) => code is null ? null : new JsonObject { ["code"] = code, ["name"] = code };
+    private static JsonObject? Code(string? code, string? name = null) =>
+        code is null ? null : new JsonObject { ["code"] = code, ["name"] = name ?? code };
+
+    // Un lugar siempre lleva su id de MDM, como en SIL; si el modelo interno no lo trae, uno estable por código que XMS no tiene proyectado.
+    private static JsonObject? Place(string? code, string? id, string? name = null)
+    {
+        var place = Code(code, name);
+        if (place is not null)
+        {
+            place["mdmReferenceId"] = id ?? JobId("lugar/" + code);
+        }
+
+        return place;
+    }
 
     private static JsonObject? Named(JsonNode? name) => name is null ? null : new JsonObject { ["code"] = "X", ["name"] = name.DeepClone() };
 

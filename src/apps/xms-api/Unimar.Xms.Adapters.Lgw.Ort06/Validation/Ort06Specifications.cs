@@ -26,7 +26,7 @@ public static class Ort06Specifications
 
     /// <summary>
     /// Alta y reenvío completo: todo lo obligatorio, las citas coherentes y el cliente identificado (código o RUC de SIL). Que el documento
-    /// mapeado sea un RUC válido lo comprueba la homologación: el RUC que viaja a LOGAWARE sale del mapeo de XMS, no de SIL (D-061).
+    /// sea un RUC válido lo comprueba la homologación, que es quien sabe si viaja el de su mapeo en XMS o el de SIL (D-061).
     /// </summary>
     public static Specification<Ort06Candidate> Upsert { get; } = Identity
         .And(Customer)
@@ -60,15 +60,16 @@ public static class Ort06Specifications
             : [];
     });
 
-    // El cliente es obligatorio en el alta y en la anulación (clienteDctoIdentidadNumero es obligatorio en ORT-06 y sale de su mapeo):
-    // basta su código o su RUC de SIL, la llave del mapeo (D-061). Cada dato mide lo que su columna en la tabla de mapeo.
+    // El cliente es obligatorio en el alta y en la anulación (clienteDctoIdentidadNumero es obligatorio en ORT-06): hace falta su RUC de SIL
+    // o, si tiene mapeo en XMS, su código; que el código tenga fila lo sabe la homologación (D-061). Cada dato mide lo que su columna en la
+    // tabla de mapeo.
     private static Specification<Ort06Candidate> Customer => Specification<Ort06Candidate>.From(candidate =>
     {
         var customer = candidate.Data.Customer;
         var errors = new List<Error>();
         if (PartyKey.Of(customer?.Code, customer?.Ruc) is null)
         {
-            errors.Add(new Error("ort06.field.required", "Falta el cliente: SIL debe enviar su código o su RUC (identificador tributario PE-RUC).", CustomerField));
+            errors.Add(new Error("ort06.field.required", "Falta el RUC del cliente: SIL debe enviar su identificador tributario de tipo PE-RUC o, si el cliente tiene mapeo en XMS, su código.", CustomerField));
         }
 
         Limit(errors, customer?.Code, new FieldLimit("cliente.codigo", Ort06Limits.SilCode));
@@ -171,6 +172,9 @@ public static class Ort06Specifications
             Limit(errors, value, new FieldLimit(name, Ort06Limits.SilCode));
         }
 
+        Limit(errors, data.Places?.TemporaryDepotName, new FieldLimit("ubicaciones.depositoTemporalNombre", HomologationLimits.PlaceName));
+        Limit(errors, data.Places?.TemporaryDepotAddress, new FieldLimit("ubicaciones.depositoTemporalDireccion", HomologationLimits.PlaceAddress));
+        Limit(errors, data.Places?.TemporaryDepotUbigeo, new FieldLimit("ubicaciones.depositoTemporalUbigeo", HomologationLimits.PlaceUbigeo));
         Limit(errors, data.Booking, new FieldLimit("booking", Ort06Limits.Reference));
         Limit(errors, data.Expedient, new FieldLimit("expediente", Ort06Limits.Reference));
         Limit(errors, data.Notes, new FieldLimit("notas", Ort06Limits.Notes));

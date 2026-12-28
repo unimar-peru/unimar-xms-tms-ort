@@ -26,6 +26,7 @@ public sealed class ServiceOrderSentReaderTest
 
         data.OperationType.Should().Be("EXPO");
         data.ServiceType.Should().Be("EXPO");
+        data.ShipmentType.Should().Be("FCL");
         data.Expedient.Should().Be("EXP-00012");
         data.Booking.Should().Be("255123456");
         data.Customer!.Ruc.Should().Be("20512345678");
@@ -35,7 +36,9 @@ public sealed class ServiceOrderSentReaderTest
         data.CostCenter.Should().Be("CALLAO");
         data.Unit.Should().Be("CNT");
         data.CargoCategory.Should().Be("FRUTA");
-        data.CargoType.Should().Be(ServiceOrderSentReader.RefrigeratedCargo);
+        data.CargoCategoryName.Should().Be("Fruta fresca");
+        data.CargoType.Should().Be("PALTA-HASS");
+        data.CargoTypeName.Should().Be("Palta Hass");
         data.Refrigerated.Should().BeTrue();
         data.Priority.Should().BeNull("la prioridad y el valor los pone Defaults (D-016)");
         data.CargoValue.Should().BeNull();
@@ -66,6 +69,9 @@ public sealed class ServiceOrderSentReaderTest
         var places = Read().Places!;
 
         places.TemporaryDepot.Should().Be("DEP-000012-01");
+        places.TemporaryDepotName.Should().Be("Depósito Unimar Callao", "el nombre es el del depósito, no el de la dirección (F-053)");
+        places.TemporaryDepotAddress.Should().Be("Av. Néstor Gambetta 1265, Ventanilla");
+        places.TemporaryDepotUbigeo.Should().Be("070106");
         places.FillingPlace.Should().Be("LL-0007");
         places.Port.Should().Be("PECLL-DPWORLD");
     }
@@ -80,6 +86,8 @@ public sealed class ServiceOrderSentReaderTest
         var places = Read(photo).Places!;
 
         places.TemporaryDepot.Should().Be("DEP-000012");
+        places.TemporaryDepotName.Should().BeNull("sin dirección elegida, el lugar proyectado ya es el depósito");
+        places.TemporaryDepotAddress.Should().BeNull();
         places.Port.Should().Be("PECLL");
     }
 
@@ -159,8 +167,8 @@ public sealed class ServiceOrderSentReaderTest
     [Fact]
     public void El_ejemplo_de_SIL_pasa_la_validacion_con_los_valores_por_omision_y_deja_el_modelo_interno_como_data()
     {
-        // El RUC del ejemplo (20512345678) no cumple el dígito verificador de R-09, pero ya no se valida: es la llave del mapeo, y el RUC
-        // que viaja sale de la tabla de XMS (D-061).
+        // El RUC del ejemplo (20512345678) no cumple el dígito verificador de R-09, pero aquí no se comprueba: ese cliente tiene fila
+        // en XMS y viaja el de la fila; cuál comprobar lo sabe la homologación (D-061).
         var photo = Fixture();
         var result = new Ort06Validator(Samples.Options(o => o.ContainerSpecs["40RH"] = new ContainerSpec { NominalVolumeM3 = 67.3m, EstimatedWeightKg = 29000m }))
             .Validate(Samples.Request(photo, erp: "OS-00012-01-03"));

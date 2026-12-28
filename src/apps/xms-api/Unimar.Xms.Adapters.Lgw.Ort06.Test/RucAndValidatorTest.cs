@@ -155,11 +155,11 @@ public sealed class RucAndValidatorTest
     }
 
     [Fact]
-    public void La_validacion_ya_no_mira_el_digito_verificador_del_RUC_de_SIL_porque_el_que_viaja_sale_del_mapeo()
+    public void La_validacion_no_mira_el_digito_verificador_del_RUC_de_SIL_porque_lo_comprueba_la_homologacion()
     {
         var data = Samples.Mutate(d => d["cliente"]!["ruc"] = "20100412448");
 
-        Validator.ValidateModel(Samples.Request(data)).IsSuccess.Should().BeTrue("el RUC de SIL es solo la llave del mapeo; el RUC mapeado lo comprueba la homologación (D-061)");
+        Validator.ValidateModel(Samples.Request(data)).IsSuccess.Should().BeTrue("con fila vigente viaja el RUC de la fila: solo la homologación sabe cuál comprobar (D-061)");
     }
 
     [Fact]

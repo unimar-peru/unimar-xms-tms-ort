@@ -12,13 +12,15 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
 /// <summary>
 /// Puerto «homologar» de ORT-06 (R-07, R-08, RF-XMS-004): traduce los códigos de SIL con las tablas de equivalencia de XMS, mapea el
 /// cliente y el transportista con sus tablas propias de XMS (D-061) y toma los datos de lugar de la proyección de MDM (D-011). Si falta
-/// alguna equivalencia o mapeo, la orden no se envía y el rechazo dice cuál (CA-XMS-006): nunca viaja un nombre ni un documento sin
-/// homologar. Deja la orden resuelta como el <c>data</c> de la solicitud. La anulación solo mapea el cliente:
-/// <c>clienteDctoIdentidadNumero</c> es obligatorio en el «C» y debe ser el documento de LOGAWARE, no el RUC de SIL.
+/// alguna equivalencia o mapeo, la orden no se envía y el rechazo dice cuál (CA-XMS-006). Hay dos excepciones, en las que la fila es
+/// opcional y manda si está vigente: el tipo y la categoría de carga (el producto y su tipo en SIL), que sin ella viajan con el código y el
+/// nombre de SIL; y el cliente, que sin ella viaja con el RUC de SIL. Deja la orden resuelta como el <c>data</c> de la solicitud. La
+/// anulación solo resuelve el cliente (<c>clienteDctoIdentidadNumero</c> es obligatorio en el «C»), con la misma regla que el alta.
 /// </summary>
 public sealed class Ort06Homologator(Ort06Sources sources, Ort06Options options) : IOrderHomologator
 {
     private const string DefaultUnit = "CONTENEDOR";
+    private const string NoCoordinate = "0";
     private readonly Ort06PartyResolver _parties = new(sources.Parties);
 
     /// <inheritdoc />
@@ -40,7 +42,7 @@ public sealed class Ort06Homologator(Ort06Sources sources, Ort06Options options)
     {
         var adapter = request.Adapter;
         var catalogs = await sources.Catalog.ResolveAsync(adapter, Requests(data), cancellationToken).ConfigureAwait(false);
-        var places = await sources.Locations.ResolveAsync(PlaceCodes(data), cancellationToken).ConfigureAwait(false);
+        var places = await sources.Locations.ResolveAsync([DepotOf(data.Places!), PlantOf(data.Places!), PortOf(data.Places!)], cancellationToken).ConfigureAwait(false);
         var customer = await _parties.FindAsync(adapter, CustomerOf(data), cancellationToken).ConfigureAwait(false);
         var carrier = data.Carrier is null ? null : await _parties.FindAsync(adapter, CarrierOf(data.Carrier), cancellationToken).ConfigureAwait(false);
         var resolved = Resolve(data, new Lookups(catalogs, places, customer, carrier));
@@ -75,15 +77,16 @@ public sealed class Ort06Homologator(Ort06Sources sources, Ort06Options options)
         var cancellation = new HomologatedCancellation
         {
             CustomerKey = customer.Key,
-            CustomerDocument = customer.Mapping.TargetDocument,
+            CustomerDocument = customer.Document,
             CancelReason = data.CancelReason,
         };
         return Result<OrderRequest>.Success(request with { Data = JsonSerializer.SerializeToElement(cancellation, Ort06OrderDataReader.Options) });
     }
 
     private static PartyLookup CustomerOf(Ort06OrderData data) =>
-        new(PartyKind.Customer, PartyKey.Of(data.Customer?.Code, data.Customer?.Ruc), null);
+        new(PartyKind.Customer, PartyKey.Of(data.Customer?.Code, data.Customer?.Ruc), null) { SilRuc = data.Customer?.Ruc };
 
+    // Sin SilRuc: el transportista exige su fila.
     private static PartyLookup CarrierOf(Ort06Carrier carrier) =>
         new(PartyKind.Carrier, PartyKey.Of(carrier.Code, carrier.Ruc), null);
 
@@ -104,7 +107,12 @@ public sealed class Ort06Homologator(Ort06Sources sources, Ort06Options options)
         return requests;
     }
 
-    private static string[] PlaceCodes(Ort06OrderData data) => [data.Places!.TemporaryDepot!, data.Places.FillingPlace!, data.Places.Port!];
+    private static LocationQuery DepotOf(Ort06Places places) => new(places.TemporaryDepot!, places.TemporaryDepotId);
+
+    private static LocationQuery PlantOf(Ort06Places places) => new(places.FillingPlace!, places.FillingPlaceId);
+
+    // Solo por código: XMS no proyecta las instalaciones portuarias de MDM (G-052) y el terminal se siembra a mano, sin id.
+    private static LocationQuery PortOf(Ort06Places places) => new(places.Port!);
 
     private static Result<ResolvedCatalogs> Resolve(Ort06OrderData data, Lookups found)
     {
@@ -113,14 +121,14 @@ public sealed class Ort06Homologator(Ort06Sources sources, Ort06Options options)
         var carrier = found.Carrier is null ? null : Ort06PartyResolver.Resolve(missing, found.Carrier);
         var catalogs = found.Catalogs;
         var places = found.Places;
-        var type = Find(missing, catalogs, new EquivalenceRequest(EquivalenceKind.CargoType, data.CargoType!));
-        var category = Find(missing, catalogs, new EquivalenceRequest(EquivalenceKind.CargoCategory, data.CargoCategory!));
+        var type = FindOrSil(missing, catalogs, new SilValue(EquivalenceKind.CargoType, data.CargoType!, data.CargoTypeName));
+        var category = FindOrSil(missing, catalogs, new SilValue(EquivalenceKind.CargoCategory, data.CargoCategory!, data.CargoCategoryName));
         var unit = Find(missing, catalogs, new EquivalenceRequest(EquivalenceKind.Unit, data.Unit ?? DefaultUnit));
         var costCenter = Find(missing, catalogs, new EquivalenceRequest(EquivalenceKind.CostCenter, data.CostCenter!));
         var service = string.IsNullOrWhiteSpace(data.ServiceType) ? null : Find(missing, catalogs, new EquivalenceRequest(EquivalenceKind.ServiceType, data.ServiceType));
-        var depot = Place(missing, places, (data.Places!.TemporaryDepot!, "ubicaciones.depositoTemporal"));
-        var plant = Place(missing, places, (data.Places.FillingPlace!, "ubicaciones.planta"));
-        var terminal = Place(missing, places, (data.Places.Port!, "ubicaciones.terminal"));
+        var depot = Depot(missing, places, data.Places!);
+        var plant = Place(missing, places, (PlantOf(data.Places!), "ubicaciones.planta"));
+        var terminal = Place(missing, places, (PortOf(data.Places!), "ubicaciones.terminal"));
         if (missing.Count > 0)
         {
             return Result<ResolvedCatalogs>.Failure(ErrorSummary.Combine(missing));
@@ -145,16 +153,61 @@ public sealed class Ort06Homologator(Ort06Sources sources, Ort06Options options)
         return found;
     }
 
-    private static LocationDetail? Place(List<Error> missing, IReadOnlyDictionary<string, LocationDetail> places, (string Code, string Field) place)
+    // La fila vigente manda; sin ella viaja lo de SIL. Nada se trunca: dos productos recortados igual chocarían, porque LOGAWARE rechaza un
+    // nombre que ya existe con otro código. Un nombre que falta o no cabe se reemplaza por el código, que es único.
+    private static Equivalence? FindOrSil(List<Error> errors, EquivalenceSet catalogs, SilValue value)
     {
-        var (code, field) = place;
-        var found = places.GetValueOrDefault(code);
-        if (found is null)
+        var (kind, code, name) = value;
+        if (catalogs.Find(kind, code) is { } found)
         {
-            missing.Add(new Error("ort06.location.missing", $"El lugar «{QuotedValue.Of(code)}» no está proyectado desde MDM: sin nombre, dirección ni UBIGEO no se envía.", field));
+            return found;
         }
 
-        return found;
+        if (code.Length > HomologationLimits.CatalogText)
+        {
+            errors.Add(new Error("ort06.contract.length", $"El código SIL «{QuotedValue.Of(code)}» de {Label(kind)} excede {HomologationLimits.CatalogText} caracteres en LOGAWARE: registre una equivalencia de {Label(kind)} en XMS.", FieldOf(kind)));
+            return null;
+        }
+
+        var fits = !string.IsNullOrWhiteSpace(name) && name.Length <= HomologationLimits.CatalogText;
+        return new Equivalence(code, code, fits ? name! : code);
+    }
+
+    private sealed record SilValue(EquivalenceKind Kind, string Code, string? Name);
+
+    private static LocationDetail? Place(List<Error> missing, IReadOnlyDictionary<LocationQuery, LocationMatch> places, (LocationQuery Query, string Field) place)
+    {
+        var (query, field) = place;
+        var match = places.GetValueOrDefault(query) ?? new LocationMatch(LocationOutcome.Missing);
+        if (match.Detail is null)
+        {
+            missing.Add(NotFound(match.Outcome, QuotedValue.Of(query.Code), field));
+        }
+
+        return match.Detail;
+    }
+
+    private static Error NotFound(LocationOutcome outcome, string code, string field) => outcome switch
+    {
+        LocationOutcome.Ambiguous => new Error(
+            "ort06.location.ambiguous", $"Varias empresas usan el código de lugar «{code}» en MDM y la orden no trae el id que las distingue: no se envía, porque podría salir con la dirección de otra.", field),
+        LocationOutcome.CodeOfAnotherPlace => new Error(
+            "ort06.location.missing", $"El lugar «{code}» de la orden no está proyectado desde MDM; XMS solo tiene ese código en otro lugar y no se envía con su dirección.", field),
+        _ => new Error(
+            "ort06.location.missing", $"El lugar «{code}» no está proyectado desde MDM: sin nombre, dirección ni UBIGEO no se envía.", field),
+    };
+
+    // La foto de SIL manda (D-075). Sin foto completa vale la proyección, con el nombre del depósito si SIL lo trae (F-053 y F-075).
+    private static LocationDetail? Depot(List<Error> missing, IReadOnlyDictionary<LocationQuery, LocationMatch> places, Ort06Places chosen)
+    {
+        var (code, name) = (chosen.TemporaryDepot!, chosen.TemporaryDepotName);
+        if (name is not null && chosen is { TemporaryDepotAddress: { } address, TemporaryDepotUbigeo: { } ubigeo })
+        {
+            return new LocationDetail(code, name, address, ubigeo, NoCoordinate, NoCoordinate, null);
+        }
+
+        var place = Place(missing, places, (DepotOf(chosen), "ubicaciones.depositoTemporal"));
+        return name is null || place is null ? place : place with { Name = name };
     }
 
     private static string FieldOf(EquivalenceKind kind) => kind switch
@@ -191,6 +244,6 @@ public sealed record Ort06Sources(IEquivalenceCatalog Catalog, ILocationDirector
 /// <param name="Carrier">El transportista buscado; <c>null</c> si la orden no lo trae.</param>
 internal sealed record Lookups(
     EquivalenceSet Catalogs,
-    IReadOnlyDictionary<string, LocationDetail> Places,
+    IReadOnlyDictionary<LocationQuery, LocationMatch> Places,
     PartyLookup Customer,
     PartyLookup? Carrier);

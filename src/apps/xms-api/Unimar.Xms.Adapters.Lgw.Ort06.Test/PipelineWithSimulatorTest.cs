@@ -55,16 +55,16 @@ public sealed class PipelineWithSimulatorTest
 
         var rejected = Rejected(outcome);
         rejected.Code.Should().Be("ort06.customer.ruc.invalid");
-        rejected.Origin.Should().Be(RejectionOrigin.XmsHomologation, "el RUC que viaja sale del mapeo de XMS: lo comprueba la homologación (D-061)");
+        rejected.Origin.Should().Be(RejectionOrigin.XmsHomologation, "el RUC que viaja lo resuelve y lo comprueba la homologación (D-061)");
         harness.Simulator.State.Logins.Should().Be(0);
     }
 
     [Fact]
-    public async Task Un_cliente_sin_mapeo_vigente_no_llama_a_ninguna_API_y_nunca_viaja_el_RUC_de_SIL()
+    public async Task Un_cliente_con_el_mapeo_dado_de_baja_y_sin_RUC_no_llama_a_ninguna_API()
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"]!["codigo"] = "CLI-BAJA")));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"] = new JsonObject { ["codigo"] = "CLI-BAJA" })));
 
         var rejected = Rejected(outcome);
         rejected.Code.Should().Be("ort06.homologation.missing");
@@ -209,11 +209,11 @@ public sealed class PipelineWithSimulatorTest
     }
 
     [Fact]
-    public async Task La_anulacion_de_un_cliente_sin_mapeo_se_rechaza_sin_llamar_a_LOGAWARE()
+    public async Task La_anulacion_de_un_cliente_sin_mapeo_ni_RUC_se_rechaza_sin_llamar_a_LOGAWARE()
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["codigo"] = "CLI-DESCONOCIDO", ["ruc"] = "20100412447" } }, OrderAction.Cancel));
+        var outcome = await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["codigo"] = "CLI-DESCONOCIDO" } }, OrderAction.Cancel));
 
         Rejected(outcome).Code.Should().Be("ort06.homologation.missing");
         harness.Simulator.State.Logins.Should().Be(0);

@@ -47,8 +47,8 @@ public enum PartyKeyType
 }
 
 /// <summary>
-/// La llave con que se busca un tercero (D-061): su código SIL si el evento lo trae; si no, su identificador tributario. Nunca las dos a
-/// la vez: con código, el identificador tributario no se mira.
+/// La llave con que se busca un tercero (D-061): su código SIL si el evento lo trae; si no, su identificador tributario. Cada
+/// consulta usa una sola.
 /// </summary>
 /// <param name="Type">Código o identificador tributario.</param>
 /// <param name="Value">El valor tal como lo envía SIL (se compara exacto).</param>
@@ -84,7 +84,7 @@ public sealed record PartyMappingQuery(PartyMappingRoute Route, PartyKind Kind, 
 
 /// <summary>
 /// Puerto de los mapeos de cliente y transportista de XMS (D-061). Resuelve por código SIL o por identificador tributario y solo
-/// devuelve un mapeo vigente; sin él, la orden no se envía (RF-XMS-004) y nunca viaja el dato de SIL sin mapear. Una ruta sin tabla es
+/// devuelve un mapeo vigente; qué hacer sin él (rechazar la orden o enviar el dato de SIL) lo decide el adaptador. Una ruta sin tabla es
 /// un defecto de configuración y se lanza como <see cref="InvalidOperationException"/>, no como rechazo de la orden.
 /// </summary>
 public interface IPartyMappings

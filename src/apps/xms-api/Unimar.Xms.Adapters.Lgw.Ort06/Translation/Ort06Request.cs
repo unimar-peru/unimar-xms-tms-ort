@@ -96,7 +96,7 @@ public sealed record Ort06Order
     [JsonPropertyName("entregaTotalUnViaje")]
     public bool? DeliveryInOneTrip { get; init; }
 
-    /// <summary>Inicio requerido, <c>YYYY-MM-DDTHH:MM:SS</c> en hora de Lima.</summary>
+    /// <summary>Inicio requerido (el llenado, F-024), <c>YYYY-MM-DDTHH:MM:SS</c> en hora de Lima.</summary>
     [JsonPropertyName("fechaInicioReq")]
     public string? RequestedStart { get; init; }
 

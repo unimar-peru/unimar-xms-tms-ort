@@ -118,8 +118,8 @@ verificar "LIMITE: accepted tras el 429 con Retry-After (el limitador pausó)" 1
 verificar "CANTIDAD0: rechazada sin llamar" 1 "$(acuses_con CANTIDAD0 'ort06.cargo.quantity.invalid')"
 verificar "RUCMALO: cliente mapeado a un RUC inválido, rechazada sin llamar (D-061)" 1 "$(acuses_con RUCMALO 'ort06.customer.ruc.invalid')"
 verificar "RUCNOEXISTE: cliente mapeado a un RUC que LOGAWARE no tiene, rechazada por CLI-01" 1 "$(acuses_con RUCNOEXISTE 'ort06.customer.not_found')"
-verificar "CLIENTEBAJA: mapeo del cliente dado de baja, rechazada sin llamar" 1 "$(acuses_con CLIENTEBAJA 'ort06.homologation.missing')"
-verificar "SINMAPEO: cliente sin fila de mapeo, rechazada sin llamar (el RUC de SIL no viaja)" 1 "$(acuses_con SINMAPEO 'ort06.homologation.missing')"
+verificar "CLIENTEBAJA: mapeo del cliente dado de baja, viaja su RUC de SIL: accepted" 1 "$(acuses_con CLIENTEBAJA "$ACEPTADA")"
+verificar "SINMAPEO: cliente sin fila de mapeo ni PE-RUC, rechazada sin llamar" 1 "$(acuses_con SINMAPEO 'ort06.homologation.missing')"
 verificar "SOLORUC: cliente sin código, mapeado por su RUC de SIL: accepted" 1 "$(acuses_con SOLORUC "$ACEPTADA")"
 verificar "CONTRANSP: con transport.carrier mapeado y comprobado en PRO-01: accepted" 1 "$(acuses_con CONTRANSP "$ACEPTADA")"
 verificar "TRANSPNOEXISTE: transportista mapeado que PRO-01 no tiene, rechazada sin ORT-06" 1 "$(acuses_con TRANSPNOEXISTE 'ort06.carrier.not_found')"
@@ -147,7 +147,7 @@ CORTES="$(grep -A1 'ProviderUnavailableException: El tercero de .* no está disp
 verificar "El tope de la orden cortó al menos una llamada lenta (indisponibilidad con causa de cancelación, no de fallo HTTP)" 1 "$([ "${CORTES:-0}" -ge 1 ] && echo 1 || echo 0)"
 
 ESTADO="$(bash scripts/dev-infra/simulador-logaware.sh status)"
-verificar "LOGAWARE recibió 15 órdenes distintas (las que se aceptaron; reenviar no duplica)" 15 "$(printf '%s' "$ESTADO" | grep -o '"erpCodigo"' | wc -l | tr -d '[:space:]')"
+verificar "LOGAWARE recibió 16 órdenes distintas (las que se aceptaron; reenviar no duplica)" 16 "$(printf '%s' "$ESTADO" | grep -o '"erpCodigo"' | wc -l | tr -d '[:space:]')"
 verificar "LOGAWARE respondió un solo 429 (el de LIMITE) y el limitador no lo repitió" 1 "$(printf '%s' "$ESTADO" | grep -o '"rateLimited":[0-9]*' | cut -d: -f2)"
 verificar "LOGAWARE vio 1 inicio de sesión mientras el token vale (sin tormenta)" 1 "$(printf '%s' "$ESTADO" | grep -o '"logins":[0-9]*' | cut -d: -f2)"
 

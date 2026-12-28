@@ -22,9 +22,9 @@ public sealed class HomologacionSqlServerTest(SqlServerFixture fixture)
 
     private void RequireSqlServer() => Assert.SkipUnless(fixture.IsAvailable, fixture.UnavailableReason);
 
-    private async Task SeedAsync()
+    private async Task SeedAsync(string file = "lgw-ort06-homologacion.sql")
     {
-        var script = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "..", "scripts", "dev-infra", "semillas", "lgw-ort06-homologacion.sql"));
+        var script = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "..", "scripts", "dev-infra", "semillas", file));
         await using var db = fixture.CreateContext();
         await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(script, Cancel), Cancel);
     }
@@ -64,9 +64,9 @@ public sealed class HomologacionSqlServerTest(SqlServerFixture fixture)
         ], Cancel);
 
         set.Find(EquivalenceKind.CargoType, "REFRIGERADA").Should().Be(new Equivalence("REFRIGERADA", "TC-REEFER", "Refrigerada"));
-        set.Find(EquivalenceKind.ServiceType, "EXPO")!.TargetName.Should().Be("Exportación FCL", "los acentos hacen ida y vuelta exactos");
+        set.Find(EquivalenceKind.ServiceType, "EXPO").Should().Be(new Equivalence("EXPO", "EXPO", "EXPO"), "F-014 del seguimiento v0.2");
         set.Find(EquivalenceKind.CostCenter, "CALLAO")!.TargetCode.Should().Be("CC-CALLAO");
-        set.Find(EquivalenceKind.Unit, "CONTENEDOR")!.TargetName.Should().Be("Contenedor");
+        set.Find(EquivalenceKind.Unit, "CONTENEDOR").Should().Be(new Equivalence("CONTENEDOR", "CNT", "CNT"), "F-045 del seguimiento v0.2");
         set.Find(EquivalenceKind.CargoCategory, "AGRO")!.TargetCode.Should().Be("CAT-AGRO");
     }
 
@@ -90,6 +90,43 @@ public sealed class HomologacionSqlServerTest(SqlServerFixture fixture)
     }
 
     [Fact]
+    public async Task La_semilla_de_UNITST_da_de_baja_el_tipo_y_la_categoria_de_carga_sin_borrar_ni_tocar_una_equivalencia_real()
+    {
+        RequireSqlServer();
+        await SeedAsync();
+        await using var db = fixture.CreateContext();
+        var cargo = db.Equivalences.AsNoTracking().Where(e => e.AdapterCode == "LGW-ORT-06" && (e.Kind == "CargoType" || e.Kind == "CargoCategory"));
+        var before = await cargo.CountAsync(Cancel);
+        var real = new EquivalenceEntry { Id = Guid.NewGuid(), AdapterCode = "LGW-ORT-06", Kind = "CargoType", SilCode = "PRODUCTO-REAL", TargetCode = "P-1", TargetName = "Producto", Active = true, UpdatedAt = DateTimeOffset.UtcNow };
+        var general = new EquivalenceEntry { Id = Guid.NewGuid(), AdapterCode = "LGW-ORT-06", Kind = "CargoCategory", SilCode = "SEMILLA-VIEJA", TargetCode = "GENERAL", TargetName = "General", Active = true, UpdatedAt = DateTimeOffset.UtcNow };
+        db.Equivalences.AddRange(real, general);
+        await db.SaveChangesAsync(Cancel);
+
+        try
+        {
+            await SeedAsync("lgw-ort06-homologacion-unitst.sql");
+
+            (await cargo.CountAsync(Cancel)).Should().Be(before + 2, "se dan de baja, no se borran");
+            (await cargo.Where(e => e.Active).Select(e => e.SilCode).ToListAsync(Cancel)).Should().Equal(
+                ["PRODUCTO-REAL"], "ninguna fila ficticia ni hacia «General» puede pisar el producto de SIL");
+            (await db.Equivalences.CountAsync(e => e.AdapterCode == "LGW-ORT-06" && e.Kind == "CostCenter" && e.Active && e.TargetCode == "OPE", Cancel)).Should().Be(2);
+            (await db.Equivalences.AsNoTracking().Where(e => e.AdapterCode == "LGW-ORT-06" && e.Active && (e.Kind == "Unit" || e.Kind == "ServiceType"))
+                .Select(e => new { e.SilCode, e.TargetCode, e.TargetName }).ToListAsync(Cancel)).Should().BeEquivalentTo(
+                [
+                    new { SilCode = "CONTENEDOR", TargetCode = "CNT", TargetName = "CNT" },
+                    new { SilCode = "CNT", TargetCode = "CNT", TargetName = "CNT" },
+                    new { SilCode = "CONTAINER", TargetCode = "CNT", TargetName = "CNT" },
+                    new { SilCode = "EXPO", TargetCode = "EXPO", TargetName = "EXPO" },
+                ], "F-014 y F-045 del seguimiento v0.2");
+        }
+        finally
+        {
+            db.Equivalences.RemoveRange(real, general);
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task Una_equivalencia_repetida_por_adaptador_catalogo_y_codigo_viola_la_unicidad()
     {
         RequireSqlServer();
@@ -110,10 +147,11 @@ public sealed class HomologacionSqlServerTest(SqlServerFixture fixture)
         await using var provider = Provider();
         var directory = new EfLocationDirectory(provider.GetRequiredService<IServiceScopeFactory>());
 
-        var places = await directory.ResolveAsync(["PLA-AGRO-01", "TER-APM-01", "DEP-BAJA-01", "NO-EXISTE"], Cancel);
+        var places = await directory.ResolveAsync([new("PLA-AGRO-01"), new("TER-APM-01"), new("DEP-BAJA-01"), new("NO-EXISTE")], Cancel);
 
-        places.Should().ContainKeys("PLA-AGRO-01", "TER-APM-01").And.NotContainKeys("DEP-BAJA-01", "NO-EXISTE");
-        places["PLA-AGRO-01"].Should().Be(new LocationDetail("PLA-AGRO-01", "PLANTA AGRO SUR", "Km 12 Panamericana Sur, Lurín", "150119", "-12.2801", "-76.8801", null));
-        places["TER-APM-01"].ErpCode.Should().Be("TER01");
+        places[new("DEP-BAJA-01")].Outcome.Should().Be(LocationOutcome.Missing);
+        places[new("NO-EXISTE")].Outcome.Should().Be(LocationOutcome.Missing);
+        places[new("PLA-AGRO-01")].Detail.Should().Be(new LocationDetail("PLA-AGRO-01", "PLANTA AGRO SUR", "Km 12 Panamericana Sur, Lurín", "150119", "-12.2801", "-76.8801", null));
+        places[new("TER-APM-01")].Detail!.ErpCode.Should().Be("TER01");
     }
 }

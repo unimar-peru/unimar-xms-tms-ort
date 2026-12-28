@@ -5,7 +5,7 @@
 > **Fase:** 2 — Diseño y Arquitectura
 > **Alcance:** local
 > **Estado:** Borrador (propuesta)
-> **Versión:** 0.12.0
+> **Versión:** 0.17.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [PRD-XMS-001](../01-concepcion/prd-xms-001.es.md), [Blueprint](./blueprint-xms-001.es.md) §6.5, el Excel de integración de LOGAWARE (PDF v3, ORT-06) y, desde la 0.10.0, el **Swagger** de LOGAWARE (`https://unimar.logaware.net/test-api/swagger/v1/swagger.json`) y las pruebas en vivo contra el entorno de pruebas UNITST (de solo lectura el 2026-12-18; altas de prueba el 2026-12-22)
 
@@ -31,14 +31,19 @@ SIL fija el contenido de su evento; el Excel deja «Campo SIL» por identificar 
 | :--- | :--- | :--- | :--- |
 | `tipoOperacion` | texto | Sí | Con la clase de carga (hoy: hay `contenedores[]`) elige la plantilla de tramos. Solo `EXPO` con contenedores tiene plantilla (SP-XMS-08); otro tipo se rechaza **antes de consultar nada** con `ort06.operation.unsupported`, cuyo mensaje nombra el tipo (importación, carga suelta, bobinas y autos vendrán con su plantilla) |
 | `transportista.{codigo,ruc}` | texto | No | F-003 ([D-061](../../DECISIONS.md#decisiones-locales)): código SIL o RUC del transportista terrestre, hasta 64 y 20 caracteres; con mapeo vigente en `[xms_lgw_ort06].[Sil_Logaware_Transportistas]` y el documento mapeado existente en LOGAWARE por PRO-01. Si viene sin código ni RUC, `ort06.field.required`. Sin él no se envía `transportistaDctoIdentidadNumero` |
-| `cliente.{codigo,ruc}` | texto | Sí, uno de los dos | F-002 ([D-061](../../DECISIONS.md#decisiones-locales)): llave código SIL y, de respaldo, RUC; con mapeo vigente en `[xms_lgw_ort06].[Sil_Logaware_Clientes]` (sin fila: `ort06.homologation.missing`; con código no se cae al RUC). El documento mapeado debe ser un RUC válido (R-09, `ort06.customer.ruc.invalid`) y existir en LOGAWARE por CLI-01 |
+| `cliente.{codigo,ruc}` | texto | Sí, uno de los dos | F-002 ([D-061](../../DECISIONS.md#decisiones-locales)): viaja el RUC de SIL. La fila en `[xms_lgw_ort06].[Sil_Logaware_Clientes]` es **opcional**: si hay una vigente por código o, sin ella, por RUC, manda la fila. Con código, sin fila y sin PE-RUC: `ort06.homologation.missing`. El documento que viaja, venga de la fila o de SIL, debe ser un RUC válido (R-09, `ort06.customer.ruc.invalid`) y existir en LOGAWARE por CLI-01 (`ort06.customer.not_found`) |
 | `cliente.contacto.{nombre,correo,celular}` | texto | No | Largos del PDF; celular sin guiones |
-| `tipoCarga`, `categoriaCarga`, `centroCosto` | código SIL | Sí | Hasta 64 caracteres (`ort06.field.length`) y con equivalencia en XMS (R-08) |
+| `centroCosto` | código SIL | Sí | Hasta 64 caracteres (`ort06.field.length`) y con equivalencia en XMS (R-08) |
+| `tipoCarga`, `categoriaCarga` | código SIL | Sí | El producto y su tipo de producto. Hasta 64 caracteres (`ort06.field.length`); la equivalencia en XMS es **opcional** y, sin ella, el código debe caber en 20 (`ort06.contract.length`) |
+| `tipoCargaNombre`, `categoriaCargaNombre` | texto | No | Viajan solo sin equivalencia y si caben en 20 caracteres; si no, viaja el código como nombre |
 | `tipoServicio`, `unidad` | código SIL | No (`unidad` por omisión `CONTENEDOR`) | Hasta 64 caracteres y con equivalencia si vienen |
 | `prioridad`, `valorReferencial`, `refrigerada` | texto, número, booleano | No | `ALTA`, `MEDIA` o `BAJA`; valor entre 1 y 999999999.99 PEN |
 | `reefer.temperatura` | texto con signo (`-0.5`) | No | Con `refrigerada` verdadera debe ser un número con hasta dos decimales dentro de NUMERIC(8,2) (`ort06.reefer.temperature.invalid`); sin refrigeración no se valida ni se envía como `temperatura` |
 | `contenedores[].{tipoIso,cantidad,pesoKg,volumenM3}` | lista | Sí, al menos una línea | Cantidad entera > 0 de hasta 8 dígitos; peso y volumen > 0, declarados o estimables (R-05); el **estimado** (`peso_estimado × cantidad`, `volumen_nominal × cantidad`) y el peso de los vacíos (`EmptyWeightKg × cantidad`) deben caber en NUMERIC(12,2) y (8,2), si no se rechaza con el campo `contenedores[n]` (`ort06.cargo.weight.invalid`, `ort06.cargo.volume.invalid`) |
 | `ubicaciones.{depositoTemporal,planta,terminal}` | código de lugar de MDM | Sí | Hasta 64 caracteres; proyectado y vigente en XMS (D-011). `depositoTemporal` (recojo del tramo 1) es el dato adicional del servicio de transporte de SIL y es **propuesta** (reemplaza a `depositoVacios`, G-022); `planta` es el lugar de llenado y `terminal`, el puerto con su institución portuaria |
+| `ubicaciones.depositoTemporalNombre` | texto | No | Nombre del depósito de vacíos, solo si SIL trae una dirección elegida. Hasta 60 caracteres (`ort06.field.length`); no se recorta |
+| `ubicaciones.{depositoTemporalDireccion,depositoTemporalUbigeo}` | texto | No | Dirección elegida del depósito, de la foto de SIL; van los dos o ninguno. Hasta 200 y 20 caracteres (`ort06.field.length`); no se recortan. Con ellos y el nombre, `depositoTemporal` no necesita estar proyectado |
+| `tipoEmbarque` | código SIL | No | No se valida ni rechaza la orden |
 | `citas.{retiroVacio,llenado,ingresoPuerto}` | `{inicio, fin?}` | Sí (con inicio) | `inicio` y `fin` con offset de zona obligatorio (`ort06.appointment.offset.required`); orden recojo en el depósito temporal (`retiroVacio`) < llenado < ingreso a puerto ≤ `citas.cutOff` (R-06) |
 | `expediente`, `booking`, `notas` | texto | No | Largos del PDF (100, 100, 500) |
 | `maritimo`, `reefer` | objetos | Solo `maritimo.pol` | Del puerto de embarque (`maritimo.pol`) sale la aduana: sin él, `ort06.field.required`. El resto alimenta posiciones de «Datos adicionales» que hoy no se envían (R-10, sección 2); `maritimo.etd`, como las citas, con offset de zona obligatorio |
@@ -53,25 +58,40 @@ Además del `data`, del evento salen `orderId`, `version`, `erpCodigo` (SP-XMS-0
 | Dato de ORT-06 | De dónde sale | Regla |
 | :--- | :--- | :--- |
 | `erpCodigo` | `erpCodigo` del evento | R-01: reenviar actualiza, un código nuevo crea |
-| `clienteDctoIdentidadNumero` | Documento mapeado del cliente en la tabla de XMS (también en la anulación) | R-09, [D-061](../../DECISIONS.md#decisiones-locales) |
+| `clienteDctoIdentidadNumero` | RUC del cliente que envía SIL o, si tiene fila vigente en la tabla de XMS, el documento de la fila. La anulación usa la misma regla | R-09, [D-061](../../DECISIONS.md#decisiones-locales) |
 | `dctoReferenciaA`, `dctoReferenciaB` | `expediente` y `booking` (mayúsculas, sin controles) | F-004 y F-005 del seguimiento v0.2 (D-052); ver discrepancia 1 |
 | `transportistaDctoIdentidadNumero` | Documento mapeado del transportista, si SIL lo informa | F-003, [D-061](../../DECISIONS.md#decisiones-locales), **propuesta** a SIL (G-042) |
-| `ftlltl`, `prioridadNombre`, `valor` | Valores por omisión `L`, `BAJA` y 1 PEN si SIL no trae el dato | F-008 (v0.2: LTL por defecto), R-16, **propuesta** |
+| `ftlltl` | Tipo de embarque de SIL (`tipoEmbarque`): `L` si su código está en `ConsolidatedShipmentTypes` (`LCL`, `LCL-LCL`, `CONS-TERRESTRE`, `CONS-AEREO`); cualquier otro, y el dato ausente, `F`. Un embarque mixto (`FCL-LCL`) va con `F`: el Excel reserva `L` para el que es todo consolidado | F-008 de la v0.2 |
+| `prioridadNombre`, `valor` | Valores por omisión `MEDIA` y 1 PEN si SIL no trae el dato (hoy siempre) | F-015 de la v0.2; R-16 |
 | `temperatura` | `reefer.temperatura` como número, solo con carga refrigerada y temperatura válida | F-096, **por confirmar** con LogAware (G-025) |
 | `presupuesto` (**lista** de objetos en el Swagger) | Vacío por omisión: el seguimiento no indica ningún valor a enviar. Si se configura `Xms:Adapters:LGW-ORT-06:Budget`, viaja **un** elemento con `presupuestoMonedaAbreviatura` obligatoria y los ocho indicadores como **texto** (el Swagger no los declara booleanos; sus valores permitidos son pregunta abierta) | F-097, F-028 a F-036; G-025; Swagger `TransportOrderBudgetCriteriaModel` |
-| `tipoCarga*`, `categoriaCarga*`, `tipoServicioNombre`, `centroCostoCodigo` | Tablas de equivalencia de XMS | R-08, R-13 |
+| `categoriaCargaCodigoERP`, `categoriaCargaNombre` | Tipo de producto de SIL (`categoriaCarga`) | F-010 a F-013. Ver «Producto y tipo de producto» (abajo) |
+| `tipoCargaCodigoERP`, `tipoCargaNombre` | Producto de SIL (`tipoCarga`) | F-010 a F-013. Ver «Producto y tipo de producto» (abajo) |
+| `tipoServicioNombre` | Tabla de equivalencia de XMS: el código del tipo de operación, `EXPO` | F-014 |
+| `centroCostoCodigo` | Tabla de equivalencia de XMS | R-08, R-13; F-017 pide «CeBe-SIL» (G-027) |
 | `aireAcondicionado` | `refrigerada` (solo se envía si es verdadero) | M-50 |
 | `puntoaPunto`, `entregaTotalUnViaje` | `false` (dos recojos y dos entregas) y valor configurable (`false`, F-023 de la v0.2) | M-49, **propuesta**; G-027 |
-| `fechaInicioReq`, `fechaFinReq` | Inicio de la cita de retiro y fin de la ventana de ingreso a puerto | M-27, M-53, **propuesta** |
+| `fechaInicioReq`, `fechaFinReq` | Fecha y hora de **llenado** y fin de la ventana de ingreso a puerto. El inicio es posterior a la primera ventana de recojo (el retiro del vacío): ni el Swagger ni el simulador comparan las dos fechas; qué hace LOGAWARE está sin comprobar | F-024 de la v0.2; el fin, M-53, **propuesta** |
 | `contacto*` de la cabecera | `cliente.contacto`; si la orden no trae ninguno (hoy `ServiceOrderSent` nunca lo trae), el contacto por omisión `Xms:Adapters:LGW-ORT-06:DefaultContact` (`Name`, `Mail`, `Mobile`), vacío en el repositorio y puesto por el entorno | R-11; discrepancia 19 |
 | `notas` | `notas` (alta) o `motivoAnulacion` (anulación) | M-44, B-12 **propuesta** |
 | `cargas[]`, `planes[].cargas[]` | Los contenedores manifestados en la OTR, una línea por tipo y clase de contenedor (dos líneas del mismo tipo se suman en una). `planes[1].cargas[]` lleva «Contenedor {ISO} Vacio» (sin tilde: es el texto que LOGAWARE aceptó) y `planes[2].cargas[]`, «Contenedor {ISO} Lleno». `cargas[]` no se arma aparte: es la **suma por nombre** de cantidad, peso y volumen de los tramos. Pesos y volúmenes, en «Peso y volumen de la carga» (abajo). `cargas[].dctoRef` lleva el booking (se omite si pasa de 20 caracteres). El Swagger acota `cantidad` y `peso` a 999999.99 por línea (ver discrepancia de la sección 5) | R-04, F-043 a F-046; discrepancias 12 y 20 |
 | `localRecojos[]`, `lugarEntregas[]`, `planes[]` | Plantilla de embarque de contenedores (`ExportFclTemplate`): `localRecojos[]` = depósito temporal y lugar de llenado; `lugarEntregas[]` = lugar de llenado y puerto con su institución portuaria; `planes[1]` = depósito temporal → lugar de llenado y `planes[2]` = lugar de llenado → puerto. La longitud del recojo es `localRecojoLongitud` (obligatoria; el ejemplo del PDF decía `ortRECLocalLongitud`, que LOGAWARE no lee) | R-03, D-052 |
-| Nombre, dirección y UBIGEO de cada lugar | Proyección de MDM en XMS, **sin modificar** | R-07, CA-XMS-007 |
+| Nombre, dirección y UBIGEO de cada lugar | Proyección de MDM en XMS, **sin modificar**. Excepción: si SIL trae la dirección elegida del depósito, su nombre (en `localRecojos[]` y en `planes[1]`), su dirección y su UBIGEO salen de la foto de SIL, que también son datos de MDM. La dirección se escribe igual que en la proyección: «línea 1, distrito». La planta y el depósito sin dirección elegida se buscan por el id de MDM que envía SIL, porque dos empresas pueden usar el mismo código (sección 6.1) | R-07, CA-XMS-007; F-053 y F-075 de la v0.2 |
+| `undCantidadNombre` | Tabla de equivalencia de XMS: `CNT` para los códigos de SIL `CONTENEDOR`, `CNT` y `CONTAINER` | F-045 |
 | Código de lugar, latitud y longitud | El código no se envía («No soportado», F-054, F-065); latitud y longitud viajan como `0.0` (F-057, F-058, F-068, F-069) | Seguimiento v0.2 |
 | Ventanas | Hora de Lima sin zona: `YYYY-MM-DDTHH:MM` (recojo, entrega y recojo del plan) o `...:SS` (cabecera y entrega del plan); sin fin, inicio + tolerancia (60 min) | R-06 |
 | `datosAdicionales` | Solo `dato01` (aduana, por el puerto de embarque) y `dato02` (régimen, por el tipo de operación), fijos en la configuración de XMS: SIL no los envía | R-10; ver «Datos adicionales» (abajo) |
 | `evento` | `C` solo en la anulación | F-027 |
+
+**Producto y tipo de producto** (enmienda de [D-056](../../DECISIONS.md#decisiones-locales), punto 5). La categoría de carga es el tipo de producto que SIL eligió y el tipo de carga, el producto. LOGAWARE crea los que no conoce, admite 20 caracteres en código y nombre y rechaza un nombre que ya existe con otro código; por eso XMS nunca los trunca. Cada uno se resuelve así, en este orden:
+
+| Caso | Qué viaja |
+| :--- | :--- |
+| Hay una equivalencia vigente en `xms_homologation.Equivalences` (`CargoCategory` o `CargoType`) | El código y el nombre de la fila. Si no caben, rechazo `ort06.contract.length` |
+| Sin equivalencia, el código de SIL cabe en 20 | El código de SIL y su nombre; si el nombre falta o pasa de 20, el código también como nombre |
+| Sin equivalencia, el código de SIL pasa de 20 | Nada: rechazo previo `ort06.contract.length`, que pide registrar una equivalencia |
+
+SIL admite más largo que LOGAWARE: 30 (código) y 200 (nombre) en productos, y 20 y 200 en tipos de producto. En UNITST se aceptó el 2026-12-23 una orden con `REFRIGERADO` / «Refrigerado» y `PALTA-HASS` / «Palta Hass fresca».
 
 **Peso y volumen de la carga** (R-05, [D-070](../../DECISIONS.md#decisiones-locales)). El **lleno** lleva el peso declarado en la orden o, si falta (hoy siempre: SIL no lo envía), `EstimatedWeightKg` × cantidad: es la carga máxima del tipo, **sin sumar la tara**. El **vacío** lleva `EmptyWeightKg` (la tara) × cantidad y, si el tipo no la tiene configurada, el mismo peso que el lleno. El **volumen** es el mismo en los dos: el declarado o `NominalVolumeM3` × cantidad. Los valores por omisión están en `Xms:Adapters:LGW-ORT-06:ContainerSpecs`, por contenedor; los pesos los dio el área usuaria, salvo los marcados como supuesto (G-064):
 
@@ -107,7 +127,7 @@ Las demás posiciones están **definidas pero apagadas** (propuesta, B-01, G-070
 | :--- | :--- | :--- |
 | Inicio de sesión | `LGW-LO-01` | `PUT <LoginUrl>` (otro host que la API: `…/lms-mobile/api/LoginWebAPI`) con `{"UserName", "Password", "CompanyCode"}` en PascalCase; responde `{"Errors": [], "Token": "<JWT>", "UserName", "URLService", "Successful": true}`. Éxito solo con 2xx, `Successful` verdadero y `Token` no vacío. El token es un JWT de **30 minutos**: el vencimiento sale de su `exp` (sin validar la firma); si no se puede leer, la sesión se renueva a los `Session:RenewAfter` (15 min). `URLService` no se usa para enrutar: si difiere de `BaseUrl` solo se registra un aviso |
 | Rechazo del inicio de sesión | `LGW-LO-01` | HTTP 400, 401 o 403, o 2xx con `Successful` distinto de verdadero: **rechazo de credenciales**. La cuenta de LOGAWARE se bloquea por intentos fallidos, así que XMS no vuelve a intentar durante `Session:RejectedLoginCooldown` (15 min, propuesta): las órdenes fallan como indisponibilidad sin salir a LOGAWARE y se registra un error (sin usuario ni compañía). Un 5xx o un plazo agotado no activan el enfriamiento |
-| Comprobación del cliente | `LGW-CLI-01` | `GET <BaseUrl>/api/Client/Client-01` con el cuerpo `{"identificador": "<RUC>"}` = documento **mapeado** del cliente (D-061); `data` es una **lista** (vacía si no existe; el Swagger la declara objeto y se toleran ambas). Existe solo si algún elemento tiene `identificador` igual al documento. Un rechazo de la consulta (400 o `isSuccess` falso) es error de protocolo; un 404 y el resto, indisponibilidad (ya no significan «no existe»). Caché `CustomerCacheTtl` (1 día) solo de los que existen |
+| Comprobación del cliente | `LGW-CLI-01` | `GET <BaseUrl>/api/Client/Client-01` con el cuerpo `{"identificador": "<RUC>"}` = el documento del cliente que viaja, el de su fila o el RUC de SIL (D-061). Si no existe, la orden se rechaza y el motivo pide dar de alta al cliente: XMS no crea clientes en LOGAWARE; `data` es una **lista** (vacía si no existe; el Swagger la declara objeto y se toleran ambas). Existe solo si algún elemento tiene `identificador` igual al documento. Un rechazo de la consulta (400 o `isSuccess` falso) es error de protocolo; un 404 y el resto, indisponibilidad (ya no significan «no existe»). Caché `CustomerCacheTtl` (1 día) solo de los que existen |
 | Comprobación del transportista | `LGW-PRO-01` | `GET <BaseUrl>/api/Supplier/Supplier-01` **sin cuerpo**: lista todos los proveedores (`proveedorGUID`, `numero`, `nombre`, `erpCodigo`, `identificador`, `propiedad`, `tipo`) y XMS filtra por `identificador`. Mismas reglas que CLI-01 y caché `CarrierCacheTtl` (1 día). Solo si la orden trae transportista. Cierra G-043 |
 | Orden de transporte | `LGW-ORT-06` | El Swagger documenta `{"isSuccess": true}` (`Responses.SuccessResponse`), sin número de ORT, pero en UNITST (2026-12-22) la aceptación lo trae **en la raíz, como `ortNumero`**: `{"errors":[],"ortNumero":"2026120001","isSuccess":true}`. XMS lee ese campo y ningún otro, y lo publica como `externalReference` del acuse. Si falta, la orden se acepta igual y el acuse sale con ORT nula; si XMS tampoco lo conocía de un envío anterior, al cerrar la orden registra una advertencia, sube el contador `xms.orders.accepted_without_number` y salta una alerta informativa (discrepancia 21) |
 | Token en la llamada | — | Solo cabecera `Authorization: Bearer` (el Swagger declara el esquema Bearer); el token en el cuerpo y la opción `TokenPlacement` se retiraron |
@@ -117,7 +137,7 @@ Las demás posiciones están **definidas pero apagadas** (propuesta, B-01, G-070
 | Pregunta | Qué hace XMS mientras tanto |
 | :--- | :--- |
 | Umbral del bloqueo de la cuenta y forma del rechazo de LO-01 | Enfriamiento de 15 min tras el primer rechazo; el simulador supone un 200 con `Successful` falso y bloqueo tras 3 fallos |
-| `tipoCargaCodigoERP` y `categoriaCargaCodigoERP` son obligatorios, pero en UNITST el catálogo los trae nulos | Las equivalencias deben dar un código; la semilla de UNITST usa `POR-CONFIRMAR` |
+| ¿UAT y PRODUCCIÓN crean solos el tipo y la categoría de carga nuevos, como UNITST (2026-12-23), y traen ya productos con otros códigos? | Envía el producto y el tipo de producto de SIL; si LOGAWARE ya tiene alguno con otro código, se registra una equivalencia |
 | ¿La anulación «C» exige la cabecera completa (los 11 obligatorios del esquema)? | Envía solo clave, cliente, evento y motivo; el simulador lo admite como supuesto (`CancelRequiresFullOrder=false`) |
 | ¿Devuelve siempre `ortNumero`, también al actualizar y al anular? En UNITST llegó en la raíz al aceptar un alta (2026-12-22); el Swagger no lo declara | Si un reenvío no lo repite, XMS conserva el número que ya conocía y no avisa, pero el acuse de ese envío sale con ORT nula. Si no lo repite la anulación, el acuse lleva el número conocido |
 | ¿Reconoce los lugares por nombre o por código? | Envía nombre, dirección y UBIGEO de MDM, sin código |
@@ -159,10 +179,10 @@ Todo rechazo —de XMS o de LOGAWARE— se publica como acuse `xms.tms-order.rej
 | `orderId`, `version`, `transactionId`, `erpCodigo`, `occurredAt` | texto, entero, texto, texto, fecha-hora UTC | `erpCodigo` solo si SIL lo conoce | Los de la orden rechazada |
 | `reasonCode` | texto | Sí | Código del primer error (compatibilidad hacia atrás) |
 | `reason` | texto | Sí | Los motivos de todos los errores unidos con «; » (compatibilidad hacia atrás) |
-| `origin` | texto cerrado | Sí | `xms-validation`: regla propia de XMS, sin consultar nada. `xms-homologation`: falta una equivalencia o un lugar, o el valor homologado no cabe en ORT-06. `provider`: rechazó LOGAWARE (ORT-06, `ort06.customer.not_found` de CLI-01 u `ort06.carrier.not_found` de PRO-01: el tercero mapeado no existe en el TMS) |
+| `origin` | texto cerrado | Sí | `xms-validation`: regla propia de XMS, sin consultar nada. `xms-homologation`: falta una equivalencia o un lugar, o el valor homologado no cabe en ORT-06. `provider`: rechazó LOGAWARE (ORT-06, `ort06.customer.not_found` de CLI-01 u `ort06.carrier.not_found` de PRO-01: el tercero no existe en el TMS) |
 | `errors[]` | lista de objetos | Sí, con al menos un elemento | `code` (texto), `field` (opcional: se omite si el error no es de un solo dato; por ejemplo `cliente`, `centroCosto`, `ubicaciones.planta`) y `message` (sin PII ni secretos) |
 
-La validación y la homologación reúnen **todos** los errores de la orden, no solo el primero. En un rechazo de LOGAWARE, cada elemento de `errors[]` de ORT-06 pasa a un elemento de `errors[]` con el código de la clasificación (`lgw.rejected` o el de `Ort06ErrorRules`), hasta 50 elementos de 480 caracteres como máximo; ningún tipo de LOGAWARE sale del adaptador. La homologación solo comprueba la longitud de los valores homologados cuando ya no falta ninguna equivalencia.
+La validación y la homologación reúnen **todos** los errores de la orden, no solo el primero. En un rechazo de LOGAWARE, cada elemento de `errors[]` de ORT-06 pasa a un elemento de `errors[]` con el código de la clasificación (`lgw.rejected` o el de `Ort06ErrorRules`), hasta 50 elementos de 480 caracteres como máximo; ningún tipo de LOGAWARE sale del adaptador. La homologación solo comprueba la longitud de los valores homologados cuando ya no falta ninguna equivalencia; el código de producto o de tipo de producto que no cabe y no tiene equivalencia sale junto con las que faltan, porque se resuelve igual: registrándola.
 
 ### 4.2 Errores de validación de borde ([D-038](../../DECISIONS.md#decisiones-locales))
 
@@ -191,8 +211,8 @@ Todos son `origin = xms-validation`, con `field` cuando el error es de un solo d
 | 6 | `fragil` es STRING(5) en la tabla y booleano en el ejemplo | No se envía (opcional; `paquetes[]` completo se omite, G-024) |
 | 7 | F-022: el seguimiento dice `puntoaPunto` «True por defecto», pero la ORT lleva dos recojos y dos entregas | Se envía `false` (la definición de LogAware es «un solo recojo y una sola entrega»); pendiente de decidir con el propietario (G-027) |
 | 8 | F-047 y F-048: «enviaremos por ahora 1» de peso y volumen; el código estima por tipo ISO (R-05) | Se conserva la estimación hasta decidirlo (G-027); desde la v0.11.0, con los pesos de vacío y de lleno por tipo de la sección 2 |
-| 9 | F-017 «CeBe-SIL» por defecto, F-015 prioridad «MEDIA», F-008 `ftlltl` «F por defecto» y F-024 `fechaInicioReq` «fecha y hora de llenado» | Se conservan la homologación del centro de costo de SIL, la prioridad por omisión `BAJA`, `ftlltl` = `L` y el inicio del retiro del vacío hasta decidirlo (G-027) |
-| 10 | F-002 y F-003 (columna MDM): cliente y transportista deben mapearse entre SIL y el TMS | **Cambia en la v0.9.0:** el mapeo es de XMS, una tabla propia por adaptador y sistema externo, con llave código SIL y respaldo por RUC, y el destino se comprueba en LOGAWARE (CLI-01, PRO-01) antes de enviar ([D-061](../../DECISIONS.md#decisiones-locales)) |
+| 9 | F-017 «CeBe-SIL» por defecto, F-015 prioridad «MEDIA», F-008 `ftlltl` «F por defecto» y F-024 `fechaInicioReq` «fecha y hora de llenado» | **Cambia en la v0.14.0:** se siguen F-008 (`F`), F-015 (`MEDIA`) y F-024 (llenado). Se conserva la homologación del centro de costo de SIL: en UNITST solo existe `OPE` (G-027) |
+| 10 | F-002 y F-003 (columna MDM): cliente y transportista deben mapearse entre SIL y el TMS | **Cambia en la v0.9.0:** el mapeo es de XMS, una tabla propia por adaptador y sistema externo, con llave código SIL y respaldo por RUC, y el destino se comprueba en LOGAWARE (CLI-01, PRO-01) antes de enviar ([D-061](../../DECISIONS.md#decisiones-locales)). **Cambia en la v0.16.0:** el mapeo del cliente es opcional y, sin él, viaja su RUC de SIL; el del transportista sigue siendo obligatorio |
 | 11 | F-067: la planta de llenado se digita en SIL | `fillingPlace` llega como código de MDM; un lugar sin proyectar se rechaza con `ort06.location.missing` (G-045) |
 | 12 | F-043: el nombre de la carga es «CONTENEDOR 20' FCL» | Se envía «Contenedor {ISO} Vacio» y «Contenedor {ISO} Lleno» hasta fijar un formato (G-047) |
 | 13 | F-052: `cargas[].notas` confirmado | No se envía: `ServiceOrderSent` no trae el dato (G-048) |
@@ -216,23 +236,28 @@ SIL publica EV-06 `ServiceOrderSent` en `sil.job.event` (`ce_type` `sil.job.serv
 | `erpCodigo` (Número ERP) | `sentOrder.code` | Rechazo `ort06.erp.missing`; más de 20 caracteres, `ort06.erp.length` |
 | Sistema destino | `dispatch.targetSystem.{code, mdmReferenceId}`; solo `LOGAWARE_TMS` entra a `LGW-ORT-06` | Sin `dispatch` u otro sistema: se ignora y se confirma |
 | `tipoOperacion` (de él sale el régimen, `dato02`) | `job.operationType` | Rechazo `ort06.operation.unsupported` |
+| `tipoEmbarque` | `job.shipmentType.code` | `ftlltl` va con `F` |
 | `expediente` | `job.code` | No viaja |
 | `booking` | `job.bookingNumber` | No viaja |
-| `cliente.codigo` | `job.customer.code` (**propuesta a SIL**, G-042; el ejemplo del AsyncAPI ya lo trae) | Se usa el RUC |
-| `cliente.ruc` | `job.customer.taxIdentifier.number` si `type` es `PE-RUC` | Sin código ni RUC: `ort06.field.required` en `cliente`. Ambos se traducen con la tabla de mapeo ([D-061](../../DECISIONS.md#decisiones-locales)) |
+| `cliente.codigo` | `job.customer.code`: SIL lo envía siempre (el código del cliente en MDM) | Se usa el RUC |
+| `cliente.ruc` | `job.customer.taxIdentifier.number` si `type` es `PE-RUC` | Un cliente extranjero no trae PE-RUC: vale su fila en la tabla de mapeo, por código; sin fila, `ort06.homologation.missing`. Sin código ni RUC, `ort06.field.required` en `cliente` ([D-061](../../DECISIONS.md#decisiones-locales)) |
 | `cliente.contacto` | — (no está en la foto) | No viaja (opcional en ORT-06) |
 | `transportista.{codigo,ruc}` | `sentOrder.transport.carrier.{code, taxIdentifier}` (**propuesta a SIL**, G-042; `job.carrier` es la naviera) | No viaja `transportistaDctoIdentidadNumero`; presente sin código ni PE-RUC: `ort06.field.required` |
-| `tipoCarga` | `REFRIGERADA` si algún grupo vigente es reefer (tipo que empieza por `R`), si no `SECA` | — |
-| `categoriaCarga` | `job.containerGroups[primero vigente].productType.code` | Rechazo `ort06.field.required` |
+| `categoriaCarga`, `categoriaCargaNombre` | `productType.{code, name}` del primer grupo de `job.containerGroups` vigente que trae tipo de producto | Sin código, rechazo `ort06.field.required` en `categoriaCarga` (y en `tipoCarga`); sin nombre, viaja el código |
+| `tipoCarga`, `tipoCargaNombre` | `product.{code, name}` de **ese mismo grupo**. Los demás grupos no cuentan: ORT-06 admite un solo par por orden | Sin código, rechazo `ort06.field.required` en `tipoCarga`; sin nombre, viaja el código. SIL exige los dos datos al planificar |
 | `tipoServicio` | `job.operationType` | — |
 | `unidad` | `sentOrder.service.unitCode` | `CONTENEDOR` |
 | `centroCosto` | `job.site.code` | Rechazo `ort06.field.required` |
 | `prioridad`, `valorReferencial` | — | `Defaults:Priority` y `Defaults:CargoValue` (D-016) |
-| `refrigerada` | Algún grupo vigente reefer | `false` |
+| `refrigerada` | Algún grupo vigente reefer (tipo de contenedor que empieza por `R`) | `false` |
 | `contenedores[]` | Grupos con `status` `CURRENT`: `tipoIso` = `containerSize.code` + `containerType.code` (`40` + `RH` → `40RH`), `cantidad` = `containerCount` | Sin grupos: `ort06.cargo.missing` |
 | `contenedores[].pesoKg`, `volumenM3` | — | Estimación por tipo de R-05 (`ContainerSpecs`): peso del lleno, peso del vacío y volumen (sección 2) |
 | `ubicaciones.depositoTemporal` | `sentOrder.transport.emptyContainerDepotAddress.code`; sin dirección, `emptyContainerDepot.code` | Rechazo `ort06.field.required` |
+| `ubicaciones.depositoTemporalNombre` | `sentOrder.transport.emptyContainerDepot.name`, solo si hay dirección elegida | Viaja el nombre de la dirección elegida |
+| `ubicaciones.{depositoTemporalDireccion, depositoTemporalUbigeo}` | `sentOrder.transport.emptyContainerDepotAddress`: `addressLine1` y `district` unidos por «, », y `ubigeo`. `addressLine2`, `reference`, `province` y `department` no viajan, como en la proyección | Sin `addressLine1` o sin `ubigeo`, se usan la dirección y el UBIGEO proyectados de MDM (6.1) |
+| `ubicaciones.depositoTemporalId` | `sentOrder.transport.emptyContainerDepotAddress.mdmReferenceId`; sin dirección, `emptyContainerDepot.mdmReferenceId` | Se busca por código (6.1) |
 | `ubicaciones.planta` | `sentOrder.transport.fillingPlace.code` | Rechazo `ort06.field.required` |
+| `ubicaciones.plantaId` | `sentOrder.transport.fillingPlace.mdmReferenceId` | Se busca por código (6.1) |
 | `ubicaciones.terminal` | `job.portInstitution.code`; sin institución, `job.portOfLoading.code` | Rechazo `ort06.field.required` |
 | `citas.llenado` | `sentOrder.transport.fillingAt` | Rechazo `ort06.field.required` |
 | `citas.retiroVacio` | — | Llenado − `Defaults:EmptyPickupLead` (4 h) |
@@ -243,7 +268,21 @@ SIL publica EV-06 `ServiceOrderSent` en `sil.job.event` (`ce_type` `sil.job.serv
 | `reefer.temperatura` | — | No viaja |
 | `reefer.cartaTemperatura` | Un documento `TEMPERATURE_LETTER` vigente en `job.documents` | `false` |
 
-La **anulación** ya no llega por evento: SIL llama a `POST /api/v1/tms/order-cancellations` ([D-058](../../DECISIONS.md#decisiones-locales), [contrato OpenAPI](./openapi-anulacion-tms-xms-001.yaml)), y el documento del mensaje «C» es el del cliente mapeado ([D-061](../../DECISIONS.md#decisiones-locales)) a partir del envío que XMS registró al recibir el `ServiceOrderSent`.
+La **anulación** ya no llega por evento: SIL llama a `POST /api/v1/tms/order-cancellations` ([D-058](../../DECISIONS.md#decisiones-locales), [contrato OpenAPI](./openapi-anulacion-tms-xms-001.yaml)), y el documento del mensaje «C» sale de la misma regla que el alta (la fila vigente del cliente o, sin ella, su RUC de SIL; [D-061](../../DECISIONS.md#decisiones-locales)), aplicada al envío que XMS registró al recibir el `ServiceOrderSent`. Es el mismo documento del alta mientras la fila del cliente no cambie entre los dos mensajes: XMS no guarda el que envió.
+
+### 6.1 Cómo se busca un lugar proyectado de MDM
+
+El código de una planta o de una dirección solo es único dentro de su empresa; el id de MDM (`mdmReferenceId`) es único en toda la suite. La planta de llenado y el depósito sin dirección elegida completa se buscan así:
+
+| Qué trae la orden | Qué hay en XMS | Resultado |
+| :--- | :--- | :--- |
+| Id | Un lugar con ese id | Sus datos; si está dado de baja, `ort06.location.missing` |
+| Id | Ningún lugar con ese id, y el código es de otro lugar de MDM | `ort06.location.missing`: no se envía con la dirección del otro |
+| Id | Solo una fila sin id (sembrada a mano o anterior a los ids) con ese código | La fila, por su código |
+| Solo código | El código es de una sola empresa o de una fila sin id | La fila, por su código |
+| Solo código | El código es de varias empresas | `ort06.location.ambiguous` |
+
+El puerto se busca solo por código: XMS no proyecta las instalaciones portuarias de MDM.
 
 ## Verificación de este documento
 
@@ -260,6 +299,11 @@ La **anulación** ya no llega por evento: SIL llama a `POST /api/v1/tms/order-ca
 | 0.5.0 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Una orden hace hasta 4 llamadas y tiene un tope de tiempo total (`OrderTimeout`, D-035): el plazo del manejador cubre el menor entre el tope y las llamadas de la orden |
 | 0.6.0 | 2026-11-19 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Citas con offset de zona obligatorio, topes de 64 a los códigos de SIL, peso y volumen estimados acotados y los errores nuevos de validación de borde (D-038) |
 | 0.9.0 | 2026-12-10 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Mapeo de cliente y transportista en XMS ([D-061](../../DECISIONS.md#decisiones-locales)): tablas `[xms_lgw_ort06].[Sil_Logaware_Clientes]` y `[Sil_Logaware_Transportistas]` con llave código SIL y respaldo RUC, propuesta a SIL de `job.customer.code` y `sentOrder.transport.carrier`, comprobación por CLI-01 y PRO-01 (`LGW-PRO-01`, `ort06.carrier.not_found`) y discrepancias 10 a 15 del análisis frente a las hojas 3 y 6 |
+| 0.17.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | La planta de llenado y el depósito sin dirección elegida se buscan por el id de MDM que ya envía SIL y no solo por su código; rechazo nuevo `ort06.location.ambiguous` (sección 6.1) |
+| 0.16.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | El cliente viaja con el RUC que envía SIL; su fila en la tabla de mapeo pasa a ser opcional y, si está vigente, manda, también en la anulación (enmienda de D-061, punto 2, solo para el cliente); discrepancia 10 |
+| 0.15.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | `ftlltl` sale del tipo de embarque de SIL, con la lista `ConsolidatedShipmentTypes` (F-008); la dirección y el UBIGEO del depósito de vacíos salen de la dirección elegida en SIL y no de la proyección por código |
+| 0.14.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Alineado con el seguimiento v0.2: `ftlltl` = `F` (F-008), prioridad `MEDIA` (F-015), `fechaInicioReq` = llenado (F-024), unidad `CNT` (F-045), tipo de servicio `EXPO` (F-014) y nombre del depósito de vacíos en el recojo aunque haya dirección elegida (F-053, F-075); discrepancia 9 (G-027) |
+| 0.13.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Viajan el tipo de producto (categoría de carga) y el producto (tipo de carga) que SIL eligió, del mismo grupo, en vez de `REFRIGERADA`/`SECA` y «General»; su equivalencia en XMS pasa a ser opcional y nada se trunca (enmienda de D-056, punto 5; G-053, G-025) |
 | 0.12.0 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | «Datos adicionales»: viajan solo la aduana por puerto de embarque (`dato01`) y el régimen por tipo de operación (`dato02`), fijos en la configuración; las demás posiciones quedan definidas y apagadas (naviera y nave pasan a 08 y 09, y las citas de depósito y puerto, a 18 y 19); rechazos previos `ort06.customs.office.missing` y `ort06.customs.regime.missing`; el puerto de embarque pasa a ser obligatorio; discrepancias 5 y 14 (D-072) |
 | 0.11.1 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | XMS lee el número de ORT de `ortNumero`, en la raíz de la aceptación, y de ningún otro campo; la advertencia y el contador salen al cerrar la orden y solo si XMS no conoce ningún número; sigue abierto si LOGAWARE lo repite al reenviar o al anular (D-071, G-068) |
 | 0.11.0 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | Carga por tramo: «Contenedor {ISO} Vacio» en el tramo 1, «Contenedor {ISO} Lleno» en el tramo 2 y `cargas[]` como suma por nombre de los tramos (LOGAWARE rechaza la orden si no cuadra); pesos de vacío y de lleno y volumen por tipo (`EmptyWeightKg`); comprobado en UNITST: `ortNumero` en la raíz de la aceptación, que XMS todavía no lee, y `contactoMail` rechazado si falta o va vacío; discrepancias 20 y 21 (D-069, D-070) |
