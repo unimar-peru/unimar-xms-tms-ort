@@ -468,11 +468,6 @@
           "Unimar.Shells.Net.Aop": "1.1.1"
         }
       },
-      "YamlDotNet": {
-        "type": "Transitive",
-        "resolved": "13.0.1",
-        "contentHash": "E1e/xFXB+Cbn7pLVlr+8E3nemEitIReVgmAMMMveADvZvXGuSGHP+1Cg6oA+SUfwXHfaXLQn4STCaPKtdIJkWA=="
-      },
       "unimar.xms.adapters.common": {
         "type": "Project",
         "dependencies": {
@@ -677,6 +672,12 @@
         "requested": "[0.1.2, )",
         "resolved": "0.1.2",
         "contentHash": "ODLBHrl1jwTXWk3b71HMpBrqiqx+Uv97LaoHuzjA+jbP0Azvv3z5fwyFLt7pq6jk7zSNPkcy21fyK4anZ4L77Q=="
+      },
+      "YamlDotNet": {
+        "type": "CentralTransitive",
+        "requested": "[18.1.2, )",
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
       }
     }
   }

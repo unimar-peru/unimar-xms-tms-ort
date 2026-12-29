@@ -25,7 +25,30 @@ internal sealed class EquivalenceEntryConfiguration : IEntityTypeConfiguration<E
     }
 }
 
-/// <summary>Mapa de <c>[xms_homologation].[Locations]</c>: la proyección de lugares de MDM, por código de lugar.</summary>
+/// <summary>Mapa de <c>[xms_homologation].[MdmLocations]</c>: la proyección de lugares de MDM por su id, con índice (no único) por código.</summary>
+internal sealed class MdmLocationEntryConfiguration : IEntityTypeConfiguration<MdmLocationEntry>
+{
+    private const string BinaryCollation = "Latin1_General_100_BIN2";
+
+    public void Configure(EntityTypeBuilder<MdmLocationEntry> builder)
+    {
+        builder.ToTable("MdmLocations", XmsSchemas.Homologation);
+        builder.HasKey(l => l.MdmReferenceId);
+        builder.Property(l => l.MdmReferenceId).ValueGeneratedNever();
+        builder.Property(l => l.OwnerReferenceId).IsRequired();
+        builder.Property(l => l.PlaceCode).HasMaxLength(64).UseCollation(BinaryCollation).IsRequired();
+        builder.Property(l => l.Name).HasMaxLength(200).IsRequired();
+        builder.Property(l => l.Address).HasMaxLength(400).IsRequired();
+        builder.Property(l => l.Ubigeo).HasMaxLength(32).IsUnicode(false).IsRequired();
+        builder.Property(l => l.Latitude).HasMaxLength(32).IsUnicode(false).IsRequired();
+        builder.Property(l => l.Longitude).HasMaxLength(32).IsUnicode(false).IsRequired();
+        builder.Property(l => l.Active).IsRequired();
+        builder.Property(l => l.UpdatedAt).IsRequired();
+        builder.HasIndex(l => l.PlaceCode).HasDatabaseName("IX_MdmLocations_PlaceCode");
+    }
+}
+
+/// <summary>Mapa de <c>[xms_homologation].[Locations]</c>: los lugares por código, sembrados a mano o de MDM.</summary>
 internal sealed class LocationEntryConfiguration : IEntityTypeConfiguration<LocationEntry>
 {
     private const string BinaryCollation = "Latin1_General_100_BIN2";

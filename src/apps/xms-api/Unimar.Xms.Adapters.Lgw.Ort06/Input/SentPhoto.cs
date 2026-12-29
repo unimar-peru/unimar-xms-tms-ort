@@ -20,6 +20,8 @@ internal sealed record JobPhoto
 
     public string? OperationType { get; init; }
 
+    public CodeRef? ShipmentType { get; init; }
+
     public string? BookingNumber { get; init; }
 
     public CodeRef? Site { get; init; }
@@ -54,6 +56,16 @@ internal sealed record JobPhoto
 /// <summary>Un código de MDM con su nombre; la nave y la naviera llegan con nombre.</summary>
 internal sealed record CodeRef
 {
+    public string? Code { get; init; }
+
+    public string? Name { get; init; }
+}
+
+/// <summary>Un lugar de MDM: su id, único en toda la suite, y su código, que solo es único dentro de su empresa.</summary>
+internal sealed record PlaceRef
+{
+    public Guid? MdmReferenceId { get; init; }
+
     public string? Code { get; init; }
 
     public string? Name { get; init; }
@@ -96,6 +108,8 @@ internal sealed record GroupPhoto
     public CodeRef? ContainerSize { get; init; }
 
     public CodeRef? ProductType { get; init; }
+
+    public CodeRef? Product { get; init; }
 }
 
 /// <summary>Los metadatos de un documento del expediente.</summary>
@@ -122,14 +136,30 @@ internal sealed record ServicePhoto
     public string? UnitCode { get; init; }
 }
 
+/// <summary>La dirección elegida del depósito de vacíos: un establecimiento de MDM con la foto de su ubicación.</summary>
+internal sealed record AddressPhoto
+{
+    public Guid? MdmReferenceId { get; init; }
+
+    public string? Code { get; init; }
+
+    public string? Name { get; init; }
+
+    public string? AddressLine1 { get; init; }
+
+    public string? District { get; init; }
+
+    public string? Ubigeo { get; init; }
+}
+
 /// <summary>Los datos de transporte de la orden.</summary>
 internal sealed record TransportPhoto
 {
-    public CodeRef? EmptyContainerDepot { get; init; }
+    public PlaceRef? EmptyContainerDepot { get; init; }
 
-    public CodeRef? EmptyContainerDepotAddress { get; init; }
+    public AddressPhoto? EmptyContainerDepotAddress { get; init; }
 
-    public CodeRef? FillingPlace { get; init; }
+    public PlaceRef? FillingPlace { get; init; }
 
     [JsonConverter(typeof(RequireOffsetConverter))]
     public DateTimeOffset? FillingAt { get; init; }

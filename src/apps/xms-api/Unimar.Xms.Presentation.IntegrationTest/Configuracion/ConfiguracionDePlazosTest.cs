@@ -67,6 +67,7 @@ public sealed class ConfiguracionDePlazosTest
                 ["Messaging:Kafka:AllowPlaintext"] = "true",
                 ["Xms:Adapters:LGW-ORT-06:Enabled"] = "true",
                 ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = "http://localhost:1",
+                ["Xms:Adapters:LGW-ORT-06:LoginUrl"] = "http://localhost:1/lms-mobile/api/LoginWebAPI",
             })
             {
                 builder.UseSetting(key, value);
@@ -92,6 +93,7 @@ public sealed class ConfiguracionDePlazosTest
                 ["Messaging:Kafka:HandlerTimeout"] = "00:00:30",
                 ["Xms:Adapters:LGW-ORT-06:Enabled"] = "true",
                 ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = "http://localhost:1",
+                ["Xms:Adapters:LGW-ORT-06:LoginUrl"] = "http://localhost:1/lms-mobile/api/LoginWebAPI",
                 ["Xms:Adapters:LGW-ORT-06:RateLimit:MaxWait"] = "00:00:30",
                 ["Xms:Adapters:LGW-ORT-06:CallTimeout"] = "00:00:30",
                 ["Xms:Adapters:LGW-ORT-06:OrderTimeout"] = "00:01:30",

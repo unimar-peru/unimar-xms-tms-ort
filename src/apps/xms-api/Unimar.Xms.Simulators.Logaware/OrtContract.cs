@@ -1,237 +1,242 @@
+using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace Unimar.Xms.Simulators.Logaware;
 
 /// <summary>
-/// Lo obligatorio, los largos y los formatos de ORT-06 según la tabla «Solicitud (request)» del PDF v3 en su versión actualizada
-/// (v0.2 de la interfaz: presupuesto como objeto, temperatura, transportista y paquetes). Sirve de
-/// <b>contrato ejecutable</b> contra el que las pruebas comprueban lo que envía el adaptador. Lo que el PDF no dice (valores
-/// permitidos más allá de los listados, códigos de error) no se inventa (B-02).
+/// El <b>contrato ejecutable</b> de ORT-06, leído del esquema del Swagger de LOGAWARE que el simulador lleva incrustado
+/// (<c>Samples/swagger-test-api-ort06.json</c>, extracto literal de <c>/test-api/swagger/v1/swagger.json</c>): el cuerpo es un objeto
+/// plano (<c>TransportOrderTransportOperationCriteriaModel</c>) y cada objeto se comprueba contra su esquema: obligatorios
+/// (<c>required</c>, sin nulos ni textos vacíos), tipos, <c>nullable</c>, <c>maxLength</c>/<c>minLength</c>,
+/// <c>minimum</c>/<c>maximum</c>, fechas <c>date-time</c> (con el lector ISO de .NET, el mismo que usa una API ASP.NET Core) y
+/// <b>propiedades desconocidas</b> (<c>additionalProperties: false</c>). LOGAWARE, como API ASP.NET Core, probablemente ignore en silencio
+/// un campo desconocido: el simulador lo rechaza a propósito, porque un campo que nadie lee es un dato perdido (como lo fue
+/// <c>ortRECLocalLongitud</c>). Lo único que añade al esquema es que la orden traiga <c>erpCodigo</c>, la clave con que el simulador la
+/// guarda. Valores permitidos que el Swagger no declara (prioridad, modalidad, indicadores del presupuesto) no se inventan.
 /// </summary>
-public static partial class OrtContract
+public static class OrtContract
 {
-    private static readonly Dictionary<string, int> Lengths = new(StringComparer.Ordinal)
+    /// <summary>Nombre del recurso incrustado con el extracto del Swagger.</summary>
+    public const string SwaggerResource = "swagger-test-api-ort06.json";
+
+    /// <summary>Esquema del cuerpo de ORT-06 en el Swagger.</summary>
+    public const string RequestSchema = "TransportOrderTransportOperation.TransportOrderTransportOperationCriteriaModel";
+
+    private const string RefPrefix = "#/components/schemas/";
+
+    private static readonly Lazy<JsonElement> Schemas = new(LoadSchemas);
+
+    /// <summary>El extracto del Swagger tal como se incrustó.</summary>
+    public static string Swagger()
     {
-        ["clienteDctoIdentidadNumero"] = 20, ["dctoReferenciaA"] = 100, ["dctoReferenciaB"] = 100, ["erpCodigo"] = 20,
-        ["categoriaCargaCodigoERP"] = 20, ["categoriaCargaNombre"] = 20, ["tipoCargaCodigoERP"] = 20, ["tipoCargaNombre"] = 20,
-        ["tipoServicioNombre"] = 20, ["prioridadNombre"] = 20, ["centroCostoCodigo"] = 30, ["contactoNombre"] = 20,
-        ["contactoMail"] = 60, ["contactoCelular"] = 20, ["notas"] = 500, ["nombre"] = 60, ["undCantidadNombre"] = 20,
-        ["localRecojoNombre"] = 60, ["localRecojoCodigo"] = 20, ["localRecojoDireccion"] = 200, ["localRecojoUbigeo"] = 20,
-        ["localRecojoLatitud"] = 25, ["ortRECLocalLongitud"] = 25, ["localEntregaNombre"] = 60, ["localEntregaCodigo"] = 20,
-        ["localEntregaDireccion"] = 200, ["localEntregaUbigeo"] = 20, ["localEntregaLatitud"] = 25, ["localEntregaLongitud"] = 25,
-        ["transportistaDctoIdentidadNumero"] = 20, ["dctoRef"] = 20, ["presupuestoMonedaAbreviatura"] = 3, ["presupuestoNotas"] = 500,
-    };
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(SwaggerResource)!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
 
-    private const decimal MaxTemperature = 999_999.99m;
-
-    private static readonly string[] RequiredHeader =
-        ["clienteDctoIdentidadNumero", "ftlltl", "valor", "categoriaCargaCodigoERP", "categoriaCargaNombre", "tipoCargaCodigoERP",
-         "tipoCargaNombre", "prioridadNombre", "centroCostoCodigo", "puntoaPunto", "entregaTotalUnViaje"];
-
-    [GeneratedRegex(@"^\d{4}-\d\d-\d\dT\d\d:\d\d$", RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 2000)]
-    private static partial Regex Minutes();
-
-    [GeneratedRegex(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$", RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 2000)]
-    private static partial Regex Seconds();
-
-    /// <summary>Errores de la cabecera: la anulación exige solo la clave y el cliente; el alta, todo lo obligatorio.</summary>
-    public static List<string> Check(JsonElement header)
+    /// <summary>
+    /// Errores de la orden contra el esquema, con la ruta del campo (<c>localRecojos[0].localRecojoLongitud: obligatorio.</c>). Una
+    /// anulación («C») sin <paramref name="cancelRequiresFullOrder"/> exige solo la clave y el cliente (SUPUESTO: el Swagger no
+    /// distingue la anulación y declara los mismos 11 obligatorios; es una pregunta abierta a LOGAWARE), pero tampoco admite campos
+    /// desconocidos ni valores fuera de tipo o largo.
+    /// </summary>
+    public static List<string> Check(JsonElement order, bool cancelRequiresFullOrder = false)
     {
         var errors = new List<string>();
-        if (!header.TryGetProperty("erpCodigo", out var erp) || string.IsNullOrWhiteSpace(erp.GetString()))
+        if (order.ValueKind != JsonValueKind.Object)
+        {
+            errors.Add("La orden debe ser un objeto JSON (ORT-06 recibe una orden plana, sin «cabecera»).");
+            return errors;
+        }
+
+        if (!order.TryGetProperty("erpCodigo", out var erp) || erp.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(erp.GetString()))
         {
             errors.Add("erpCodigo: obligatorio para identificar la orden.");
         }
 
-        if (IsCancel(header))
-        {
-            Require(errors, header, "clienteDctoIdentidadNumero");
-            return errors;
-        }
-
-        foreach (var name in RequiredHeader)
-        {
-            Require(errors, header, name);
-        }
-
-        CheckValues(errors, header);
-        CheckTemperature(errors, header);
-        CheckBudget(errors, header);
-        CheckArrays(errors, header);
+        var cancel = IsCancel(order) && !cancelRequiresFullOrder;
+        new Walker(errors).Object(new Node(order, Named(RequestSchema), string.Empty), cancel ? ["clienteDctoIdentidadNumero"] : null);
         return errors;
     }
 
-    private static void CheckTemperature(List<string> errors, JsonElement header)
+    /// <summary>Si la orden es una anulación («C»).</summary>
+    public static bool IsCancel(JsonElement order) =>
+        order.ValueKind == JsonValueKind.Object
+        && order.TryGetProperty("evento", out var value) && value.ValueKind == JsonValueKind.String && value.GetString() == "C";
+
+    /// <summary>Los nombres de propiedad que el esquema de un objeto admite (para las pruebas).</summary>
+    public static IReadOnlyCollection<string> PropertiesOf(string schemaName) =>
+        [.. Named(schemaName).GetProperty("properties").EnumerateObject().Select(p => p.Name)];
+
+    /// <summary>Los obligatorios del esquema de un objeto (para las pruebas).</summary>
+    public static IReadOnlyCollection<string> RequiredOf(string schemaName) =>
+        Named(schemaName).TryGetProperty("required", out var required) ? [.. required.EnumerateArray().Select(r => r.GetString()!)] : [];
+
+    private static JsonElement LoadSchemas()
     {
-        if (header.TryGetProperty("temperatura", out var value)
-            && (value.ValueKind != JsonValueKind.Number || Math.Abs(value.GetDecimal()) > MaxTemperature))
-        {
-            errors.Add("temperatura: debe ser numérico y caber en NUMERIC(8,2).");
-        }
+        using var document = JsonDocument.Parse(Swagger());
+        return document.RootElement.GetProperty("components").GetProperty("schemas").Clone();
     }
 
-    /// <summary>El objeto <c>presupuesto</c> (v0.2): si viaja, es un objeto con la moneda de 3 letras y los indicadores booleanos.</summary>
-    private static void CheckBudget(List<string> errors, JsonElement header)
+    private static JsonElement Named(string name) => Schemas.Value.GetProperty(name);
+
+    /// <summary>Un valor con su esquema y la ruta del campo, para los mensajes.</summary>
+    private readonly record struct Node(JsonElement Value, JsonElement Schema, string Path);
+
+    /// <summary>Recorre la orden contra el esquema y acumula los errores.</summary>
+    private sealed class Walker(List<string> errors)
     {
-        if (!header.TryGetProperty("presupuesto", out var budget))
+        public void Object(Node node, string[]? requiredOverride)
         {
-            return;
-        }
-
-        if (budget.ValueKind != JsonValueKind.Object)
-        {
-            errors.Add("presupuesto: debe ser un objeto.");
-            return;
-        }
-
-        CheckLengths(errors, budget);
-        errors.AddRange(budget.EnumerateObject()
-            .Where(p => p.Name.EndsWith("Automatica", StringComparison.Ordinal) && p.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-            .Select(p => $"{p.Name}: debe ser booleano."));
-    }
-
-    private static void CheckArrays(List<string> errors, JsonElement header)
-    {
-        foreach (var array in new[] { "carga", "recojo", "entrega", "plan" })
-        {
-            CheckArray(errors, header, array);
-        }
-    }
-
-    /// <summary>Si la cabecera es una anulación («C»).</summary>
-    public static bool IsCancel(JsonElement header) =>
-        header.TryGetProperty("evento", out var value) && value.ValueKind == JsonValueKind.String && value.GetString() == "C";
-
-    private static void CheckValues(List<string> errors, JsonElement header)
-    {
-        if (header.TryGetProperty("ftlltl", out var modality) && modality.GetString() is not ("F" or "L"))
-        {
-            errors.Add("ftlltl: debe ser F o L.");
-        }
-
-        if (header.TryGetProperty("prioridadNombre", out var priority) && priority.GetString() is not ("ALTA" or "MEDIA" or "BAJA"))
-        {
-            errors.Add("prioridadNombre: debe ser ALTA, MEDIA o BAJA.");
-        }
-
-        CheckDates(errors, header);
-    }
-
-    private static void CheckDates(List<string> errors, JsonElement header)
-    {
-        if (header.TryGetProperty("valor", out var value) && (value.ValueKind != JsonValueKind.Number || value.GetDecimal() < 1))
-        {
-            errors.Add("valor: debe ser numérico y mayor o igual a 1 PEN.");
-        }
-
-        CheckFormat(errors, header, new FormatRule("fechaInicioReq", Seconds()));
-        CheckFormat(errors, header, new FormatRule("fechaFinReq", Seconds()));
-        CheckLengths(errors, header);
-    }
-
-    private static void CheckArray(List<string> errors, JsonElement header, string name)
-    {
-        if (!header.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array || array.GetArrayLength() == 0)
-        {
-            errors.Add($"{name}: debe traer al menos un elemento.");
-            return;
-        }
-
-        foreach (var item in array.EnumerateArray())
-        {
-            CheckItem(errors, item, name);
-        }
-    }
-
-    private static void CheckItem(List<string> errors, JsonElement item, string array)
-    {
-        CheckLengths(errors, item);
-        switch (array)
-        {
-            case "carga":
-                RequirePositive(errors, item, ["cantidad", "peso", "volumen"]);
-                Require(errors, item, "nombre", "undCantidadNombre");
-                break;
-            case "recojo":
-                Require(errors, item, "localRecojoNombre", "localRecojoDireccion", "localRecojoUbigeo", "localRecojoLatitud", "ortRECLocalLongitud");
-                CheckFormat(errors, item, new FormatRule("ventanaHorariaInicio", Minutes()));
-                CheckFormat(errors, item, new FormatRule("ventanaHorariaFin", Minutes()));
-                break;
-            case "entrega":
-                Require(errors, item, "localEntregaNombre", "localEntregaDireccion", "localEntregaUbigeo", "localEntregaLatitud", "localEntregaLongitud");
-                CheckFormat(errors, item, new FormatRule("ventanaHorariaInicio", Minutes()));
-                CheckFormat(errors, item, new FormatRule("ventanaHorariaFin", Minutes()));
-                break;
-            default:
-                CheckLeg(errors, item);
-                break;
-        }
-    }
-
-    private static void CheckLeg(List<string> errors, JsonElement leg)
-    {
-        Require(errors, leg, "localRecojoNombre", "localEntregaNombre");
-        CheckFormat(errors, leg, new FormatRule("localRecojoVentanaHorariaInicio", Minutes()));
-        CheckFormat(errors, leg, new FormatRule("localRecojoVentanaHorariaFin", Minutes()));
-        CheckFormat(errors, leg, new FormatRule("localEntregaVentanaHorariaInicio", Seconds()));
-        CheckFormat(errors, leg, new FormatRule("localEntregaVentanaHorariaFin", Seconds()));
-        if (!leg.TryGetProperty("cargas", out var cargas) || cargas.ValueKind != JsonValueKind.Array || cargas.GetArrayLength() == 0)
-        {
-            errors.Add("plan.cargas: debe traer al menos una carga.");
-            return;
-        }
-
-        foreach (var cargo in cargas.EnumerateArray())
-        {
-            Require(errors, cargo, "nombre");
-            RequirePositive(errors, cargo, ["cantidad", "peso", "volumen"]);
-        }
-    }
-
-    private static void Require(List<string> errors, JsonElement element, params string[] names)
-    {
-        foreach (var name in names)
-        {
-            var present = element.TryGetProperty(name, out var value)
-                && value.ValueKind != JsonValueKind.Null
-                && !(value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()));
-            if (!present)
+            var properties = node.Schema.GetProperty("properties");
+            var required = requiredOverride ?? (node.Schema.TryGetProperty("required", out var list) ? [.. list.EnumerateArray().Select(r => r.GetString()!)] : []);
+            foreach (var name in required)
             {
-                errors.Add($"{name}: obligatorio.");
+                if (!node.Value.TryGetProperty(name, out var present) || IsEmpty(present))
+                {
+                    errors.Add($"{node.Path}{name}: obligatorio.");
+                }
+            }
+
+            foreach (var property in node.Value.EnumerateObject())
+            {
+                if (properties.TryGetProperty(property.Name, out var propertySchema))
+                {
+                    Value(new Node(property.Value, propertySchema, node.Path + property.Name));
+                }
+                else
+                {
+                    errors.Add($"{node.Path}{property.Name}: no existe en el esquema de ORT-06.");
+                }
             }
         }
-    }
 
-    private static void RequirePositive(List<string> errors, JsonElement element, string[] names)
-    {
-        foreach (var name in names)
+        private void Value(Node node)
         {
-            if (!element.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Number || value.GetDecimal() <= 0)
+            if (node.Value.ValueKind == JsonValueKind.Null)
             {
-                errors.Add($"{name}: obligatorio y mayor que cero.");
+                if (!(node.Schema.TryGetProperty("nullable", out var nullable) && nullable.ValueKind == JsonValueKind.True))
+                {
+                    errors.Add($"{node.Path}: no admite null.");
+                }
+
+                return;
+            }
+
+            if (node.Schema.TryGetProperty("$ref", out var reference))
+            {
+                Reference(node, reference.GetString()!);
+                return;
+            }
+
+            switch (node.Schema.GetProperty("type").GetString())
+            {
+                case "string":
+                    Text(node);
+                    break;
+                case "number":
+                case "integer":
+                    Number(node);
+                    break;
+                case "boolean" when node.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False):
+                    errors.Add($"{node.Path}: debe ser booleano.");
+                    break;
+                case "array":
+                    List(node);
+                    break;
+                default:
+                    break;
             }
         }
-    }
 
-    private static void CheckFormat(List<string> errors, JsonElement element, FormatRule rule)
-    {
-        if (element.TryGetProperty(rule.Name, out var value) && value.ValueKind == JsonValueKind.String && !rule.Format.IsMatch(value.GetString()!))
+        private void Reference(Node node, string reference)
         {
-            errors.Add($"{rule.Name}: formato de fecha inválido.");
-        }
-    }
-
-    private sealed record FormatRule(string Name, Regex Format);
-
-    private static void CheckLengths(List<string> errors, JsonElement element)
-    {
-        foreach (var property in element.EnumerateObject())
-        {
-            if (property.Value.ValueKind == JsonValueKind.String && Lengths.TryGetValue(property.Name, out var max) && property.Value.GetString()!.Length > max)
+            if (node.Value.ValueKind != JsonValueKind.Object)
             {
-                errors.Add($"{property.Name}: excede {max} caracteres.");
+                errors.Add($"{node.Path}: debe ser un objeto.");
+                return;
+            }
+
+            Object(new Node(node.Value, Named(reference[RefPrefix.Length..]), node.Path + "."), null);
+        }
+
+        private void List(Node node)
+        {
+            if (node.Value.ValueKind != JsonValueKind.Array)
+            {
+                errors.Add($"{node.Path}: debe ser una lista.");
+                return;
+            }
+
+            var items = node.Schema.GetProperty("items");
+            var index = 0;
+            foreach (var item in node.Value.EnumerateArray())
+            {
+                Value(new Node(item, items, $"{node.Path}[{index++}]"));
             }
         }
+
+        private void Text(Node node)
+        {
+            if (node.Value.ValueKind != JsonValueKind.String)
+            {
+                errors.Add($"{node.Path}: debe ser texto.");
+                return;
+            }
+
+            var text = node.Value.GetString()!;
+            if (node.Schema.TryGetProperty("maxLength", out var max) && text.Length > max.GetInt32())
+            {
+                errors.Add($"{node.Path}: excede {max.GetInt32()} caracteres.");
+            }
+
+            if (node.Schema.TryGetProperty("minLength", out var min) && text.Length < min.GetInt32())
+            {
+                errors.Add($"{node.Path}: debe tener al menos {min.GetInt32()} caracteres.");
+            }
+
+            Format(node, text);
+        }
+
+        private void Format(Node node, string text)
+        {
+            var format = node.Schema.TryGetProperty("format", out var declared) ? declared.GetString() : null;
+            if (format == "date-time" && !node.Value.TryGetDateTime(out _))
+            {
+                errors.Add($"{node.Path}: formato de fecha inválido.");
+            }
+
+            if (format == "email" && !IsMail(text))
+            {
+                errors.Add($"{node.Path}: formato de correo inválido.");
+            }
+        }
+
+        private void Number(Node node)
+        {
+            if (node.Value.ValueKind != JsonValueKind.Number)
+            {
+                errors.Add($"{node.Path}: debe ser numérico.");
+                return;
+            }
+
+            var number = node.Value.GetDouble();
+            if (node.Schema.TryGetProperty("minimum", out var min) && number < min.GetDouble())
+            {
+                errors.Add($"{node.Path}: menor que el mínimo {min.GetDouble().ToString(CultureInfo.InvariantCulture)}.");
+            }
+
+            if (node.Schema.TryGetProperty("maximum", out var max) && number > max.GetDouble())
+            {
+                errors.Add($"{node.Path}: mayor que el máximo {max.GetDouble().ToString(CultureInfo.InvariantCulture)}.");
+            }
+        }
+
+        private static bool IsMail(string text) =>
+            !text.Any(char.IsWhiteSpace) && System.Net.Mail.MailAddress.TryCreate(text, out var address) && address.Address == text;
+
+        private static bool IsEmpty(JsonElement value) =>
+            value.ValueKind == JsonValueKind.Null || (value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()));
     }
 }

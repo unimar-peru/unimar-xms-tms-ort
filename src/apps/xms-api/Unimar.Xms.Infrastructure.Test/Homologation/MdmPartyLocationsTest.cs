@@ -15,12 +15,12 @@ public sealed class MdmPartyLocationsTest
     /// <summary>El estado de DEPOSITO-SANTA-ROSA tal como lo publica MDM en <c>mdm.party.state</c> (recortado a lo que XMS lee).</summary>
     private const string SantaRosa = """
         {
-          "code": "DEPOSITO-SANTA-ROSA", "name": "DEPÓSITO TEMPORAL SANTA ROSA S.A.C.", "status": "Active",
+          "mdmReferenceId": "a0000000-0000-4000-8000-000000000001", "code": "DEPOSITO-SANTA-ROSA", "name": "DEPÓSITO TEMPORAL SANTA ROSA S.A.C.", "status": "Active",
           "roles": [ { "roleTypeCode": "WAREHOUSE_KEEPER", "status": "Active", "validFrom": "2024-03-01", "validTo": null } ],
           "establishments": [
-            { "code": "CARABAYLLO", "name": "Depósito Carabayllo", "isPrincipal": true, "isActive": true, "isClosed": false,
+            { "mdmReferenceId": "a0000000-0000-4000-8000-000000000002", "code": "CARABAYLLO", "name": "Depósito Carabayllo", "isPrincipal": true, "isActive": true, "isClosed": false,
               "address": { "line1": "Av. Universitaria Norte km 22", "district": "Carabayllo", "ubigeo": "150106" }, "fillingSites": [] },
-            { "code": "VENTANILLA", "name": "Depósito Ventanilla", "isPrincipal": false, "isActive": true, "isClosed": false,
+            { "mdmReferenceId": "a0000000-0000-4000-8000-000000000003", "code": "VENTANILLA", "name": "Depósito Ventanilla", "isPrincipal": false, "isActive": true, "isClosed": false,
               "address": { "line1": "Av. Pedro Beltrán km 5", "district": "Ventanilla", "ubigeo": "070106" }, "fillingSites": [] }
           ]
         }
@@ -43,6 +43,21 @@ public sealed class MdmPartyLocationsTest
         ventanilla.Address.Should().Be("Av. Pedro Beltrán km 5, Ventanilla");
         ventanilla.Ubigeo.Should().Be("070106");
         ventanilla.Latitude.Should().Be("0", "los establecimientos no traen coordenadas");
+    }
+
+    [Fact]
+    public void Cada_lugar_lleva_su_id_de_MDM_y_el_de_su_empresa_tambien_si_dos_repiten_el_codigo()
+    {
+        var party = Read(SantaRosa);
+        var site = new MdmFillingSite { MdmReferenceId = Guid.Parse("a0000000-0000-4000-8000-000000000004"), Code = "CARABAYLLO", Name = "Patio", Status = "Active" };
+        var repeated = party with { Establishments = [party.Establishments![0] with { FillingSites = [site] }] };
+
+        var locations = MdmPartyLocations.From(repeated, Today);
+
+        locations.Select(l => (l.Code, l.ReferenceId)).Should().Equal(
+            [("DEPOSITO-SANTA-ROSA", party.MdmReferenceId), ("CARABAYLLO", party.Establishments[0].MdmReferenceId), ("CARABAYLLO", site.MdmReferenceId)],
+            "el lugar de llenado va el último: es el que queda en la tabla por código");
+        locations.Should().OnlyContain(l => l.OwnerId == party.MdmReferenceId && l.OwnerId != null);
     }
 
     [Fact]

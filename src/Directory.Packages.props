@@ -82,6 +82,9 @@
   <ItemGroup Label="Configuración por adaptador (D-012)">
     <!-- JSON por defecto (nativo); YAML opcional con este proveedor. Un adaptador usa un solo formato. -->
     <PackageVersion Include="NetEscapades.Configuration.Yaml" Version="3.1.0" />
+    <!-- Transitivo de NetEscapades 3.1.0 (la última), que pide YamlDotNet 13.0.1, con la vulnerabilidad GHSA-r5w3-c3gf-w53h. Se fija la corregida;
+         ConfiguracionDeAdaptadorTest comprueba que el YAML se lee igual. Quitar cuando NetEscapades la traiga. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup Label="Registro (ADR-0065)">

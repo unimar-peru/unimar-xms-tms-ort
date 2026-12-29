@@ -32,6 +32,12 @@ public sealed record OrderRequest(OrderReceipt Receipt, OrderAction Action, Json
     /// </summary>
     public DispatchReference? Dispatch { get; init; }
 
+    /// <summary>
+    /// Correo registrado del usuario que transfirió la orden en el sistema de origen, tal como llegó; <c>null</c> si el evento no lo trae y
+    /// siempre en una anulación. Es un dato personal: solo vive en memoria, fuera de <see cref="Data"/>, para que no se guarde con el envío.
+    /// </summary>
+    public string? SenderEmail { get; init; }
+
     /// <summary>Adaptador que procesa la orden.</summary>
     public AdapterCode Adapter => Receipt.Adapter;
 }
@@ -148,6 +154,7 @@ public static class OrderRequestFactory
         {
             MessageId = context.MessageId,
             Dispatch = dispatch,
+            SenderEmail = message.Dispatch?.SenderEmail,
         });
     }
 

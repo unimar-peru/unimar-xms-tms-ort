@@ -18,7 +18,7 @@ public sealed record ResolvedCatalogs(
     Equivalence CostCenter,
     TripPlaces Places)
 {
-    /// <summary>El cliente y, si SIL lo envía, el transportista, mapeados a LOGAWARE (D-061).</summary>
+    /// <summary>El cliente y, si SIL lo envía, el transportista, con el documento que viaja a LOGAWARE (D-061).</summary>
     public required ResolvedParties Parties { get; init; }
 }
 
@@ -39,13 +39,16 @@ public static class HomologatedOrderBuilder
         return Identity(input, resolved, lines) with
         {
             Profile = ProfileOf(data),
-            CarrierDocument = resolved.Parties.Carrier?.Mapping.TargetDocument,
+            CarrierDocument = resolved.Parties.Carrier?.Document,
             CarrierKey = resolved.Parties.Carrier?.Key,
             Temperature = Ort06Temperature.ToSend(refrigerated, data.Reefer?.Temperature),
             Budget = options.Budget is { IsEmpty: false } budget ? budget : null,
             Refrigerated = refrigerated,
             CutOff = data.Appointments!.CutOff,
             Notes = TextNormalizer.Clean(data.Notes),
+            SentAdditionalData = options.AdditionalDataToSend,
+            CustomsOffice = options.CustomsOfficeOf(data.Maritime?.PortOfLoading),
+            CustomsRegime = options.CustomsRegimeOf(data.OperationType),
             Maritime = data.Maritime,
             Reefer = data.Reefer,
         };
@@ -69,16 +72,16 @@ public static class HomologatedOrderBuilder
             Profile = ProfileOf(data),
             Booking = TextNormalizer.Upper(data.Booking),
             Expedient = TextNormalizer.Upper(data.Expedient),
-            CustomerRuc = resolved.Parties.Customer.Mapping.TargetDocument,
+            CustomerRuc = resolved.Parties.Customer.Document,
             CustomerKey = resolved.Parties.Customer.Key,
-            Contact = Contact(data.Customer?.Contact),
+            Contact = HeaderContact.Of(data, input.SenderEmail, options.DefaultContact),
             CargoType = new CodeName(resolved.CargoType.TargetCode, resolved.CargoType.TargetName),
             CargoCategory = new CodeName(resolved.CargoCategory.TargetCode, resolved.CargoCategory.TargetName),
             ServiceTypeName = resolved.ServiceType?.TargetName,
             UnitName = resolved.Unit.TargetName,
             CostCenterCode = resolved.CostCenter.TargetCode,
             Priority = (TextNormalizer.Upper(data.Priority) ?? options.Defaults.Priority).ToUpperInvariant(),
-            Modality = options.Defaults.Modality,
+            Modality = options.ModalityOf(data.ShipmentType),
             CargoValue = Math.Round(data.CargoValue ?? options.Defaults.CargoValue, Decimals, MidpointRounding.AwayFromZero),
             DeliveryInOneTrip = options.Defaults.DeliveryInOneTrip,
             Lines = lines.Select(line => line.Line).ToList(),
@@ -97,18 +100,12 @@ public static class HomologatedOrderBuilder
             var quantity = line.Quantity!.Value;
             var weight = line.WeightKg ?? spec!.EstimatedWeightKg!.Value * quantity;
             var volume = line.VolumeM3 ?? spec!.NominalVolumeM3 * quantity;
-            return (new CargoLine(iso, quantity, Math.Round(weight, Decimals, MidpointRounding.AwayFromZero), Math.Round(volume, Decimals, MidpointRounding.AwayFromZero)), line.WeightKg is null);
+            var emptyWeight = spec?.EmptyWeightKg * quantity ?? weight;
+            return (new CargoLine(iso, quantity, Rounded(weight), Rounded(volume), Rounded(emptyWeight)), line.WeightKg is null);
         }),
     ];
 
-    private static Ort06Contact? Contact(Ort06Contact? contact) => contact is null
-        ? null
-        : new Ort06Contact
-        {
-            Name = TextNormalizer.Clean(contact.Name),
-            Mail = TextNormalizer.Clean(contact.Mail),
-            Mobile = TextNormalizer.Digits(contact.Mobile),
-        };
+    private static decimal Rounded(decimal value) => Math.Round(value, Decimals, MidpointRounding.AwayFromZero);
 
     private static TripWindows Windows(Ort06Appointments citas, TimeSpan tolerance) =>
         new(Window(citas.DepotPickup!, tolerance), Window(citas.Filling!, tolerance), Window(citas.PortEntry!, tolerance));
@@ -124,4 +121,8 @@ public static class HomologatedOrderBuilder
 /// <param name="ErpCodigo">Clave de la orden.</param>
 /// <param name="Data">Datos de SIL.</param>
 /// <param name="Options">Configuración de ORT-06.</param>
-public sealed record Ort06Input(string ErpCodigo, Ort06OrderData Data, Ort06Options Options);
+public sealed record Ort06Input(string ErpCodigo, Ort06OrderData Data, Ort06Options Options)
+{
+    /// <summary>Correo de quien transfirió la orden en SIL, si el evento lo trae.</summary>
+    public string? SenderEmail { get; init; }
+}

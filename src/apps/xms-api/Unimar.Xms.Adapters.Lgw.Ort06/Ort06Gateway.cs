@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Unimar.Xms.Application.Observability;
 using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Application.Pipeline;
 using Unimar.Xms.Domain.Common;
@@ -9,7 +8,7 @@ using Unimar.Xms.Domain.Orders;
 namespace Unimar.Xms.Adapters.Lgw.Ort06;
 
 /// <summary>
-/// Puerto «llamar» de ORT-06 (RF-XMS-008, CA-XMS-014): <c>POST /api/TransportOrder/TransportOrder-06</c>. No duplica: la clave es el
+/// Puerto «llamar» de ORT-06 (RF-XMS-008, CA-XMS-014): <c>POST /api/TransportOrder/TransportOrder-06</c> bajo la URL base (con su prefijo). No duplica: la clave es el
 /// <c>erpCodigo</c> (upsert) y repetir la llamada tras un error de autenticación o un reintento lleva el mismo cuerpo. Un rechazo
 /// de LOGAWARE es un <b>resultado</b> con sus errores (no se reintenta); lo técnico es una excepción que clasifica el adaptador.
 /// </summary>
@@ -20,8 +19,8 @@ public sealed class Ort06Gateway(LogawareApiClient client, LogawareRuntime runti
     {
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(session);
-        var endpoint = new LogawareCall(runtime.Adapter, runtime.Adapter, runtime.Options.Endpoints.TransportOrder);
-        var reply = await client.PostAsync(new LogawareCommand(endpoint, call.Body), session, cancellationToken).ConfigureAwait(false);
+        var endpoint = new LogawareCall(runtime.Adapter, runtime.Adapter, HttpMethod.Post, runtime.Routes.Api(runtime.Options.Endpoints.TransportOrder));
+        var reply = await client.SendAsync(new LogawareCommand(endpoint, call.Body), session, cancellationToken).ConfigureAwait(false);
         return reply.Kind switch
         {
             ReplyKind.Success => Accepted(reply),
@@ -50,22 +49,27 @@ public sealed class Ort06Gateway(LogawareApiClient client, LogawareRuntime runti
         var number = Number(reply);
         if (number is null)
         {
-            // B-15: el número de ORT debe venir en la respuesta; sin él se publica igual y se alerta a soporte (CA-XMS-016).
-            XmsTelemetry.AcceptedWithoutNumber.Add(1, AdapterAttributes.Tags(runtime.Adapter));
-            logger.LogWarning("Alerta: LOGAWARE aceptó la orden sin número de ORT en la respuesta (B-15).");
+            // Aquí solo consta el hecho: esta pasarela también atiende reenvíos y anulaciones, y no se sabe si LOGAWARE repite el número en
+            // ellos. Si falta de verdad (XMS tampoco lo conocía) lo decide, avisa y cuenta el cierre de la orden (OrderCompletion).
+            logger.LogInformation("LOGAWARE aceptó sin número de ORT: la respuesta no trae ortNumero.");
         }
 
         return new OrderAccepted(number);
     }
 
-    private static string? Number(LogawareReply reply)
-    {
-        if (reply.Body is not { ValueKind: JsonValueKind.Object } body || !body.TryGetProperty("numero", out var value))
-        {
-            return null;
-        }
+    // El número viene en la raíz como ortNumero: {"errors":[],"ortNumero":"2026120009","isSuccess":true} (respuesta real de UNITST del
+    // 2026-12-22; el Swagger no lo documenta). No se busca en ningún otro campo: un texto cualquiera de data pasaría por número de ORT.
+    private static string? Number(LogawareReply reply) =>
+        reply.Body is { ValueKind: JsonValueKind.Object } body && body.TryGetProperty("ortNumero", out var number) ? Text(number) : null;
 
-        var text = value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString();
+    private static string? Text(JsonElement value)
+    {
+        var text = value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null,
+        };
         return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }
 }

@@ -407,6 +407,62 @@ namespace Unimar.Xms.Infrastructure.Persistence.Migrations
                     b.ToTable("Locations", "xms_homologation");
                 });
 
+            modelBuilder.Entity("Unimar.Xms.Infrastructure.Persistence.Entities.MdmLocationEntry", b =>
+                {
+                    b.Property<Guid>("MdmReferenceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("Latitude")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("Longitude")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("OwnerReferenceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PlaceCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Ubigeo")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("MdmReferenceId");
+
+                    b.HasIndex("PlaceCode")
+                        .HasDatabaseName("IX_MdmLocations_PlaceCode");
+
+                    b.ToTable("MdmLocations", "xms_homologation");
+                });
+
             modelBuilder.Entity("Unimar.Xms.Infrastructure.Persistence.Entities.Ort06CarrierMappingEntry", b =>
                 {
                     b.Property<int>("Id")

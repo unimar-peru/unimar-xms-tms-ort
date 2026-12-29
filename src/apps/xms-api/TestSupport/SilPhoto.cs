@@ -21,6 +21,9 @@ public sealed record SilPhotoSpec
 
     public string Target { get; init; } = AdapterCatalog.LogawareTms;
 
+    /// <summary>El correo de quien transfiere (<c>dispatch.senderEmail</c>); nulo, el evento no lo trae.</summary>
+    public string? SenderEmail { get; init; } = SilPhoto.SenderEmail;
+
     /// <summary>Los datos de la orden en el modelo interno de ORT-06 (la sección 1 del contrato), que se vuelcan a la foto; nulo, sin datos.</summary>
     public JsonObject? Order { get; init; }
 
@@ -36,6 +39,9 @@ public sealed record SilPhotoSpec
 /// </summary>
 public static class SilPhoto
 {
+    /// <summary>El correo de quien transfiere en las órdenes de prueba.</summary>
+    public const string SenderEmail = "operador@unimar.example";
+
     public static JsonObject Build(SilPhotoSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
@@ -53,7 +59,7 @@ public static class SilPhoto
             sentOrder[name] = value?.DeepClone();
         }
 
-        return new JsonObject
+        var photo = new JsonObject
         {
             ["schemaVersion"] = 1,
             ["occurredAt"] = "2026-11-24T10:42:10-05:00",
@@ -67,6 +73,12 @@ public static class SilPhoto
                 ["replacesDispatchId"] = null,
             },
         };
+        if (spec.SenderEmail is { } email)
+        {
+            photo["dispatch"]!["senderEmail"] = email;
+        }
+
+        return photo;
     }
 
     /// <summary>Un id de expediente estable por orden: las versiones de la misma orden caen en la misma partición.</summary>
@@ -77,6 +89,7 @@ public static class SilPhoto
         ["id"] = JobId(order),
         ["code"] = Text(data, "expediente"),
         ["operationType"] = Text(data, "tipoOperacion"),
+        ["shipmentType"] = Code(Text(data, "tipoEmbarque")),
         ["bookingNumber"] = Text(data, "booking"),
         ["site"] = Code(Text(data, "centroCosto")),
         ["customer"] = Party(data["cliente"], "Cliente"),
@@ -96,13 +109,27 @@ public static class SilPhoto
 
     private static JsonObject Transport(JsonObject data) => new()
     {
-        ["emptyContainerDepotAddress"] = Code(Text(data["ubicaciones"], "depositoTemporal")),
-        ["fillingPlace"] = Code(Text(data["ubicaciones"], "planta")),
+        ["emptyContainerDepot"] = Text(data["ubicaciones"], "depositoTemporalNombre") is { } depot ? Place("DEPOSITO", null, depot) : null,
+        ["emptyContainerDepotAddress"] = ChosenAddress(data["ubicaciones"]),
+        ["fillingPlace"] = Place(Text(data["ubicaciones"], "planta"), Text(data["ubicaciones"], "plantaId")),
         ["fillingAt"] = data["citas"]?["llenado"]?["inicio"]?.DeepClone(),
         ["observations"] = data["notas"]?.DeepClone(),
         // D-061: el transportista terrestre es propuesta a SIL; solo va si el modelo interno lo trae.
         ["carrier"] = Party(data["transportista"], "Transportista"),
     };
+
+    // La dirección elegida del depósito; sin dirección en el modelo interno, solo su código.
+    private static JsonObject? ChosenAddress(JsonNode? places)
+    {
+        var address = Place(Text(places, "depositoTemporal"), Text(places, "depositoTemporalId"));
+        if (address is not null && Text(places, "depositoTemporalDireccion") is { } line)
+        {
+            address["addressLine1"] = line;
+            address["ubigeo"] = Text(places, "depositoTemporalUbigeo");
+        }
+
+        return address;
+    }
 
     // Un tercero como lo enviaría SIL: el código (propuesta, D-061) solo si el modelo interno lo trae, y el RUC como identificador tributario.
     private static JsonObject? Party(JsonNode? party, string name)
@@ -140,7 +167,8 @@ public static class SilPhoto
                 ["containerCount"] = line?["cantidad"]?.DeepClone(),
                 ["containerSize"] = Code(iso.Length >= 2 ? iso[..2] : iso),
                 ["containerType"] = Code(iso.Length > 2 ? iso[2..] : null),
-                ["productType"] = Code(Text(data, "categoriaCarga")),
+                ["productType"] = Code(Text(data, "categoriaCarga"), Text(data, "categoriaCargaNombre")),
+                ["product"] = Code(Text(data, "tipoCarga"), Text(data, "tipoCargaNombre")),
                 ["dangerousGoodsDivisionCodes"] = new JsonArray(),
             });
         }
@@ -148,7 +176,20 @@ public static class SilPhoto
         return groups;
     }
 
-    private static JsonObject? Code(string? code) => code is null ? null : new JsonObject { ["code"] = code, ["name"] = code };
+    private static JsonObject? Code(string? code, string? name = null) =>
+        code is null ? null : new JsonObject { ["code"] = code, ["name"] = name ?? code };
+
+    // Un lugar siempre lleva su id de MDM, como en SIL; si el modelo interno no lo trae, uno estable por código que XMS no tiene proyectado.
+    private static JsonObject? Place(string? code, string? id, string? name = null)
+    {
+        var place = Code(code, name);
+        if (place is not null)
+        {
+            place["mdmReferenceId"] = id ?? JobId("lugar/" + code);
+        }
+
+        return place;
+    }
 
     private static JsonObject? Named(JsonNode? name) => name is null ? null : new JsonObject { ["code"] = "X", ["name"] = name.DeepClone() };
 

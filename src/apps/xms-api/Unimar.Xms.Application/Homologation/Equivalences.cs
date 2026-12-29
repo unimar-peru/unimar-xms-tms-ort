@@ -54,30 +54,10 @@ public sealed class EquivalenceSet
 
 /// <summary>
 /// Puerto de las tablas de equivalencia de XMS (D-011), por adaptador. Se consulta por lote para no hacer una consulta por
-/// código (N+1). Sin equivalencia, la orden no se envía (RF-XMS-004).
+/// código (N+1). El adaptador decide qué hacer con lo que no tiene equivalencia (RF-XMS-004).
 /// </summary>
 public interface IEquivalenceCatalog
 {
     /// <summary>Resuelve el lote; solo devuelve las equivalencias vigentes.</summary>
     Task<EquivalenceSet> ResolveAsync(AdapterCode adapter, IReadOnlyCollection<EquivalenceRequest> requests, CancellationToken cancellationToken);
-}
-
-/// <summary>
-/// Datos de un lugar tal como MDM es dueño de ellos y XMS los proyecta (D-011): nombre y dirección exactos, UBIGEO y
-/// coordenadas. Se envían siempre iguales (RF-XMS-004, CA-XMS-007).
-/// </summary>
-/// <param name="Code">Código del lugar en MDM.</param>
-/// <param name="Name">Nombre exacto.</param>
-/// <param name="Address">Dirección exacta.</param>
-/// <param name="Ubigeo">UBIGEO.</param>
-/// <param name="Latitude">Latitud como texto (0 si no existe).</param>
-/// <param name="Longitude">Longitud como texto (0 si no existe).</param>
-/// <param name="ErpCode">Código ERP del lugar, si existe.</param>
-public sealed record LocationDetail(string Code, string Name, string Address, string Ubigeo, string Latitude, string Longitude, string? ErpCode);
-
-/// <summary>Puerto de la proyección de lugares de MDM que mantiene XMS (D-011); XMS no es dueño de estos datos.</summary>
-public interface ILocationDirectory
-{
-    /// <summary>Resuelve los códigos de lugar; lo que no figura, no está proyectado.</summary>
-    Task<IReadOnlyDictionary<string, LocationDetail>> ResolveAsync(IReadOnlyCollection<string> placeCodes, CancellationToken cancellationToken);
 }

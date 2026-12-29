@@ -49,10 +49,12 @@ echo "2/8 Esquema (Migrator)"
 bash scripts/dev-infra/migrar-local.sh migrate
 
 echo "3/8 Simulador de LOGAWARE"
-bash scripts/dev-infra/simulador-logaware.sh up
+# Con el n.° de ORT en data.numero (el Swagger documenta solo isSuccess; SINNUMERO ejerce la aceptación sin número).
+Simulator__OrtNumberInReply=true bash scripts/dev-infra/simulador-logaware.sh up
 bash scripts/dev-infra/simulador-logaware.sh reset >/dev/null
 
 # arrancar_host <puerto> <log>: deja el PID en ULTIMO_PID. El candado de líder (D-036) va con latidos de un segundo para no esperar de más.
+# El cupo de 60 llamadas por hora se levanta: aquí se hacen más y las órdenes esperarían hasta una hora.
 arrancar_host() {
   env "ConnectionStrings__Xms=$(xms_cadena_sql "$PASS")" \
     "Messaging__Kafka__BootstrapServers=$XMS_KAFKA_BOOTSTRAP" Messaging__Kafka__SecurityProtocol=Plaintext Messaging__Kafka__AllowPlaintext=true \
@@ -61,12 +63,13 @@ arrancar_host() {
     Messaging__Outbox__PollInterval=00:00:00.300 \
     Messaging__Kafka__HandlerTimeout=00:00:20 "Xms__Adapters__LGW-ORT-06__OrderTimeout=00:00:04" \
     "Authentication__Jwks__Url=$XMS_SIM_URL/ums/.well-known/jwks.json" Authentication__Jwks__MinRefreshMinutes=0 \
-    "Xms__Adapters__LGW-ORT-06__Enabled=true" "Xms__Adapters__LGW-ORT-06__BaseUrl=$XMS_SIM_URL" "Xms__Adapters__LGW-ORT-06__CallTimeout=00:00:05" \
+    "Xms__Adapters__LGW-ORT-06__Enabled=true" "Xms__Adapters__LGW-ORT-06__BaseUrl=$XMS_SIM_URL/test-api" "Xms__Adapters__LGW-ORT-06__LoginUrl=$XMS_SIM_URL/lms-mobile/api/LoginWebAPI" "Xms__Adapters__LGW-ORT-06__CallTimeout=00:00:05" \
     "Xms__Adapters__LGW-ORT-06__CircuitBreaker__MinimumThroughput=6" "Xms__Adapters__LGW-ORT-06__CircuitBreaker__SamplingDuration=00:00:01" \
     "Xms__Adapters__LGW-ORT-06__CircuitBreaker__BreakDuration=00:00:01" \
+    "Xms__Adapters__LGW-ORT-06__Quota__Limit=100000" \
     "Xms__Adapters__LGW-ORT-06__Leader__AcquireInterval=00:00:01" "Xms__Adapters__LGW-ORT-06__Leader__HeartbeatInterval=00:00:01" \
     "Xms__Adapters__LGW-ORT-06__Leader__HeartbeatTimeout=00:00:01" \
-    XMS_LGW_USER=simulador XMS_LGW_PASSWORD=simulador \
+    XMS_LGW_USER=simulador XMS_LGW_PASSWORD=simulador XMS_LGW_COMPANY=UNITST \
     "Observability__Tracing__OtlpEndpoint=${XMS_OTLP_ENDPOINT:-}" \
     ASPNETCORE_ENVIRONMENT=Development "ASPNETCORE_URLS=http://127.0.0.1:$1" \
     dotnet run --no-build --no-launch-profile --project src/apps/xms-api/Unimar.Xms.Presentation >"$2" 2>&1 &
@@ -110,15 +113,15 @@ verificar "ANULADA: la respuesta dice ACCEPTED" 1 "$(printf '%s' "$CUERPO_ANULAC
 verificar "ANULADA: accepted y luego un solo cancelled (ADR-0304 D8.6)" "1 1" "$(acuses_con ANULADA "$ACEPTADA") $(acuses_con ANULADA 'ce_type:xms.tms-order.cancelled')"
 verificar "RECHAZO: rechazada por LOGAWARE" 1 "$(acuses_con RECHAZO 'lgw.rejected')"
 verificar "PLANIFICADA: dos acuses, el segundo rechazado" 1 "$(acuses_con PLANIFICADA 'lgw.ort06.already_planned')"
-verificar "SINNUMERO: un acuse accepted" 1 "$(acuses_con SINNUMERO "$ACEPTADA")"
+verificar "SINNUMERO: un acuse accepted (con ORT nula)" 1 "$(acuses_con SINNUMERO "$ACEPTADA")"
 verificar "UNAVEZ: accepted tras una falla técnica" 1 "$(acuses_con UNAVEZ "$ACEPTADA")"
 verificar "TARDIA: accepted pese a la demora" 1 "$(acuses_con TARDIA "$ACEPTADA")"
 verificar "LIMITE: accepted tras el 429 con Retry-After (el limitador pausó)" 1 "$(acuses_con LIMITE "$ACEPTADA")"
 verificar "CANTIDAD0: rechazada sin llamar" 1 "$(acuses_con CANTIDAD0 'ort06.cargo.quantity.invalid')"
 verificar "RUCMALO: cliente mapeado a un RUC inválido, rechazada sin llamar (D-061)" 1 "$(acuses_con RUCMALO 'ort06.customer.ruc.invalid')"
 verificar "RUCNOEXISTE: cliente mapeado a un RUC que LOGAWARE no tiene, rechazada por CLI-01" 1 "$(acuses_con RUCNOEXISTE 'ort06.customer.not_found')"
-verificar "CLIENTEBAJA: mapeo del cliente dado de baja, rechazada sin llamar" 1 "$(acuses_con CLIENTEBAJA 'ort06.homologation.missing')"
-verificar "SINMAPEO: cliente sin fila de mapeo, rechazada sin llamar (el RUC de SIL no viaja)" 1 "$(acuses_con SINMAPEO 'ort06.homologation.missing')"
+verificar "CLIENTEBAJA: mapeo del cliente dado de baja, viaja su RUC de SIL: accepted" 1 "$(acuses_con CLIENTEBAJA "$ACEPTADA")"
+verificar "SINMAPEO: cliente sin fila de mapeo ni PE-RUC, rechazada sin llamar" 1 "$(acuses_con SINMAPEO 'ort06.homologation.missing')"
 verificar "SOLORUC: cliente sin código, mapeado por su RUC de SIL: accepted" 1 "$(acuses_con SOLORUC "$ACEPTADA")"
 verificar "CONTRANSP: con transport.carrier mapeado y comprobado en PRO-01: accepted" 1 "$(acuses_con CONTRANSP "$ACEPTADA")"
 verificar "TRANSPNOEXISTE: transportista mapeado que PRO-01 no tiene, rechazada sin ORT-06" 1 "$(acuses_con TRANSPNOEXISTE 'ort06.carrier.not_found')"
@@ -128,6 +131,7 @@ verificar "VALORLARGO: rechazada, no se trunca" 1 "$(acuses_con VALORLARGO 'ort0
 verificar "SECA: accepted (carga seca, sin transportista ni reefer)" 1 "$(acuses_con SECA "$ACEPTADA")"
 verificar "BOOKINGLARGO: accepted (dctoRef se omite, el booking va completo en dctoReferenciaB)" 1 "$(acuses_con BOOKINGLARGO "$ACEPTADA")"
 verificar "IMPO: rechazada sin llamar, sin plantilla de tramos" 1 "$(acuses_con IMPO 'ort06.operation.unsupported')"
+verificar "SINCORREO: rechazada sin llamar, quien transfiere no tiene correo" 1 "$(acuses_con SINCORREO 'ort06.contact.mail.missing')"
 verificar "AJENO: sin acuse ni DLQ" 0 "$(( $(n_acuses AJENO) + $(n "$DLQ" AJENO) ))"
 verificar "VENENO: en la DLQ y sin acuse (ilegible)" "1 0" "$(n "$DLQ" VENENO) $(n_acuses VENENO)"
 verificar "BASURA: acuse failed y DLQ tras los reintentos" "1 1" "$(acuses_con BASURA 'ce_type:xms.tms-order.failed') $(n "$DLQ" BASURA)"
@@ -146,13 +150,13 @@ CORTES="$(grep -A1 'ProviderUnavailableException: El tercero de .* no está disp
 verificar "El tope de la orden cortó al menos una llamada lenta (indisponibilidad con causa de cancelación, no de fallo HTTP)" 1 "$([ "${CORTES:-0}" -ge 1 ] && echo 1 || echo 0)"
 
 ESTADO="$(bash scripts/dev-infra/simulador-logaware.sh status)"
-verificar "LOGAWARE recibió 15 órdenes distintas (las que se aceptaron; reenviar no duplica)" 15 "$(printf '%s' "$ESTADO" | grep -o '"erpCodigo"' | wc -l | tr -d '[:space:]')"
+verificar "LOGAWARE recibió 16 órdenes distintas (las que se aceptaron; reenviar no duplica)" 16 "$(printf '%s' "$ESTADO" | grep -o '"erpCodigo"' | wc -l | tr -d '[:space:]')"
 verificar "LOGAWARE respondió un solo 429 (el de LIMITE) y el limitador no lo repitió" 1 "$(printf '%s' "$ESTADO" | grep -o '"rateLimited":[0-9]*' | cut -d: -f2)"
 verificar "LOGAWARE vio 1 inicio de sesión mientras el token vale (sin tormenta)" 1 "$(printf '%s' "$ESTADO" | grep -o '"logins":[0-9]*' | cut -d: -f2)"
 
 FILAS="$(docker exec "$XMS_CONTENEDOR_SQL" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$PASS" -d unimar_xms -h -1 -W \
   -Q "SET NOCOUNT ON; SELECT COUNT(*) FROM xms_correlation.OrderCorrelations WHERE OrderId LIKE '$PREFIJO-%' AND AdapterCode='LGW-ORT-06' AND AdapterFamily='LGW-ORT' AND AdapterSystem='LGW'" 2>/dev/null | tr -d '[:space:]')"
-verificar "Correlaciones del prefijo con código, familia y sistema (todas menos AJENO y VENENO; BASURA, CAIDO y LENTA quedan «en curso» tras la DLQ, D-027)" 29 "${FILAS:-0}"
+verificar "Correlaciones del prefijo con código, familia y sistema (todas menos AJENO y VENENO; BASURA, CAIDO y LENTA quedan «en curso» tras la DLQ, D-027)" 30 "${FILAS:-0}"
 
 # D-036: dos réplicas. La segunda espera SIN consumir (un solo miembro en el grupo); al morir la líder de golpe (kill -9, sin cerrar nada) SQL Server libera el
 # candado, la segunda lo toma y consume. Tras una muerte brusca el reparto de particiones espera además la sesión del grupo de Kafka (45 s por omisión).
@@ -161,16 +165,19 @@ arrancar_host "$((PUERTO + 1))" "$LOG_B"
 HOST_B_PID=$ULTIMO_PID
 sleep 5
 miembros() { docker exec "$XMS_CONTENEDOR_KAFKA" /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:19092 --describe --group xms-lgw-ort-06 --members 2>/dev/null | grep -c '^xms-lgw-ort-06 ' || true; }
-verificar "La líder tomó el candado" 1 "$(grep -ci 'tomó el candado de líder' "$LOG" || true)"
-verificar "La segunda espera el candado de líder" 1 "$(grep -ci 'espera el candado de líder' "$LOG_B" || true)"
-verificar "La segunda NO lo tomó mientras la líder vive" 0 "$(grep -ci 'tomó el candado de líder' "$LOG_B" || true)"
+# El host elige líder también para los lugares de MDM (recurso xms.mdm-locations): aquí solo cuenta el candado del adaptador.
+TOMO='tomó el candado de líder de xms:leader:LGW-ORT-06;'
+ESPERA='espera el candado de líder de xms:leader:LGW-ORT-06 '
+verificar "La líder tomó el candado" 1 "$(grep -ci "$TOMO" "$LOG" || true)"
+verificar "La segunda espera el candado de líder" 1 "$(grep -ci "$ESPERA" "$LOG_B" || true)"
+verificar "La segunda NO lo tomó mientras la líder vive" 0 "$(grep -ci "$TOMO" "$LOG_B" || true)"
 verificar "Un solo consumidor en el grupo xms-lgw-ort-06 con dos réplicas vivas" 1 "$(miembros)"
 pkill -9 -P "$HOST_PID" 2>/dev/null || true   # `dotnet run` lanza la aplicación como proceso hijo: sin matarla, la líder seguiría viva
 kill -9 "$HOST_PID" 2>/dev/null || true
 HOST_PID=""
 # Sin relevo no hay nada que verificar: vencer el tope FALLA (código 5).
-esperar_hasta "${XMS_ESPERA_RELEVO_S:-90}" "que la segunda réplica tome el candado de líder" grep -qi 'tomó el candado de líder' "$LOG_B"
-verificar "Al caer la líder la segunda tomó el candado" 1 "$(grep -ci 'tomó el candado de líder' "$LOG_B" || true)"
+esperar_hasta "${XMS_ESPERA_RELEVO_S:-90}" "que la segunda réplica tome el candado de líder" grep -qi "$TOMO" "$LOG_B"
+verificar "Al caer la líder la segunda tomó el candado" 1 "$(grep -ci "$TOMO" "$LOG_B" || true)"
 PREFIJO_B="${PREFIJO}B"
 bash scripts/dev-infra/semillas/sembrar-lgw-ort06.sh "$PREFIJO_B" >/dev/null
 PREFIJO_A="$PREFIJO"; PREFIJO="$PREFIJO_B"

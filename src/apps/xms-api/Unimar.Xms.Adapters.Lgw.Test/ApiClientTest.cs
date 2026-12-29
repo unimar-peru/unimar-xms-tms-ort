@@ -38,15 +38,15 @@ public sealed class ApiClientTest : IAsyncLifetime
         (_simulator, _connection) = await Kit.StartAsync(simulator, change);
     }
 
-    private static LogawareCommand Order(string erp) =>
-        new(new LogawareCall(Kit.Adapter, Kit.Adapter, "/api/TransportOrder/TransportOrder-06"), Orders.Valid(erp));
+    private LogawareCommand Order(string erp) =>
+        new(new LogawareCall(Kit.Adapter, Kit.Adapter, HttpMethod.Post, _connection.Runtime.Routes.Api("/api/TransportOrder/TransportOrder-06")), Orders.Valid(erp));
 
     [Fact]
     public async Task Con_sesion_vigente_la_llamada_se_hace_una_vez_con_un_solo_inicio_de_sesion()
     {
         var session = await _connection.Session.AcquireAsync(Cancel);
 
-        var reply = await _connection.Api.PostAsync(Order("E-1"), session, Cancel);
+        var reply = await _connection.Api.SendAsync(Order("E-1"), session, Cancel);
 
         reply.Kind.Should().Be(ReplyKind.Success);
         _simulator.State.Logins.Should().Be(1);
@@ -59,7 +59,7 @@ public sealed class ApiClientTest : IAsyncLifetime
         using var http = new HttpClient { BaseAddress = new Uri(_simulator.BaseUrl) };
         await http.PostAsync("/sim/expire-tokens", null, Cancel);
 
-        var reply = await _connection.Api.PostAsync(Order("E-2"), session, Cancel);
+        var reply = await _connection.Api.SendAsync(Order("E-2"), session, Cancel);
 
         reply.Kind.Should().Be(ReplyKind.Success);
         _simulator.State.Logins.Should().Be(2, "un inicio de sesión al arrancar y uno solo de recuperación");
@@ -74,7 +74,7 @@ public sealed class ApiClientTest : IAsyncLifetime
         using var http = new HttpClient { BaseAddress = new Uri(_simulator.BaseUrl) };
         await http.PostAsync("/sim/expire-tokens", null, Cancel);
 
-        var reply = await _connection.Api.PostAsync(Order("E-3"), session, Cancel);
+        var reply = await _connection.Api.SendAsync(Order("E-3"), session, Cancel);
 
         reply.Kind.Should().Be(ReplyKind.Success);
         _simulator.State.Logins.Should().Be(2);
@@ -85,7 +85,7 @@ public sealed class ApiClientTest : IAsyncLifetime
     {
         var session = await _connection.Session.AcquireAsync(Cancel);
 
-        var act = () => _connection.Api.PostAsync(Order("SIM-401-1"), session, Cancel);
+        var act = () => _connection.Api.SendAsync(Order("SIM-401-1"), session, Cancel);
 
         await act.Should().ThrowAsync<LogawareUnavailableException>().WithMessage("*sigue rechazando la sesión*");
         _simulator.State.Logins.Should().Be(2, "no hay tormenta de inicios de sesión: uno al arrancar y uno de recuperación");
@@ -98,7 +98,7 @@ public sealed class ApiClientTest : IAsyncLifetime
         using var http = new HttpClient { BaseAddress = new Uri(_simulator.BaseUrl) };
         await http.PostAsync("/sim/expire-tokens", null, Cancel);
 
-        var replies = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => _connection.Api.PostAsync(Order($"E-P{i}"), session, Cancel)));
+        var replies = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => _connection.Api.SendAsync(Order($"E-P{i}"), session, Cancel)));
 
         replies.Should().OnlyContain(r => r.Kind == ReplyKind.Success);
         _simulator.State.Logins.Should().Be(2, "CA-XMS-012: un solo inicio de sesión");
@@ -113,26 +113,15 @@ public sealed class ApiClientTest : IAsyncLifetime
         using var http = new HttpClient { BaseAddress = new Uri(_simulator.BaseUrl) };
         await http.PostAsync("/sim/expire-tokens", null, Cancel);
 
-        await _connection.Api.PostAsync(Order("E-M1"), session, Cancel);
+        await _connection.Api.SendAsync(Order("E-M1"), session, Cancel);
 
         probe.ReasonsOf(Kit.Adapter.Value).Should().Contain(["initial", "reactive"]);
     }
 
     [Fact]
-    public async Task El_token_puede_viajar_en_el_cuerpo_si_asi_se_configura()
-    {
-        await StartAsync(new SimulatorOptions(), o => o.TokenPlacement = TokenPlacement.BodyField);
-        var session = await _connection.Session.AcquireAsync(Cancel);
-
-        var reply = await _connection.Api.PostAsync(Order("E-B"), session, Cancel);
-
-        reply.Kind.Should().Be(ReplyKind.Success);
-    }
-
-    [Fact]
     public async Task Sin_token_en_la_sesion_el_cliente_lo_pide_al_gestor()
     {
-        var reply = await _connection.Api.PostAsync(Order("E-N"), ProviderSession.None, Cancel);
+        var reply = await _connection.Api.SendAsync(Order("E-N"), ProviderSession.None, Cancel);
 
         reply.Kind.Should().Be(ReplyKind.Success);
         _simulator.State.Logins.Should().Be(1);
@@ -146,7 +135,7 @@ public sealed class ApiClientTest : IAsyncLifetime
     {
         var session = await _connection.Session.AcquireAsync(Cancel);
 
-        var reply = await _connection.Api.PostAsync(Order(erp), session, Cancel);
+        var reply = await _connection.Api.SendAsync(Order(erp), session, Cancel);
 
         reply.Kind.Should().Be(expected);
     }
@@ -157,7 +146,7 @@ public sealed class ApiClientTest : IAsyncLifetime
         await StartAsync(new SimulatorOptions { LateDelay = TimeSpan.FromMilliseconds(300) }, null);
         var session = await _connection.Session.AcquireAsync(Cancel);
 
-        var reply = await _connection.Api.PostAsync(Order("SIM-LATE-1"), session, Cancel);
+        var reply = await _connection.Api.SendAsync(Order("SIM-LATE-1"), session, Cancel);
 
         reply.Kind.Should().Be(ReplyKind.Success);
     }
@@ -167,10 +156,10 @@ public sealed class ApiClientTest : IAsyncLifetime
     {
         _simulatorOptions = new SimulatorOptions { TimeoutDelay = TimeSpan.FromSeconds(20) };
         (_simulator, _connection) = (await RunningSimulator.StartAsync(_simulatorOptions, new ManualTimeProvider(Kit.T0)), null!);
-        _connection = Kit.Connect(Kit.Runtime(Kit.Options(_simulator.BaseUrl), new ManualTimeProvider(Kit.T0), TimeSpan.FromMilliseconds(250)));
+        _connection = Kit.Connect(Kit.Runtime(Kit.Options(_simulator), new ManualTimeProvider(Kit.T0), TimeSpan.FromMilliseconds(250)));
         var session = await _connection.Session.AcquireAsync(Cancel);
 
-        var act = () => _connection.Api.PostAsync(Order("SIM-TIMEOUT-1"), session, Cancel);
+        var act = () => _connection.Api.SendAsync(Order("SIM-TIMEOUT-1"), session, Cancel);
 
         await act.Should().ThrowAsync<LogawareUnavailableException>().WithMessage("*plazo*");
     }
@@ -178,7 +167,7 @@ public sealed class ApiClientTest : IAsyncLifetime
     [Fact]
     public async Task Los_argumentos_nulos_se_rechazan()
     {
-        var act = () => _connection.Api.PostAsync(null!, ProviderSession.None, Cancel);
+        var act = () => _connection.Api.SendAsync(null!, ProviderSession.None, Cancel);
 
         await act.Should().ThrowAsync<ArgumentNullException>();
         _ = JsonDocument.Parse("{}");

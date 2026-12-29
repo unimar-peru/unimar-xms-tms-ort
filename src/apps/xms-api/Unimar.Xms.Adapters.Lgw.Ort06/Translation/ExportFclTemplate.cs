@@ -3,7 +3,7 @@ using Unimar.Xms.Application.Homologation;
 
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Translation;
 
-/// <summary>Lo que una plantilla de tramos aporta a la cabecera: recojos, entregas y plan. La carga es común y queda fuera.</summary>
+/// <summary>Lo que una plantilla de tramos aporta a la cabecera: recojos, entregas y plan, con la carga de cada tramo.</summary>
 /// <param name="Pickups">Recojos.</param>
 /// <param name="Deliveries">Entregas.</param>
 /// <param name="Plan">Tramos.</param>
@@ -26,8 +26,8 @@ public interface IRouteTemplate
 /// <summary>
 /// Embarque de contenedores en exportación (R-03). XMS arma <b>siempre</b> dos tramos; SIL no define planes (D-052). Tramo 1: recojo
 /// en el depósito temporal y entrega en el lugar de llenado. Tramo 2: recojo en el lugar de llenado y entrega en el puerto de
-/// embarque con su institución portuaria. <c>recojo[]</c>, <c>entrega[]</c> y <c>plan[]</c> siguen esa secuencia, y cada tramo lleva
-/// la misma carga que la cabecera (<see cref="CargoLines"/>).
+/// embarque con su institución portuaria. <c>localRecojos[]</c>, <c>lugarEntregas[]</c> y <c>planes[]</c> siguen esa
+/// secuencia. El tramo 1 lleva los contenedores vacíos y el tramo 2 los llenos (<see cref="CargoLines"/>).
 /// </summary>
 public sealed class ExportFclTemplate : IRouteTemplate
 {
@@ -43,11 +43,10 @@ public sealed class ExportFclTemplate : IRouteTemplate
         var depot = new Stop(places.TemporaryDepot, windows.DepotPickup);
         var filling = new Stop(places.FillingPlace, windows.Filling);
         var port = new Stop(places.Port, windows.PortEntry);
-        var cargo = CargoLines.ForLeg(order);
         return new RouteLayout(
             [Pickup(depot), Pickup(filling)],
             [Delivery(filling), Delivery(port)],
-            [Leg(depot, filling, cargo), Leg(filling, port, cargo)]);
+            [Leg(depot, filling, CargoLines.Empty(order)), Leg(filling, port, CargoLines.Full(order))]);
     }
 
     private static Ort06Pickup Pickup(Stop stop) => new()

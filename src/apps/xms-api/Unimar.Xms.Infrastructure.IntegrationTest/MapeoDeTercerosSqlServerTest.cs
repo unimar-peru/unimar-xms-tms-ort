@@ -24,9 +24,9 @@ public sealed class MapeoDeTercerosSqlServerTest(SqlServerFixture fixture)
 
     private void RequireSqlServer() => Assert.SkipUnless(fixture.IsAvailable, fixture.UnavailableReason);
 
-    private async Task SeedAsync()
+    private async Task SeedAsync(string file = "lgw-ort06-homologacion.sql")
     {
-        var script = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "..", "scripts", "dev-infra", "semillas", "lgw-ort06-homologacion.sql"));
+        var script = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "..", "scripts", "dev-infra", "semillas", file));
         await using var db = fixture.CreateContext();
         await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(script, Cancel), Cancel);
     }
@@ -52,6 +52,29 @@ public sealed class MapeoDeTercerosSqlServerTest(SqlServerFixture fixture)
         (await db.Ort06CustomerMappings.CountAsync(e => e.SilCode == null && e.SilTaxId == "20601234565", Cancel)).Should().Be(1, "tampoco la fila solo con RUC");
         (await db.Ort06CarrierMappings.CountAsync(e => e.SilCode == "TRA-0001", Cancel)).Should().Be(1);
         (await db.Ort06CustomerMappings.CountAsync(e => e.SilCode == "TRA-0001", Cancel)).Should().Be(0, "cada tercero en su tabla");
+    }
+
+    [Fact]
+    public async Task La_semilla_de_UNITST_no_lleva_a_otro_cliente_los_RUC_de_CLI_0001_ni_de_CLI_000245()
+    {
+        RequireSqlServer();
+        await SeedAsync();
+        await SeedAsync("lgw-ort06-homologacion-unitst.sql");
+        await using var provider = Provider();
+        var mappings = Mappings(provider);
+
+        foreach (var (type, value) in new[]
+        {
+            (PartyKeyType.SilCode, "CLI-0001"), (PartyKeyType.TaxId, "20100412447"),
+            (PartyKeyType.SilCode, "CLI-000245"), (PartyKeyType.TaxId, "20512345678"),
+        })
+        {
+            (await mappings.ResolveAsync(Query(PartyKind.Customer, type, value), Cancel)).Should().BeNull($"sin fila vigente para {value} viaja el RUC de SIL");
+        }
+
+        await using var db = fixture.CreateContext();
+        (await db.Ort06CustomerMappings.Where(e => e.TargetDocument == "20104420282" && e.Active).Select(e => e.SilTaxId).ToListAsync(Cancel))
+            .Should().Equal(["20104420282"], "solo el propio AGROINDUSTRIAS AIB viaja a su nombre");
     }
 
     [Fact]

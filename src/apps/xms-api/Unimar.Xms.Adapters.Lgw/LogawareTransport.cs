@@ -15,12 +15,14 @@ namespace Unimar.Xms.Adapters.Lgw;
 /// <see cref="LogawareUnavailableException"/>, una actividad por llamada con el código de la llamada interna
 /// (<c>LGW-LO-01</c>, <c>LGW-CLI-01</c>, <c>LGW-PRO-01</c>) y su métrica. No escribe cuerpos, cabeceras ni tokens en ningún registro (S-43, S-34).
 /// El reintento no vive aquí: es el del consumidor (D-008). El circuito del adaptador (D-010) sí: con <paramref name="breaker"/>
-/// cada llamada HTTP real es una muestra (éxito, o fallo si es corte, plazo agotado, 408, 429, 5xx, 403/404 fuera de CLI-01 o un inicio de sesión rechazado) y un acierto de caché del
+/// cada llamada HTTP real es una muestra (éxito, o fallo si es corte, plazo agotado, 403, 404, 408, 429, 5xx o un inicio de sesión rechazado) y un acierto de caché del
 /// llamador nunca llega aquí, así que no diluye la proporción. Con el circuito abierto lanza <see cref="CircuitOpenException"/>.
 /// Con <see cref="RateLimiter"/> (D-033) cada llamada pide su turno ANTES del circuito y del plazo HTTP: esperar el turno no es una
 /// muestra del circuito ni gasta el plazo de la llamada; pasado el tope de espera falla como <see cref="LogawareUnavailableException"/>
 /// (reintento en sitio, D-008) sin tocar el circuito. Un 429 pausa el limitador con su <c>Retry-After</c> y sigue contando como fallo del circuito.
 /// Circuito y limitador son los de la shell Resilience (D-045) con el código del adaptador como clave.
+/// Con <see cref="Quota"/> cada llamada, reintentos incluidos, se cuenta en el cupo por hora antes que nada; sin cupo falla al momento, sin
+/// salir ni esperar. La que se contó y no salió (circuito abierto, sin turno) se descuenta, y un 429 cierra el cupo.
 /// </summary>
 public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedCircuitBreaker? breaker = null)
 {
@@ -30,35 +32,50 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
     /// <summary>Pausa del limitador por un 429; <c>null</c> no pausa (pruebas del transporte).</summary>
     public IRateLimitPause? RateLimitPause { get; init; }
 
+    /// <summary>Cupo de llamadas por hora a LOGAWARE; <c>null</c> no cuenta (pruebas del transporte).</summary>
+    public CallQuota? Quota { get; init; }
+
     /// <summary>Registro de las esperas agotadas y las pausas por 429 (sin secretos ni datos personales); por omisión, ninguno.</summary>
     public ILogger Logger { get; init; } = NullLogger.Instance;
 
     /// <summary>Reloj con que se convierte un <c>Retry-After</c> en fecha a duración.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
-    /// <summary>Envía un POST JSON y devuelve la respuesta sin interpretar.</summary>
-    public async Task<RawReply> PostAsync(LogawareCall call, LogawareRequest request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Envía la llamada con su método a su URL absoluta y devuelve la respuesta sin interpretar. El cuerpo JSON viaja solo si
+    /// <see cref="LogawareRequest.Json"/> no es <c>null</c>, también en un <c>GET</c> (CLI-01 lo exige: <c>{"identificador": …}</c>).
+    /// </summary>
+    public async Task<RawReply> SendAsync(LogawareCall call, LogawareRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(request);
         using var activity = XmsTelemetry.Source.StartActivity("xms.provider.call");
         Tag(activity, call);
         var outcome = "network";
+        TimeSpan? counted = null;
         try
         {
+            counted = TakeQuota(call);
             await WaitForTurnAsync(call, cancellationToken).ConfigureAwait(false);
             var reply = await ExchangeAsync(call, request, cancellationToken).ConfigureAwait(false);
             outcome = $"{reply.Status / 100}xx";
             if (reply.Status == TooManyRequests)
             {
+                Quota?.Close(reply.RetryAfter);
                 Pause(call, reply.RetryAfter);
             }
 
             return reply;
         }
+        catch (LogawareUnavailableException error) when (error.InnerException is CallQuotaExhaustedException)
+        {
+            outcome = "quota_exhausted";
+            throw;
+        }
         catch (LogawareUnavailableException error) when (error.InnerException is RateLimitWaitExceededException)
         {
             outcome = "rate_wait_exhausted";
+            ReturnQuota(counted);
             throw;
         }
         catch (LogawareUnavailableException error) when (error.InnerException is OperationCanceledException)
@@ -69,6 +86,7 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
         catch (CircuitOpenException)
         {
             outcome = "open";
+            ReturnQuota(counted);
             throw;
         }
         finally
@@ -79,6 +97,26 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
     }
 
     private const int TooManyRequests = 429;
+
+    private TimeSpan? TakeQuota(LogawareCall call)
+    {
+        try
+        {
+            return Quota?.Take();
+        }
+        catch (CallQuotaExhaustedException error)
+        {
+            throw new LogawareUnavailableException($"{call.Code}: no queda cupo de llamadas a LOGAWARE.", error);
+        }
+    }
+
+    private void ReturnQuota(TimeSpan? counted)
+    {
+        if (counted is { } call)
+        {
+            Quota?.Return(call);
+        }
+    }
 
     private async Task WaitForTurnAsync(LogawareCall call, CancellationToken cancellationToken)
     {
@@ -124,7 +162,7 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
     }
 
     // Una indisponibilidad (corte, plazo, 408, 429, 5xx) es un fallo para el circuito; el llamador sigue recibiendo la misma
-    // excepción o la misma respuesta que sin circuito. 404 y 403 no cuentan: en CLI-01 «el RUC no existe» es una respuesta válida.
+    // excepción o la misma respuesta que sin circuito.
     private async Task<RawReply> ExchangeAsync(LogawareCall call, LogawareRequest request, CancellationToken cancellationToken)
     {
         if (breaker is null)
@@ -171,11 +209,12 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
         }
     }
 
-    // Los mismos casos que D-020 llama indisponibilidad: un inicio de sesión rechazado lo es siempre; 403 y 404 también, salvo en
-    // las consultas de maestros (CLI-01 y PRO-01), donde 404 es «el cliente o el transportista no existe», una respuesta válida.
+    // Los mismos casos que D-020 llama indisponibilidad: un inicio de sesión rechazado lo es siempre; 403 y 404 también en toda
+    // llamada. En las consultas de maestros reales (CLI-01, PRO-01) «no existe» es una lista «data» vacía con HTTP 200, así que un
+    // 404 es una ruta mal configurada, no una respuesta de negocio.
     private static bool IsOutage(LogawareCall call, RawReply reply) => call.Code == LogawareCalls.Login
         ? !reply.IsSuccess
-        : reply.Status is 408 or 429 or >= 500 || (reply.Status is 403 or 404 && !LogawareCalls.IsLookup(call.Code));
+        : reply.Status is 403 or 404 or 408 or 429 or >= 500;
 
     private async Task<RawReply> TimedAsync(LogawareCall call, LogawareRequest request, CancellationToken cancellationToken)
     {
@@ -183,7 +222,7 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
         limit.CancelAfter(timeout);
         try
         {
-            return await SendAsync(call, request, limit.Token).ConfigureAwait(false);
+            return await TransmitAsync(call, request, limit.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested)
         {
@@ -195,12 +234,14 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
         }
     }
 
-    private async Task<RawReply> SendAsync(LogawareCall call, LogawareRequest request, CancellationToken cancellationToken)
+    private async Task<RawReply> TransmitAsync(LogawareCall call, LogawareRequest request, CancellationToken cancellationToken)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Post, call.Path)
+        using var message = new HttpRequestMessage(call.Method, call.Target);
+        if (request.Json is not null)
         {
-            Content = new StringContent(request.Json, Encoding.UTF8, "application/json"),
-        };
+            message.Content = new StringContent(request.Json, Encoding.UTF8, "application/json");
+        }
+
         if (!string.IsNullOrEmpty(request.BearerToken))
         {
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", request.BearerToken);
@@ -225,5 +266,6 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
         }
 
         activity.SetTag("xms.call.parent", call.Parent.ToString());
+        activity.SetTag("http.request.method", call.Method.Method);
     }
 }

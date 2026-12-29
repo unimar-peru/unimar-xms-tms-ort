@@ -18,6 +18,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- La homologación oficial viaja dentro del ejecutable: quien despliega no copia ningún archivo aparte. -->
+    <EmbeddedResource Include="Seed/lgw-ort06-homologacion-oficial.sql" LogicalName="Unimar.Xms.Migrator.Seed.lgw-ort06-homologacion-oficial.sql" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Unimar.Xms.Migrator.Test" />
   </ItemGroup>
 

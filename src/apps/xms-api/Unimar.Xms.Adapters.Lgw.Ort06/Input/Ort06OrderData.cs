@@ -17,6 +17,10 @@ public sealed record Ort06OrderData
     [JsonPropertyName("tipoOperacion")]
     public string? OperationType { get; init; }
 
+    /// <summary>Código SIL del tipo de embarque (<c>FCL</c>, <c>LCL</c>…); de él sale <c>ftlltl</c> (F-008).</summary>
+    [JsonPropertyName("tipoEmbarque")]
+    public string? ShipmentType { get; init; }
+
     /// <summary>N.° de expediente (<c>dctoReferenciaB</c>, M-03).</summary>
     [JsonPropertyName("expediente")]
     public string? Expedient { get; init; }
@@ -33,13 +37,21 @@ public sealed record Ort06OrderData
     [JsonPropertyName("transportista")]
     public Ort06Carrier? Carrier { get; init; }
 
-    /// <summary>Código SIL del tipo de carga.</summary>
+    /// <summary>Código SIL del tipo de carga: el producto.</summary>
     [JsonPropertyName("tipoCarga")]
     public string? CargoType { get; init; }
 
-    /// <summary>Código SIL de la categoría de carga.</summary>
+    /// <summary>Nombre SIL del tipo de carga; viaja si no hay equivalencia y cabe en LOGAWARE.</summary>
+    [JsonPropertyName("tipoCargaNombre")]
+    public string? CargoTypeName { get; init; }
+
+    /// <summary>Código SIL de la categoría de carga: el tipo de producto.</summary>
     [JsonPropertyName("categoriaCarga")]
     public string? CargoCategory { get; init; }
+
+    /// <summary>Nombre SIL de la categoría de carga; viaja si no hay equivalencia y cabe en LOGAWARE.</summary>
+    [JsonPropertyName("categoriaCargaNombre")]
+    public string? CargoCategoryName { get; init; }
 
     /// <summary>Código SIL del tipo de servicio (opcional en la API).</summary>
     [JsonPropertyName("tipoServicio")]
@@ -95,9 +107,8 @@ public sealed record Ort06OrderData
 }
 
 /// <summary>
-/// Cliente de la orden (F-002, D-061): cómo lo identifica SIL. Ninguno de los dos datos viaja a LOGAWARE: la homologación los mapea al
-/// cliente de LOGAWARE con la tabla propia de XMS (<c>[xms_lgw_ort06].[Sil_Logaware_Clientes]</c>), por el código si lo hay y, si no, por
-/// el RUC.
+/// Cliente de la orden (F-002, D-061): cómo lo identifica SIL. A LOGAWARE viaja su RUC de SIL, salvo que tenga una fila vigente en la
+/// tabla propia de XMS (<c>[xms_lgw_ort06].[Sil_Logaware_Clientes]</c>), por el código o por el RUC: entonces manda la fila.
 /// </summary>
 public sealed record Ort06Customer
 {
@@ -105,7 +116,7 @@ public sealed record Ort06Customer
     [JsonPropertyName("codigo")]
     public string? Code { get; init; }
 
-    /// <summary>RUC con que SIL envía al cliente (<c>job.customer.taxIdentifier</c> de tipo <c>PE-RUC</c>): la llave de respaldo.</summary>
+    /// <summary>RUC con que SIL envía al cliente (<c>job.customer.taxIdentifier</c> de tipo <c>PE-RUC</c>): el que viaja si no hay mapeo.</summary>
     [JsonPropertyName("ruc")]
     public string? Ruc { get; init; }
 
@@ -179,9 +190,38 @@ public sealed record Ort06Places
     [JsonPropertyName("depositoTemporal")]
     public string? TemporaryDepot { get; init; }
 
+    /// <summary>
+    /// Id en MDM del lugar que nombra el código de arriba: el de la dirección elegida o, sin ella, el del depósito. Con él se busca en la
+    /// proyección, porque el código se puede repetir entre empresas.
+    /// </summary>
+    [JsonPropertyName("depositoTemporalId")]
+    public Guid? TemporaryDepotId { get; init; }
+
+    /// <summary>
+    /// Nombre del depósito de vacíos en SIL, solo si SIL trae una dirección elegida: el código de arriba es entonces el de la dirección, cuyo
+    /// nombre («PLANTA PRINCIPAL») no identifica al depósito (F-053). Sin él viaja el nombre del lugar proyectado de MDM.
+    /// </summary>
+    [JsonPropertyName("depositoTemporalNombre")]
+    public string? TemporaryDepotName { get; init; }
+
+    /// <summary>
+    /// Dirección elegida del depósito, de la foto de SIL y escrita como en la proyección de MDM; va siempre con su UBIGEO. Manda sobre la
+    /// proyección.
+    /// </summary>
+    [JsonPropertyName("depositoTemporalDireccion")]
+    public string? TemporaryDepotAddress { get; init; }
+
+    /// <summary>UBIGEO de la dirección elegida, de la foto de SIL.</summary>
+    [JsonPropertyName("depositoTemporalUbigeo")]
+    public string? TemporaryDepotUbigeo { get; init; }
+
     /// <summary>Lugar de llenado: entrega del tramo 1 y recojo del tramo 2 (la planta del cliente).</summary>
     [JsonPropertyName("planta")]
     public string? FillingPlace { get; init; }
+
+    /// <summary>Id del lugar de llenado en MDM: dos empresas pueden dar el mismo código a su planta.</summary>
+    [JsonPropertyName("plantaId")]
+    public Guid? FillingPlaceId { get; init; }
 
     /// <summary>Puerto de embarque con su institución portuaria (terminal): entrega del tramo 2.</summary>
     [JsonPropertyName("terminal")]
@@ -223,7 +263,7 @@ public sealed record Ort06Window
     public DateTimeOffset? End { get; init; }
 }
 
-/// <summary>Datos marítimos (R-10: <c>dato01</c> a <c>dato09</c>, propuesta).</summary>
+/// <summary>Datos marítimos (R-10; sus posiciones, propuestas, en <see cref="Translation.AdditionalDataKeys"/>).</summary>
 public sealed record Ort06Maritime
 {
     /// <summary>Naviera.</summary>
@@ -243,7 +283,7 @@ public sealed record Ort06Maritime
     [JsonConverter(typeof(RequireOffsetConverter))]
     public DateTimeOffset? Etd { get; init; }
 
-    /// <summary>Puerto de embarque (UN/LOCODE).</summary>
+    /// <summary>Puerto de embarque: UN/LOCODE (<c>PECLL</c>) o un lugar propio dentro de él (<c>PECLL-DT01</c>). De él sale la aduana.</summary>
     [JsonPropertyName("pol")]
     public string? PortOfLoading { get; init; }
 

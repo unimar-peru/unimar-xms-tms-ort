@@ -59,7 +59,8 @@ public sealed class StepAspectsTest
     [Fact]
     public async Task Un_paso_fallido_alimenta_las_metricas_de_etapa_de_la_shell()
     {
-        var measurements = new List<(string Instrument, string? Stage, string? ErrorType)>();
+        // El listener recibe medidas de todo el proceso, también de pruebas que corren a la vez: hace falta una colección concurrente.
+        var measurements = new System.Collections.Concurrent.ConcurrentQueue<(string Instrument, string? Stage, string? ErrorType)>();
         using var listener = new System.Diagnostics.Metrics.MeterListener();
         listener.InstrumentPublished = (instrument, l) =>
         {
@@ -69,8 +70,8 @@ public sealed class StepAspectsTest
             }
         };
 #pragma warning disable S107 // La firma del callback de MeterListener tiene cuatro parámetros.
-        listener.SetMeasurementEventCallback<double>((i, _, tags, _) => measurements.Add((i.Name, Tag(tags, AopMetrics.StageTag), Tag(tags, "error.type"))));
-        listener.SetMeasurementEventCallback<long>((i, _, tags, _) => measurements.Add((i.Name, Tag(tags, AopMetrics.StageTag), Tag(tags, "error.type"))));
+        listener.SetMeasurementEventCallback<double>((i, _, tags, _) => measurements.Enqueue((i.Name, Tag(tags, AopMetrics.StageTag), Tag(tags, "error.type"))));
+        listener.SetMeasurementEventCallback<long>((i, _, tags, _) => measurements.Enqueue((i.Name, Tag(tags, AopMetrics.StageTag), Tag(tags, "error.type"))));
 #pragma warning restore S107
         listener.Start();
         using var provider = Provider(new RecordingAopLogger());

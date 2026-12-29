@@ -72,8 +72,9 @@ public sealed class ModuleTest
     {
         var options = Samples.Options(o =>
         {
-            o.BaseUrl = "http://localhost:18080";
-            o.Credentials = new LogawareCredentials { UsernameRef = "env:XMS_LGW_USER", PasswordRef = "env:XMS_LGW_PASSWORD" };
+            o.BaseUrl = "http://localhost:18080/test-api";
+            o.LoginUrl = "http://localhost:18080/lms-mobile/api/LoginWebAPI";
+            o.Credentials = new LogawareCredentials { UsernameRef = "env:XMS_LGW_USER", PasswordRef = "env:XMS_LGW_PASSWORD", CompanyCodeRef = "env:XMS_LGW_COMPANY" };
         });
         using var provider = Provider(enabled: true, options);
 

@@ -93,10 +93,21 @@ internal static class OrderProcessors
         InMemoryCorrelationStore store,
         InMemoryShortTransaction transaction,
         (IResultPublisher Publisher, OrderPipeline Pipeline, TimeProvider Time) parts) =>
-        new(
-            new OrderIntake(transaction, new OrderReservation(new ReservationStores(store, store.Dispatches), parts.Time, NullLogger<OrderReservation>.Instance)),
+        Create(store, transaction, (parts.Publisher, parts.Pipeline, parts.Time, null));
+
+    /// <summary>Igual, con las líneas de negocio de la recepción y del cierre en <c>Log</c>.</summary>
+    public static OrderProcessor Create(
+        InMemoryCorrelationStore store,
+        InMemoryShortTransaction transaction,
+        (IResultPublisher Publisher, OrderPipeline Pipeline, TimeProvider Time, MovementLogger? Log) parts)
+    {
+        var log = parts.Log;
+        var reservation = new OrderReservation(new ReservationStores(store, store.Dispatches), parts.Time, NullLogger<OrderReservation>.Instance);
+        return new(
+            new OrderIntake(transaction, reservation, log?.For<OrderIntake>() ?? NullLogger<OrderIntake>.Instance),
             parts.Pipeline,
-            new OrderCompletion(transaction, new OutcomeRecorder(store, parts.Publisher, parts.Time)));
+            new OrderCompletion(transaction, new OutcomeRecorder(store, parts.Publisher, parts.Time), log?.For<OrderCompletion>() ?? NullLogger<OrderCompletion>.Instance));
+    }
 }
 
 /// <summary>Lector de órdenes huérfanas que nunca encuentra ninguna: completa el puerto que pone Infrastructure.</summary>

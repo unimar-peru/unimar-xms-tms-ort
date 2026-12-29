@@ -37,10 +37,12 @@ public sealed class OrderCancellationTest
             Processor = OrderProcessors.Create(Store, new InMemoryShortTransaction(), (Publisher, pipeline, time));
             var stores = new CancellationStores(Store.Dispatches, Cancellations, Store);
             Cancellation = new OrderCancellation(
-                pipeline, stores, new CancellationRecording(new InMemoryShortTransaction(), stores, new AcknowledgementOutbox(Publisher, Store, time)));
+                pipeline, new CancellationRecording(new InMemoryShortTransaction(), stores, new AcknowledgementOutbox(Publisher, Store, time)), Log.For<OrderCancellation>());
         }
 
         public InMemoryCorrelationStore Store { get; } = new();
+
+        public MovementLogger Log { get; } = new();
 
         public InMemoryCancellationStore Cancellations { get; } = new();
 
@@ -249,6 +251,21 @@ public sealed class OrderCancellationTest
     }
 
     [Fact]
+    public async Task Sin_cupo_de_llamadas_responde_no_disponible_con_lo_que_falta_y_no_guarda_nada()
+    {
+        var quota = new CallQuotaExhaustedException(TimeSpan.FromMinutes(12));
+        var world = new World(call => call.Operation == nameof(OrderAction.Cancel)
+            ? Task.FromException<IOrderOutcome>(new ProviderUnavailableException(Samples.Eco, new InvalidOperationException("sin cupo", quota)))
+            : Accept(call));
+        await world.AcceptedOrderAsync();
+
+        var result = await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+
+        result.Should().Be(new CancellationResult.Unavailable(Samples.Eco) { QuotaIn = TimeSpan.FromMinutes(12) });
+        world.Cancellations.Rows.Should().BeEmpty("se puede repetir con la misma clave");
+    }
+
+    [Fact]
     public async Task Un_envio_desconocido_o_no_aceptado_es_un_conflicto_sin_llamar_al_tercero()
     {
         var unknown = new World(Accept);
@@ -260,6 +277,24 @@ public sealed class OrderCancellationTest
 
         unknown.Calls.Should().BeEmpty();
         rejected.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_anulacion_aceptada_y_el_conflicto_dejan_su_linea_de_movimiento_con_los_codigos_de_la_orden()
+    {
+        var world = new World(Accept);
+        await world.AcceptedOrderAsync();
+
+        await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+        await world.Cancellation.CancelAsync(new CancellationCommand("otra", Guid.Parse("0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9aff")) { Caller = "sil-api" }, CancellationToken.None);
+
+        var lines = world.Log.Movements;
+        lines.Should().HaveCount(2);
+        var (kind, codes, _) = MovementLines.Parts(lines[0]);
+        kind.Should().Be("Orden anulada en eco de pruebas");
+        codes.Split(' ').Should().Contain(["ERP-1", "ECO_TEST", "ORT-1"]);
+        MovementLines.Parts(lines[1]).Kind.Should().Be("Anulación no procesada en XMS");
+        MovementLines.Parts(lines[1]).Codes.Should().Be("0193b5a0-1c2d-7e3f-8a4b-5c6d7e8f9aff");
     }
 
     [Fact]

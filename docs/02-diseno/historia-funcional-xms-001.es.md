@@ -6,11 +6,11 @@
 > **Fase:** 2 — Diseño y Arquitectura
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.1.1
+> **Versión:** 0.1.2
 > **Adaptador:** `LGW-ORT-06` (solo `EXPO` con contenedor completo y solo la ida)
 > **Plantilla canónica:** `plantilla-historia-funcional` (Hub de Plantillas del estándar, S-01)
 > **Generado por el alta:** 2026-11-17 · [ADR-0149](https://github.com/unimar-peru/unimar_arch/blob/main/reference/architecture/adrs/core/0149-scaffolding-artefactos-alta-satelite.es.md)
-> **Entradas:** [PRD-XMS-001](../01-concepcion/prd-xms-001.es.md) v0.1.3 · [Visión de producto](../01-concepcion/vision-producto-xms.es.md) · [Backlog ágil](../01-concepcion/backlog-agil-xms-001.es.md) · historias de usuario [US-XMS-001](../01-concepcion/historia-usuario-xms-001.es.md) a [US-XMS-015](../01-concepcion/historia-usuario-xms-015.es.md)
+> **Entradas:** [PRD-XMS-001](../01-concepcion/prd-xms-001.es.md) v0.1.4 · [Visión de producto](../01-concepcion/vision-producto-xms.es.md) · [Backlog ágil](../01-concepcion/backlog-agil-xms-001.es.md) · historias de usuario [US-XMS-001](../01-concepcion/historia-usuario-xms-001.es.md) a [US-XMS-015](../01-concepcion/historia-usuario-xms-015.es.md)
 > **Documentos hermanos:** [Blueprint técnico](./blueprint-xms-001.es.md) (el «cómo») · [Plan de implementación](./plan-implementacion-xms-001.es.md) · [Catálogo de adaptadores](./catalogo-adaptadores-xms.es.md)
 
 ---
@@ -86,7 +86,7 @@ El planificador no interactúa con XMS: su único canal es SIL. XMS no crea tare
 | 2 | XMS | Toma el mensaje del bus con su propio grupo de lectura; SIL no llama a LOGAWARE | RF-XMS-001 |
 | 3 | XMS | Comprueba que la versión no sea menor que la ya procesada de esa orden; si es menor, la descarta (§5.7); si el mensaje ya se procesó, no vuelve a llamar (§5.6) | RF-XMS-002, RF-XMS-008 |
 | 4 | XMS | **Valida:** datos obligatorios, fechas coherentes, peso y volumen mayores que cero, RUC con dígito verificador válido y existente en LOGAWARE | RF-XMS-003 |
-| 5 | XMS | **Homologa:** cada ubicación, tipo de servicio, tipo y categoría de carga, unidad y centro de costo recibe su equivalencia; la ubicación viaja siempre con el mismo nombre y dirección | RF-XMS-004 |
+| 5 | XMS | **Homologa:** cada ubicación, tipo de servicio, unidad y centro de costo recibe su equivalencia (tipo y categoría de carga: excepción de RN-XMS-07); la ubicación viaja siempre con el mismo nombre y dirección | RF-XMS-004 |
 | 6 | XMS | **Traduce** la orden al formato de ORT-06 con el N.° de solicitud como clave y sin N.° de contenedor | RF-XMS-005 |
 | 7 | XMS | Si no hay sesión vigente con LOGAWARE, **se autentica** (un solo inicio de sesión a la vez, propuesta) | RF-XMS-007 |
 | 8 | XMS | **Llama a ORT-06**; la clave de la orden evita que un reintento cree otra | RF-XMS-008 |
@@ -112,7 +112,7 @@ Cada flujo termina en uno de tres resultados: acuse, rechazo o cola de errores. 
 
 ### 5.2 Homologación fallida (rechazo previo)
 
-- **Cuándo:** una ubicación, tipo de servicio, tipo o categoría de carga, unidad o centro de costo no tiene equivalencia (paso 5).
+- **Cuándo:** una ubicación, tipo de servicio, unidad o centro de costo no tiene equivalencia (paso 5; tipo y categoría de carga: excepción de RN-XMS-07).
 - **Qué hace XMS:** no envía; nunca viaja un nombre sin homologar, porque LOGAWARE crearía un maestro duplicado (B-17). Publica un rechazo que **dice cuál equivalencia falta**.
 - **Qué ve el usuario:** aviso en SIL con el nombre del dato sin equivalencia; el arreglo es de quien mantiene las equivalencias (§12), no del planificador.
 - **Criterios:** CA-XMS-006, CA-XMS-007. **Reglas:** RN-XMS-07.
@@ -229,7 +229,8 @@ Nivel de negocio; los campos de ORT-06 y su traducción están en el [blueprint]
 | Identificador de transacción | Acompaña la acción de punta a punta; **no** lo recibe LOGAWARE |
 | Cliente (RUC) | Se verifica en LOGAWARE; sin cliente, rechazo previo |
 | Ubicaciones (origen, destino, depósito, terminal) | Se homologan; viajan siempre con el mismo nombre y dirección |
-| Tipo de servicio, tipo y categoría de carga, unidad, centro de costo | Se homologan; sin equivalencia, rechazo previo |
+| Tipo de servicio, unidad, centro de costo | Se homologan; sin equivalencia, rechazo previo |
+| Tipo y categoría de carga | Viajan con el código y el nombre de SIL; su equivalencia es opcional (excepción de RN-XMS-07, [D-073](../../DECISIONS.md#decisiones-locales)) |
 | Booking, cantidad y tipo de carga, peso y volumen | Contenido mínimo de la orden; peso y volumen mayores que cero |
 | Fechas de retiro, llenado, ingreso a puerto y cut-off | Deben ser coherentes (retiro < llenado < ingreso a puerto ≤ cut-off) |
 | Motivo de anulación | Viaja con la anulación donde LogAware lo confirme (B-12) |
@@ -247,7 +248,7 @@ Trazados a los CA-XMS del PRD, sin criterios nuevos. **[LA]** marca los que depe
 | E-03 Mensaje obsoleto | la versión 2 ya procesada y llega después la versión 1 | XMS recibe la 1 | se descarta con registro, no se llama a LOGAWARE y la orden conserva los datos de la 2 | CA-XMS-003 |
 | E-04 Datos inválidos | una orden con dato obligatorio vacío, fechas incoherentes o peso o volumen no mayor que cero | XMS la valida | no sale llamada a LOGAWARE y SIL recibe un rechazo con el motivo | CA-XMS-004 |
 | E-05 RUC inválido | un RUC con dígito verificador inválido o inexistente en LOGAWARE | XMS la valida | no sale llamada a ORT-06 y SIL recibe un rechazo que lo dice | CA-XMS-005 |
-| E-06 Sin equivalencia | una ubicación, tipo, categoría, unidad o centro de costo sin equivalencia | XMS homologa | la orden no se envía y el rechazo dice cuál falta | CA-XMS-006 |
+| E-06 Sin equivalencia | una ubicación, tipo de servicio, unidad o centro de costo sin equivalencia | XMS homologa | la orden no se envía y el rechazo dice cuál falta | CA-XMS-006 |
 | E-07 Ubicación estable | una ubicación homologada | se envía en cualquier ocasión | su nombre y dirección llegan exactamente iguales | CA-XMS-007 |
 | E-08 Alta | una orden válida de alta | XMS la envía | LOGAWARE la recibe con el N.° de solicitud como clave y sin N.° de contenedor | CA-XMS-008 |
 | E-09 Cambio | una orden ya enviada y corregida en SIL | XMS la reenvía | va completa con la misma clave y LOGAWARE la actualiza sin crear otra | CA-XMS-009 |
@@ -425,6 +426,7 @@ Cada uno es un gap por registrar (SD-07); aquí solo se nombran.
 | :--- | :--- | :--- | :--- |
 | 0.1.0 | 2026-11-17 | aarroyo, con el agente `unimar-analyst` | Primera redacción de la Historia Funcional de XMS para `LGW-ORT-06` (solo `EXPO`, solo la ida), desde PRD-XMS-001 v0.1.2: flujo principal, diez flujos alternativos y de excepción, estados, escenarios trazados a CA-XMS-001 a 025, diagramas y trazabilidad RF-XMS → paso |
 | 0.1.1 | 2026-11-17 | aarroyo, con el agente `unimar-architect` | Dueño de las homologaciones decidido (D-011): se corrige lo que decía «por decidir»; entradas a PRD-XMS-001 v0.1.3 |
+| 0.1.2 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | Paso 5, §5.2, datos y E-06: en `LGW-ORT-06`, categoría y tipo de carga viajan con el código y el nombre de SIL y su equivalencia es opcional (D-073) |
 
 ---
 

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
+using Unimar.Xms.Application.Homologation;
 using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Domain.Common;
 
@@ -13,12 +15,6 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Input;
 /// </summary>
 public static class ServiceOrderSentReader
 {
-    /// <summary>Tipo de carga homologable de una orden con algún contenedor reefer.</summary>
-    public const string RefrigeratedCargo = "REFRIGERADA";
-
-    /// <summary>Tipo de carga homologable del resto.</summary>
-    public const string DryCargo = "SECA";
-
     /// <summary>Estado de un grupo de contenedores vigente.</summary>
     public const string CurrentStatus = "CURRENT";
 
@@ -60,21 +56,19 @@ public static class ServiceOrderSentReader
     private static Ort06OrderData Translate(JobPhoto job, OrderPhoto order, Ort06Defaults defaults)
     {
         var groups = (job.ContainerGroups ?? []).Where(IsCurrent).ToList();
-        var refrigerated = groups.Exists(IsReefer);
         var transport = order.Transport ?? new TransportPhoto();
-        return new Ort06OrderData
+        var data = new Ort06OrderData
         {
             OperationType = job.OperationType,
+            ShipmentType = CodeOf(job.ShipmentType),
             Expedient = job.Code,
             Booking = job.BookingNumber,
             Customer = new Ort06Customer { Code = job.Customer?.Code, Ruc = RucOf(job.Customer) },
             Carrier = CarrierOf(transport.Carrier),
-            CargoType = refrigerated ? RefrigeratedCargo : DryCargo,
-            CargoCategory = groups.Select(g => g.ProductType?.Code).FirstOrDefault(code => !string.IsNullOrWhiteSpace(code)),
             ServiceType = job.OperationType,
             Unit = order.Service?.UnitCode,
-            CostCenter = job.Site?.Code,
-            Refrigerated = refrigerated,
+            CostCenter = CodeOf(job.Site),
+            Refrigerated = groups.Exists(IsReefer),
             Containers = [.. groups.Select(Line)],
             Places = Places(job, transport),
             Appointments = Appointments(transport.FillingAt, job.CutOff, defaults),
@@ -82,14 +76,60 @@ public static class ServiceOrderSentReader
             Maritime = Maritime(job),
             Reefer = new Ort06Reefer { TemperatureLetter = HasTemperatureLetter(job.Documents) },
         };
+        return WithProduct(data, groups);
     }
 
-    private static Ort06Places Places(JobPhoto job, TransportPhoto transport) => new()
+    // La categoría de carga es el tipo de producto y el tipo de carga, el producto. Los dos salen del mismo grupo, el primero vigente que
+    // trae tipo de producto: ORT-06 admite un solo par por orden. Si falta alguno, la validación rechaza la orden.
+    private static Ort06OrderData WithProduct(Ort06OrderData data, List<GroupPhoto> groups)
     {
-        TemporaryDepot = transport.EmptyContainerDepotAddress?.Code ?? transport.EmptyContainerDepot?.Code,
-        FillingPlace = transport.FillingPlace?.Code,
-        Port = job.PortInstitution?.Code ?? job.PortOfLoading?.Code,
-    };
+        if (groups.Find(g => !string.IsNullOrWhiteSpace(g.ProductType?.Code)) is not { ProductType: { } type } group)
+        {
+            return data;
+        }
+
+        return data with
+        {
+            CargoType = TextNormalizer.Clean(group.Product?.Code),
+            CargoTypeName = TextNormalizer.Clean(group.Product?.Name),
+            CargoCategory = TextNormalizer.Clean(type.Code),
+            CargoCategoryName = TextNormalizer.Clean(type.Name),
+        };
+    }
+
+    private static string? CodeOf(CodeRef? reference) => reference?.Code;
+
+    private static Ort06Places Places(JobPhoto job, TransportPhoto transport)
+    {
+        var places = new Ort06Places
+        {
+            TemporaryDepot = transport.EmptyContainerDepot?.Code,
+            TemporaryDepotId = transport.EmptyContainerDepot?.MdmReferenceId,
+            FillingPlace = transport.FillingPlace?.Code,
+            FillingPlaceId = transport.FillingPlace?.MdmReferenceId,
+            Port = CodeOf(job.PortInstitution) ?? CodeOf(job.PortOfLoading),
+        };
+        return transport.EmptyContainerDepotAddress is { Code: not null } address
+            ? WithChosenAddress(places, address, transport.EmptyContainerDepot?.Name)
+            : places;
+    }
+
+    // Con dirección elegida, el código es el de la dirección, que solo es único dentro de su empresa, y su nombre no dice de qué depósito es
+    // (F-053). Por eso el nombre, la dirección y el UBIGEO van aparte, de la foto de SIL. Dirección y UBIGEO van juntos o no van: con la foto
+    // incompleta se usa la proyección de MDM entera. La dirección se escribe con la misma función que la proyección.
+    private static Ort06Places WithChosenAddress(Ort06Places places, AddressPhoto address, string? depotName)
+    {
+        var text = MdmPartyLocations.AddressText(new MdmAddress { Line1 = address.AddressLine1, District = address.District });
+        var complete = text.Length > 0 && !string.IsNullOrWhiteSpace(address.Ubigeo);
+        return places with
+        {
+            TemporaryDepot = address.Code,
+            TemporaryDepotId = address.MdmReferenceId,
+            TemporaryDepotName = TextNormalizer.Clean(depotName) ?? (complete ? TextNormalizer.Clean(address.Name) : null),
+            TemporaryDepotAddress = complete ? text : null,
+            TemporaryDepotUbigeo = complete ? address.Ubigeo!.Trim() : null,
+        };
+    }
 
     private static Ort06Maritime Maritime(JobPhoto job) => new()
     {

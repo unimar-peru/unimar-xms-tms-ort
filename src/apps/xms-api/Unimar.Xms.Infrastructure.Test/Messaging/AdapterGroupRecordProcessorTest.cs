@@ -1,9 +1,10 @@
 using System.Text;
 using Confluent.Kafka;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Unimar.Shells.Net.Messaging.Kafka;
 using Unimar.Xms.Application.Messaging;
+using Unimar.Xms.Application.Observability;
 using Unimar.Xms.Domain.Adapters;
 using Unimar.Xms.Domain.Common;
 using Unimar.Xms.Infrastructure.Messaging;
@@ -12,9 +13,41 @@ namespace Unimar.Xms.Infrastructure.Test.Messaging;
 
 public sealed class AdapterGroupRecordProcessorTest
 {
-    private sealed class Inner(IConsumptionScope scope) : IKafkaRecordProcessor
+    /// <summary>Logger del guardián que recuerda el ámbito abierto, para ver qué lleva el log mientras corre el manejador.</summary>
+    private sealed class ScopeLogger : ILogger<ConsumptionGuard>
+    {
+        public IReadOnlyDictionary<string, object>? Current { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+        {
+            var previous = Current;
+            Current = state as IReadOnlyDictionary<string, object>;
+            return new Release(this, previous);
+        }
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+        }
+
+        private sealed class Release(ScopeLogger owner, IReadOnlyDictionary<string, object>? previous) : IDisposable
+        {
+            public void Dispose() => owner.Current = previous;
+        }
+    }
+
+    private sealed class FixedTime : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 12, 18, 21, 0, 0, TimeSpan.Zero);
+    }
+
+    private sealed class Inner(IConsumptionScope scope, ScopeLogger logger) : IKafkaRecordProcessor
     {
         public int Calls { get; private set; }
+
+        public IReadOnlyDictionary<string, object>? SeenLogScope { get; private set; }
 
         public AdapterCode? SeenAdapter { get; private set; }
 
@@ -25,6 +58,7 @@ public sealed class AdapterGroupRecordProcessorTest
             Calls++;
             SeenAdapter = scope.Adapter;
             SeenTransaction = scope.Transaction;
+            SeenLogScope = logger.Current;
             return Task.FromResult(false);
         }
     }
@@ -50,8 +84,9 @@ public sealed class AdapterGroupRecordProcessorTest
         var scope = new ConsumptionScope();
         var subscriptions = new KafkaSubscriptionRegistry()
             .AddOrderedConsumer<Application.Orders.ServiceOrderSent>("xms-eco-tst-00", "sil.job.event", "sil.job.service-order-sent");
-        var inner = new Inner(scope);
-        var guard = new ConsumptionGuard(subscriptions, NullLogger<ConsumptionGuard>.Instance);
+        var logger = new ScopeLogger();
+        var inner = new Inner(scope, logger);
+        var guard = new ConsumptionGuard(subscriptions, new FixedTime(), logger);
         return (new AdapterGroupRecordProcessor(inner, guard, scope), inner);
     }
 
@@ -68,14 +103,34 @@ public sealed class AdapterGroupRecordProcessorTest
     }
 
     [Fact]
-    public async Task Sin_localizador_valido_el_ambito_no_lleva_ninguno_y_el_manejador_acuna_uno()
+    public async Task Sin_localizador_se_acuna_uno_y_el_ambito_de_log_lo_lleva_como_transactionId()
     {
         var (processor, inner) = Build();
 
         await processor.ProcessAsync("xms-eco-tst-00", Record("sil.job.service-order-sent"), 1, CancellationToken.None);
 
-        inner.SeenTransaction.Should().BeNull();
+        // ADR-0096 §2.1: todo log del consumo lleva transactionId; el acuñado es el MISMO que verá el manejador (no acuña otro).
+        inner.SeenTransaction.Should().NotBeNull();
+        inner.SeenTransaction!.Value.Should().MatchRegex("^TX-2026-[0-9A-Z]{8}$");
+        inner.SeenLogScope.Should().NotBeNull();
+        inner.SeenLogScope![AdapterAttributes.LogTransactionId].Should().Be(inner.SeenTransaction.Value);
+        inner.SeenLogScope[AdapterAttributes.Code].Should().Be("ECO-TST-00");
     }
+
+    [Fact]
+    public async Task Con_localizador_recibido_el_ambito_de_log_y_el_manejador_usan_ese()
+    {
+        var (processor, inner) = Build();
+
+        await processor.ProcessAsync("xms-eco-tst-00", Record("sil.job.service-order-sent", "unimar.transaction.id=TX-2026-ABCDEFGH"), 1, CancellationToken.None);
+
+        inner.SeenTransaction!.Value.Should().Be("TX-2026-ABCDEFGH");
+        inner.SeenLogScope![AdapterAttributes.LogTransactionId].Should().Be("TX-2026-ABCDEFGH");
+    }
+
+    [Fact]
+    public void La_clave_del_localizador_en_el_log_es_transactionId_como_en_la_peticion_HTTP() =>
+        AdapterAttributes.LogTransactionId.Should().Be("transactionId");
 
     [Fact]
     public async Task Un_contrato_ajeno_se_ignora_y_se_confirma_sin_llegar_al_manejador()

@@ -86,7 +86,7 @@ internal static class MigratorApp
         {
             // Solo tipo y mensaje depurado: ni la cadena ni la contraseña ni la traza (podría arrastrarlas).
             var detail = ConnectionSettings.Redact(error.Message, job.ConnectionString);
-            await io.Error.WriteLineAsync($"Fallo de migración ({error.GetType().Name}): {FirstLine(detail)}").ConfigureAwait(false);
+            await io.Error.WriteLineAsync($"Fallo de {(job.Command == MigratorCommand.Seed ? "la carga" : "migración")} ({error.GetType().Name}): {FirstLine(detail)}").ConfigureAwait(false);
             return ExitCodes.Failure;
         }
     }
@@ -106,6 +106,12 @@ internal sealed class Operations(XmsDbContext db, TextWriter output)
         if (command == MigratorCommand.Status)
         {
             await StatusAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (command == MigratorCommand.Seed)
+        {
+            await OfficialHomologation.SeedAsync(db, output, cancellationToken).ConfigureAwait(false);
             return;
         }
 

@@ -40,7 +40,13 @@ try
     // El transactionId se acuña (ADR-0284: no se adopta nada de fuera) ANTES de la línea de log de la petición, para que esa línea también lo lleve.
     app.UseMiddleware<TransactionIdMiddleware>();
     // Una línea por petición con método, ruta (sin cadena de consulta), estado y duración.
-    app.UseSerilogRequestLogging(options => options.Logger = app.Services.GetRequiredService<Serilog.ILogger>());
+    app.UseSerilogRequestLogging(options =>
+    {
+        // Sin esto escribe en el Log.Logger estático, que con preserveStaticLogger nadie configura, y la línea se pierde.
+        options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
+        // Las sondas de salud correctas, en Debug (como el gateway): no tapan el tráfico. Si fallan, conservan su nivel.
+        options.GetLevel = RequestLogLevels.QuietHealthProbes(options.GetLevel);
+    });
     app.UseExceptionHandler();
     app.UseStatusCodePages();
     app.UseAuthentication();

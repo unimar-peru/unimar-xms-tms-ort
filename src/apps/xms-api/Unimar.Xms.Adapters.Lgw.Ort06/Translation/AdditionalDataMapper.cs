@@ -3,65 +3,73 @@ using Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Translation;
 
 /// <summary>
-/// «Datos adicionales» (R-10, B-01): <c>dato01</c> a <c>dato20</c> sin etiqueta en el mensaje. Las posiciones son <b>propuesta</b>
-/// y dependen de que LogAware asigne cada etiqueta en el TMS y la devuelva en ORT-03. Valores normalizados (Sí/No, mayúsculas).
+/// «Datos adicionales» (R-10, B-01): el valor de cada posición de <see cref="AdditionalDataKeys"/>, normalizado (Sí/No, mayúsculas, hora de
+/// Lima). Solo viajan los que la orden trae y la configuración envía (<see cref="HomologatedOrder.SentAdditionalData"/>).
 /// </summary>
 public static class AdditionalDataMapper
 {
-    /// <summary>Los datos adicionales de la orden; <c>null</c> si no hay ninguno.</summary>
+    /// <summary>Los datos adicionales de la orden; <c>null</c> si no hay ninguno que enviar.</summary>
     public static IReadOnlyDictionary<string, string>? Map(HomologatedOrder order)
     {
         ArgumentNullException.ThrowIfNull(order);
         var values = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        MapMaritime(values, order);
-        MapReefer(values, order);
-        Put(values, 17, order.WeightEstimated ? "Sí" : null);
+        foreach (var (key, value) in Customs(order).Concat(Maritime(order)).Concat(Reefer(order)))
+        {
+            if (value is not null && order.SentAdditionalData.Contains(key))
+            {
+                values[key] = value;
+            }
+        }
+
         return values.Count == 0 ? null : values;
     }
 
-    private static void MapMaritime(SortedDictionary<string, string> values, HomologatedOrder order)
+    // La aduana es un código, no un número: viaja como texto y conserva sus ceros (046).
+    private static IEnumerable<(string Key, string? Value)> Customs(HomologatedOrder order) =>
+    [
+        (AdditionalDataKeys.CustomsOffice, order.CustomsOffice),
+        (AdditionalDataKeys.CustomsRegime, order.CustomsRegime),
+    ];
+
+    private static IEnumerable<(string Key, string? Value)> Maritime(HomologatedOrder order)
     {
         var maritime = order.Maritime;
-        Put(values, 1, TextNormalizer.Upper(maritime?.ShippingLine));
-        Put(values, 2, TextNormalizer.Upper(maritime?.Vessel));
-        Put(values, 3, TextNormalizer.Upper(maritime?.Voyage));
-        Put(values, 4, Minutes(maritime?.Etd));
-        Put(values, 5, Minutes(order.CutOff));
-        Put(values, 6, TextNormalizer.Upper(maritime?.PortOfLoading));
-        Put(values, 7, TextNormalizer.Upper(maritime?.PortOfDischarge));
-        Put(values, 8, TextNormalizer.Clean(maritime?.DepotAppointmentNumber));
-        Put(values, 9, TextNormalizer.Clean(maritime?.PortAppointmentNumber));
+        return
+        [
+            (AdditionalDataKeys.Voyage, TextNormalizer.Upper(maritime?.Voyage)),
+            (AdditionalDataKeys.Etd, Minutes(maritime?.Etd)),
+            (AdditionalDataKeys.CutOff, Minutes(order.CutOff)),
+            (AdditionalDataKeys.PortOfLoading, TextNormalizer.Upper(maritime?.PortOfLoading)),
+            (AdditionalDataKeys.PortOfDischarge, TextNormalizer.Upper(maritime?.PortOfDischarge)),
+            (AdditionalDataKeys.ShippingLine, TextNormalizer.Upper(maritime?.ShippingLine)),
+            (AdditionalDataKeys.Vessel, TextNormalizer.Upper(maritime?.Vessel)),
+            (AdditionalDataKeys.DepotAppointment, TextNormalizer.Clean(maritime?.DepotAppointmentNumber)),
+            (AdditionalDataKeys.PortAppointment, TextNormalizer.Clean(maritime?.PortAppointmentNumber)),
+        ];
+    }
+
+    private static IEnumerable<(string Key, string? Value)> Reefer(HomologatedOrder order)
+    {
+        var reefer = order.Reefer;
+        return
+        [
+            (AdditionalDataKeys.Temperature, TextNormalizer.Clean(reefer?.Temperature)),
+            (AdditionalDataKeys.Ventilation, TextNormalizer.Clean(reefer?.Ventilation)),
+            (AdditionalDataKeys.ColdTreatment, YesNo(reefer?.ColdTreatment)),
+            (AdditionalDataKeys.Senasa, YesNo(reefer?.Senasa)),
+            (AdditionalDataKeys.Fumigation, YesNo(reefer?.Fumigation)),
+            (AdditionalDataKeys.Gasification, YesNo(reefer?.Gasification)),
+            (AdditionalDataKeys.TemperatureLetter, YesNo(reefer?.TemperatureLetter)),
+            (AdditionalDataKeys.WeightEstimated, order.WeightEstimated ? "Sí" : null),
+        ];
     }
 
     private static string? Minutes(DateTimeOffset? instant) => instant is { } value ? LimaTime.Minutes(value) : null;
 
-    private static void MapReefer(SortedDictionary<string, string> values, HomologatedOrder order)
+    private static string? YesNo(bool? flag) => flag switch
     {
-        var reefer = order.Reefer;
-        Put(values, 10, TextNormalizer.Clean(reefer?.Temperature));
-        Put(values, 11, TextNormalizer.Clean(reefer?.Ventilation));
-        Put(values, 12, YesNo(reefer?.ColdTreatment));
-        Put(values, 13, YesNo(reefer?.Senasa));
-        Put(values, 14, YesNo(reefer?.Fumigation));
-        Put(values, 15, YesNo(reefer?.Gasification));
-        Put(values, 16, YesNo(reefer?.TemperatureLetter));
-    }
-
-    private static string? YesNo(bool? flag)
-    {
-        if (flag is null)
-        {
-            return null;
-        }
-
-        return flag.Value ? "Sí" : "No";
-    }
-
-    private static void Put(SortedDictionary<string, string> values, int position, string? value)
-    {
-        if (value is not null)
-        {
-            values[$"dato{position:00}"] = value;
-        }
-    }
+        null => null,
+        true => "Sí",
+        false => "No",
+    };
 }

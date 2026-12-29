@@ -31,8 +31,11 @@ public sealed class XmsDbContext(DbContextOptions<XmsDbContext> options) : DbCon
     /// <summary>Equivalencias SIL → tercero por adaptador (D-011).</summary>
     public DbSet<EquivalenceEntry> Equivalences => Set<EquivalenceEntry>();
 
-    /// <summary>Proyección de los lugares de MDM que XMS usa para armar la orden (D-011).</summary>
+    /// <summary>Lugares por código: los sembrados a mano y, por cada código, el último que llegó de MDM (D-011).</summary>
     public DbSet<LocationEntry> Locations => Set<LocationEntry>();
+
+    /// <summary>Proyección de los lugares de MDM por su id: dos empresas con el mismo código tienen cada una su fila (D-011).</summary>
+    public DbSet<MdmLocationEntry> MdmLocations => Set<MdmLocationEntry>();
 
     /// <summary>Mapeo de clientes de SIL al TMS de <c>LGW-ORT-06</c> (D-061), en <c>[xms_lgw_ort06]</c>.</summary>
     public DbSet<Ort06CustomerMappingEntry> Ort06CustomerMappings => Set<Ort06CustomerMappingEntry>();

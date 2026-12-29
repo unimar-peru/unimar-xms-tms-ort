@@ -33,7 +33,7 @@ public static class OrderCargoSpecifications
         }
 
         var spec = line.IsoType is null ? null : options.SpecOf(line.IsoType.Trim());
-        foreach (var error in CheckWeight(line, where, spec).Concat(CheckVolume(line, where, spec)))
+        foreach (var error in CheckWeight(line, where, spec).Concat(CheckEmptyWeight(line, where, spec)).Concat(CheckVolume(line, where, spec)))
         {
             yield return error;
         }
@@ -55,6 +55,14 @@ public static class OrderCargoSpecifications
         else if (Exceeds(spec.EstimatedWeightKg.Value, line.Quantity, Ort06Limits.Weight))
         {
             yield return new Error("ort06.cargo.weight.invalid", $"{where}: el peso estimado (peso por contenedor × cantidad) debe caber en NUMERIC(12,2); declare el peso.", where);
+        }
+    }
+
+    private static IEnumerable<Error> CheckEmptyWeight(Ort06ContainerLine line, string where, ContainerSpec? spec)
+    {
+        if (spec?.EmptyWeightKg is { } empty && Exceeds(empty, line.Quantity, Ort06Limits.Weight))
+        {
+            yield return new Error("ort06.cargo.weight.invalid", $"{where}: el peso de los contenedores vacíos (peso por contenedor × cantidad) debe caber en NUMERIC(12,2).", where);
         }
     }
 

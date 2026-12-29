@@ -17,8 +17,8 @@ public static class MdmPartyStateContract
     public const string EventType = "mdm.party.state";
 
     /// <summary>
-    /// Grupo propio de la proyección, sin adaptador: lo consume toda réplica (la escritura es idempotente por código de lugar) y se lee desde
-    /// el principio para reconstruirla. Su DLQ es <c>dlq.xms-mdm-locations</c>.
+    /// Grupo propio de la proyección, sin adaptador: solo lo consume el líder y se lee desde el principio si no tiene offset. Repetir un
+    /// mensaje no cambia nada, así que reiniciar su offset reconstruye la proyección. Su DLQ es <c>dlq.xms-mdm-locations</c>.
     /// </summary>
     public const string ConsumerGroup = "xms-mdm-locations";
 
@@ -29,6 +29,9 @@ public static class MdmPartyStateContract
 /// <summary>El estado de una Party de MDM tal como XMS lo lee (lector tolerante: lo que no está aquí se ignora).</summary>
 public sealed record MdmPartyState : IIntegrationEvent
 {
+    [JsonPropertyName("mdmReferenceId")]
+    public Guid? MdmReferenceId { get; init; }
+
     [JsonPropertyName("code")]
     public string? Code { get; init; }
 
@@ -62,6 +65,9 @@ public sealed record MdmPartyRole
 
 public sealed record MdmEstablishment
 {
+    [JsonPropertyName("mdmReferenceId")]
+    public Guid? MdmReferenceId { get; init; }
+
     [JsonPropertyName("code")]
     public string? Code { get; init; }
 
@@ -98,6 +104,9 @@ public sealed record MdmAddress
 
 public sealed record MdmFillingSite
 {
+    [JsonPropertyName("mdmReferenceId")]
+    public Guid? MdmReferenceId { get; init; }
+
     [JsonPropertyName("code")]
     public string? Code { get; init; }
 
@@ -126,8 +135,15 @@ public sealed record MdmCoordinates
     public decimal? Longitude { get; init; }
 }
 
-/// <summary>Un lugar proyectado: lo que se guarda en <c>[xms_homologation].[Locations]</c> (el código ERP no viene de este topic y se conserva).</summary>
-public sealed record ProjectedLocation(string Code, string Name, string Address, string Ubigeo, string Latitude, string Longitude, bool Active);
+/// <summary>Un lugar proyectado: lo que se guarda por su id de MDM y por su código (el código ERP no viene de este topic y se conserva).</summary>
+public sealed record ProjectedLocation(string Code, string Name, string Address, string Ubigeo, string Latitude, string Longitude, bool Active)
+{
+    /// <summary>Id del lugar en MDM; sin él, el lugar solo se guarda por su código.</summary>
+    public Guid? ReferenceId { get; init; }
+
+    /// <summary>Id en MDM de la empresa dueña del lugar.</summary>
+    public Guid? OwnerId { get; init; }
+}
 
 /// <summary>
 /// De una Party de MDM a los lugares que una orden ORT-06 puede nombrar (D-011, RV-SUITE-001 RS-13 de <c>unimar-scm</c>). Antes nada alimentaba
@@ -135,11 +151,12 @@ public sealed record ProjectedLocation(string Code, string Name, string Address,
 /// <list type="bullet">
 /// <item>la propia Party, por su código: el depósito cuando SIL no envía la dirección elegida; con la dirección de su establecimiento
 /// principal (o el primero vigente);</item>
-/// <item>cada establecimiento de un depósito (rol <c>WAREHOUSE_KEEPER</c>), por su código: la dirección elegida del depósito. Los de otras
-/// Parties no se proyectan, porque su código solo es único dentro de la Party y pisaría un depósito con el mismo código;</item>
-/// <item>cada lugar de llenado, por su código: la planta, con la dirección y el UBIGEO de su establecimiento y sus coordenadas.</item>
+/// <item>cada establecimiento de un depósito (rol <c>WAREHOUSE_KEEPER</c>): la dirección elegida del depósito. Los de otras Parties no se
+/// proyectan: ninguna orden los nombra;</item>
+/// <item>cada lugar de llenado: la planta, con la dirección y el UBIGEO de su establecimiento y sus coordenadas.</item>
 /// </list>
-/// Vigente es lo activo de una Party activa (un establecimiento cerrado o un lugar fuera de su vigencia, no). Función pura.
+/// Cada uno lleva su id de MDM y el de su Party: el código solo es único dentro de ella. Vigente es lo activo de una Party activa (un
+/// establecimiento cerrado o un lugar fuera de su vigencia, no). Función pura.
 /// </summary>
 public static class MdmPartyLocations
 {
@@ -160,10 +177,9 @@ public static class MdmPartyLocations
         }
 
         var context = new PartyContext(party, today);
-        List<ProjectedLocation> locations = [.. PartyLocation(context), .. WarehouseLocations(context), .. FillingSiteLocations(context)];
 
-        // Un código repetido dentro de la misma Party: gana el último (los lugares de llenado sobre los establecimientos).
-        return [.. locations.GroupBy(l => l.Code, StringComparer.Ordinal).Select(g => g.Last())];
+        // El orden decide qué lugar queda por código si la Party lo repite: el último, así que un lugar de llenado gana a un establecimiento.
+        return [.. PartyLocation(context), .. WarehouseLocations(context), .. FillingSiteLocations(context)];
     }
 
     /// <summary>La Party y lo que se decide una vez por mensaje: si está activa y su día de vigencia.</summary>
@@ -174,8 +190,13 @@ public static class MdmPartyLocations
         public IReadOnlyList<MdmEstablishment> Establishments { get; } = Party.Establishments ?? [];
     }
 
-    /// <summary>Lo que se muestra de un lugar: su código, su nombre y la dirección de la que sale.</summary>
-    private sealed record Source(string Code, string? Name, MdmAddress? Address);
+    /// <summary>De dónde sale un lugar: su id y el de su Party, su código, su nombre y su dirección.</summary>
+    private sealed record Source(Guid? Id, Guid? OwnerId, string Code)
+    {
+        public string? Name { get; init; }
+
+        public MdmAddress? Address { get; init; }
+    }
 
     /// <summary>La Party por su código, con la dirección de su establecimiento principal vigente (o, sin vigente, el principal o el primero).</summary>
     private static IEnumerable<ProjectedLocation> PartyLocation(PartyContext context)
@@ -185,7 +206,7 @@ public static class MdmPartyLocations
             ?? all.FirstOrDefault(e => e.IsPrincipal) ?? all.FirstOrDefault();
         return main is null
             ? []
-            : [Location(new Source(context.Party.Code!, context.Party.Name, main.Address), (null, null), context.Active && Current(main))];
+            : [Location(new Source(context.Party.MdmReferenceId, context.Party.MdmReferenceId, context.Party.Code!) { Name = context.Party.Name, Address = main.Address }, (null, null), context.Active && Current(main))];
     }
 
     /// <summary>Cada establecimiento de un depósito por su código: la dirección elegida del depósito.</summary>
@@ -193,7 +214,7 @@ public static class MdmPartyLocations
         IsWarehouseKeeper(context.Party, context.Today)
             ? context.Establishments
                 .Where(e => !string.IsNullOrWhiteSpace(e.Code))
-                .Select(e => Location(new Source(e.Code!, e.Name, e.Address), (null, null), context.Active && Current(e)))
+                .Select(e => Location(new Source(e.MdmReferenceId, context.Party.MdmReferenceId, e.Code!) { Name = e.Name, Address = e.Address }, (null, null), context.Active && Current(e)))
             : [];
 
     /// <summary>Cada lugar de llenado por su código, con la dirección de su establecimiento y sus coordenadas.</summary>
@@ -201,7 +222,7 @@ public static class MdmPartyLocations
         context.Establishments.SelectMany(establishment => (establishment.FillingSites ?? [])
             .Where(site => !string.IsNullOrWhiteSpace(site.Code))
             .Select(site => Location(
-                new Source(site.Code!, site.Name, establishment.Address),
+                new Source(site.MdmReferenceId, context.Party.MdmReferenceId, site.Code!) { Name = site.Name, Address = establishment.Address },
                 (site.Location?.Latitude, site.Location?.Longitude),
                 context.Active && Current(establishment) && CurrentSite(site, context.Today))));
 
@@ -227,10 +248,17 @@ public static class MdmPartyLocations
             source.Address?.Ubigeo?.Trim() ?? string.Empty,
             Coordinate(point.Latitude),
             Coordinate(point.Longitude),
-            active);
+            active)
+        {
+            ReferenceId = source.Id,
+            OwnerId = source.OwnerId,
+        };
 
-    /// <summary>«Línea 1, distrito», como la siembra de la homologación; sin distrito, solo la línea.</summary>
-    private static string AddressText(MdmAddress? address)
+    /// <summary>
+    /// La dirección de un lugar en una línea: «Línea 1, distrito», como la siembra de la homologación; sin distrito, solo la línea. Pública para
+    /// que quien reciba la dirección por otra vía la escriba igual.
+    /// </summary>
+    public static string AddressText(MdmAddress? address)
     {
         var line = address?.Line1?.Trim() ?? string.Empty;
         var district = address?.District?.Trim();
@@ -244,9 +272,13 @@ public static class MdmPartyLocations
     private static string Cut(string text, int max) => text.Length <= max ? text : text[..max];
 }
 
-/// <summary>Puerto de escritura de la proyección de lugares (D-011): guarda o actualiza cada lugar por su código.</summary>
+/// <summary>Puerto de escritura de la proyección de lugares (D-011).</summary>
 public interface ILocationProjectionStore
 {
+    /// <summary>
+    /// Guarda o actualiza cada lugar por su id de MDM, si lo trae con el de su empresa, y por su código; si el código se repite, por código
+    /// queda el último.
+    /// </summary>
     Task UpsertAsync(IReadOnlyList<ProjectedLocation> locations, CancellationToken cancellationToken);
 }
 

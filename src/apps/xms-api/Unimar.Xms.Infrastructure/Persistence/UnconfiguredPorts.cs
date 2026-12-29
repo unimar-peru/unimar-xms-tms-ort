@@ -59,7 +59,7 @@ internal sealed class UnconfiguredEquivalenceCatalog : IEquivalenceCatalog
 /// <inheritdoc cref="UnconfiguredCorrelationStore"/>
 internal sealed class UnconfiguredLocationDirectory : ILocationDirectory
 {
-    public Task<IReadOnlyDictionary<string, LocationDetail>> ResolveAsync(IReadOnlyCollection<string> placeCodes, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyDictionary<LocationQuery, LocationMatch>> ResolveAsync(IReadOnlyCollection<LocationQuery> places, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("La base de XMS no está configurada (ConnectionStrings:Xms): no hay proyección de lugares que consultar.");
 }
 

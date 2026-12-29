@@ -23,41 +23,64 @@
           "DefaultPause": "00:00:30",
           "MaxPause": "00:05:00"
         },
+        "Quota": {
+          "Limit": 60,
+          "Window": "01:00:00",
+          "PauseWithoutRetryAfter": "00:10:00"
+        },
+        "LoginUrl": "",
         "Endpoints": {
-          "Login": "/api/Login/Login-01",
-          "Customer": "/api/Customer/Customer-01",
-          "Carrier": "/api/Provider/Provider-01",
+          "Customer": "/api/Client/Client-01",
+          "Carrier": "/api/Supplier/Supplier-01",
           "TransportOrder": "/api/TransportOrder/TransportOrder-06"
         },
         "Credentials": {
           "UsernameRef": "env:XMS_LGW_USER",
-          "PasswordRef": "env:XMS_LGW_PASSWORD"
+          "PasswordRef": "env:XMS_LGW_PASSWORD",
+          "CompanyCodeRef": "env:XMS_LGW_COMPANY"
         },
-        "TokenPlacement": "AuthorizationHeader",
         "Session": {
           "RenewAfter": "00:15:00",
-          "ExpiryMargin": "00:01:00"
+          "ExpiryMargin": "00:01:00",
+          "RejectedLoginCooldown": "00:15:00"
         },
+        "DefaultContact": {
+          "Name": "",
+          "Mail": "",
+          "Mobile": ""
+        },
+        "RequireContactMail": true,
         "CustomerCacheTtl": "1.00:00:00",
         "CarrierCacheTtl": "1.00:00:00",
         "WindowTolerance": "01:00:00",
+        "AdditionalData": ["dato01", "dato02"],
+        "CustomsOffices": {
+          "PECLL": "118",
+          "PEPAI": "046"
+        },
+        "CustomsRegimes": {
+          "EXPO": "40"
+        },
+        "ConsolidatedShipmentTypes": ["LCL", "LCL-LCL", "CONS-TERRESTRE", "CONS-AEREO"],
         "Defaults": {
-          "Modality": "L",
-          "Priority": "BAJA",
+          "Modality": "F",
+          "Priority": "MEDIA",
           "CargoValue": 1,
           "DeliveryInOneTrip": false,
           "EmptyPickupLead": "04:00:00",
           "PortEntryLead": "06:00:00"
         },
         "ContainerSpecs": {
-          "20GP": { "NominalVolumeM3": 33.2, "EstimatedWeightKg": 18000 },
-          "40GP": { "NominalVolumeM3": 67.7, "EstimatedWeightKg": 22000 },
-          "40HC": { "NominalVolumeM3": 76.3, "EstimatedWeightKg": 22000 },
-          "20RH": { "NominalVolumeM3": 28.3, "EstimatedWeightKg": 18000 },
-          "40RH": { "NominalVolumeM3": 67.3, "EstimatedWeightKg": 22000 },
-          "20DV": { "NominalVolumeM3": 33.2, "EstimatedWeightKg": 18000 },
-          "40DV": { "NominalVolumeM3": 67.7, "EstimatedWeightKg": 22000 },
-          "40RF": { "NominalVolumeM3": 67.3, "EstimatedWeightKg": 22000 }
+          "20GP": { "NominalVolumeM3": 33.2, "EstimatedWeightKg": 28200, "EmptyWeightKg": 2300 },
+          "40GP": { "NominalVolumeM3": 67.7, "EstimatedWeightKg": 28700, "EmptyWeightKg": 3800 },
+          "40HC": { "NominalVolumeM3": 76.3, "EstimatedWeightKg": 28600, "EmptyWeightKg": 4000 },
+          "20RH": { "NominalVolumeM3": 28.3, "EstimatedWeightKg": 27500, "EmptyWeightKg": 3100 },
+          "40RH": { "NominalVolumeM3": 67.3, "EstimatedWeightKg": 29000, "EmptyWeightKg": 4800 },
+          "20DV": { "NominalVolumeM3": 33.2, "EstimatedWeightKg": 28200, "EmptyWeightKg": 2300 },
+          "20HC": { "NominalVolumeM3": 37.4, "EstimatedWeightKg": 28200, "EmptyWeightKg": 2500 },
+          "20RF": { "NominalVolumeM3": 28.3, "EstimatedWeightKg": 27500, "EmptyWeightKg": 3100 },
+          "40DV": { "NominalVolumeM3": 67.7, "EstimatedWeightKg": 28700, "EmptyWeightKg": 3800 },
+          "40RF": { "NominalVolumeM3": 67.3, "EstimatedWeightKg": 29000, "EmptyWeightKg": 4800 }
         }
       }
     }
