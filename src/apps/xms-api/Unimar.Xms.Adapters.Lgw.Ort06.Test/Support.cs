@@ -22,6 +22,9 @@ internal static class Samples
         options.ContainerSpecs["40RH"] = new ContainerSpec { NominalVolumeM3 = 67.3m, EstimatedWeightKg = 20000m };
         options.ContainerSpecs["20GP"] = new ContainerSpec { NominalVolumeM3 = 33.2m, EstimatedWeightKg = 18000m };
         options.ContainerSpecs["40HC"] = new ContainerSpec { NominalVolumeM3 = 76.3m };
+        options.CustomsOffices["PECLL"] = "118";
+        options.CustomsOffices["PEPAI"] = "046";
+        options.CustomsRegimes["EXPO"] = "40";
         change?.Invoke(options);
         return options;
     }
@@ -33,7 +36,7 @@ internal static class Samples
           "booking": "bkg 123456",
           "cliente": { "codigo": "CLI-0001", "ruc": "20100412447", "contacto": { "nombre": " Juan Perez ", "correo": "jperez@cliente.pe", "celular": "999-123-456" } },
           "transportista": { "codigo": "TRA-0001", "ruc": "20512345671" },
-          "tipoCarga": "REFRIGERADA", "categoriaCarga": "AGRO", "tipoServicio": "EXPO", "centroCosto": "CALLAO",
+          "tipoCarga": "PALTA-HASS", "tipoCargaNombre": "Palta Hass", "categoriaCarga": "AGRO", "categoriaCargaNombre": "Agro", "tipoServicio": "EXPO", "centroCosto": "CALLAO",
           "prioridad": "media", "valorReferencial": 150000.505, "refrigerada": true,
           "contenedores": [ { "tipoIso": "40rh", "cantidad": 2, "pesoKg": 52000.5 }, { "tipoIso": "20GP", "cantidad": 1 } ],
           "ubicaciones": { "depositoTemporal": "DEP-CALLAO-01", "planta": "PLA-AGRO-01", "terminal": "TER-APM-01" },
@@ -60,7 +63,19 @@ internal static class Samples
     {
         var receipt = new OrderReceipt(
             Adapter, OrderId.Create("ORD-1").Value, OrderVersion.Create(1).Value, Tx, erp is null ? null : ErpCodigo.Create(erp).Value);
-        return new OrderRequest(receipt, action, data is null ? null : JsonDocument.Parse(data.ToJsonString()).RootElement) { MessageId = Guid.NewGuid() };
+        var json = data?.DeepClone().AsObject();
+        string? sender = null;
+        if (json?["dispatch"] is JsonObject dispatch && dispatch.Remove("senderEmail", out var email) && action == OrderAction.Upsert)
+        {
+            // Como OrderRequestFactory: el correo de quien transfiere viaja fuera de los datos de la orden, y la anulación no lo tiene.
+            sender = email?.GetValue<string>();
+        }
+
+        return new OrderRequest(receipt, action, json is null ? null : JsonDocument.Parse(json.ToJsonString()).RootElement)
+        {
+            MessageId = Guid.NewGuid(),
+            SenderEmail = sender,
+        };
     }
 
     /// <summary>
@@ -72,6 +87,10 @@ internal static class Samples
         var photo = Unimar.Xms.TestSupport.SilPhoto.Build(new Unimar.Xms.TestSupport.SilPhotoSpec { OrderId = "ORD-1", Erp = erp, Order = data ?? Data() });
         return Request(photo, action, erp);
     }
+
+    /// <summary>Un alta como <see cref="Sent"/>, transferida por un usuario con ese correo; nulo, el evento no lo trae.</summary>
+    public static OrderRequest SentBy(string? senderEmail, JsonObject? data = null, string erp = "SIM-ACC-001") =>
+        Sent(data, erp: erp) with { SenderEmail = senderEmail };
 
     /// <summary>Los datos mínimos de una anulación «C» en el modelo interno: el cliente (código y RUC de SIL) y, si se indica, el motivo.</summary>
     public static JsonObject CancelData(string? reason = null, string? code = "CLI-0001", string? ruc = "20100412447")
@@ -122,11 +141,9 @@ internal static class Samples
     public static InMemoryCatalog Catalog() => new(
         new Dictionary<(EquivalenceKind, string), Equivalence>
         {
-            [(EquivalenceKind.CargoType, "REFRIGERADA")] = new("REFRIGERADA", "TC-REEFER", "Refrigerada"),
-            [(EquivalenceKind.CargoType, "SECA")] = new("SECA", "TC-SECA", "Carga seca"),
             [(EquivalenceKind.CargoCategory, "AGRO")] = new("AGRO", "CAT-AGRO", "Agroindustrial"),
-            [(EquivalenceKind.ServiceType, "EXPO")] = new("EXPO", "TS-EXPO", "Exportación FCL"),
-            [(EquivalenceKind.Unit, "CONTENEDOR")] = new("CONTENEDOR", "UND-CNT", "Contenedor"),
+            [(EquivalenceKind.ServiceType, "EXPO")] = new("EXPO", "EXPO", "EXPO"),
+            [(EquivalenceKind.Unit, "CONTENEDOR")] = new("CONTENEDOR", "CNT", "CNT"),
             [(EquivalenceKind.CostCenter, "CALLAO")] = new("CALLAO", "CC-CALLAO", "CC Callao"),
         },
         new Dictionary<string, LocationDetail>
@@ -156,7 +173,18 @@ internal sealed class InMemoryCatalog(
 
     public Dictionary<(EquivalenceKind, string), Equivalence> Overrides { get; } = [];
 
-    public Dictionary<string, LocationDetail> PlaceOverrides { get; } = [];
+    /// <summary>Los lugares proyectados con id de MDM, en orden de llegada; los demás solo tienen código, como los sembrados a mano.</summary>
+    public IReadOnlyList<ReferencedLocation> Projected { get; init; } = [];
+
+    private CodedLocation? Coded(string code)
+    {
+        if (Projected.LastOrDefault(l => l.Detail.Code == code) is { } last)
+        {
+            return new CodedLocation(last.Active, last.Detail);
+        }
+
+        return places.TryGetValue(code, out var place) ? new CodedLocation(true, place) : null;
+    }
 
     public InMemoryCatalog Without(EquivalenceKind kind, string code)
     {
@@ -169,6 +197,9 @@ internal sealed class InMemoryCatalog(
 
     public InMemoryCatalog WithPlace(LocationDetail place) =>
         new(equivalences, places.Append(new(place.Code, place)).GroupBy(pair => pair.Key).ToDictionary(g => g.Key, g => g.Last().Value), parties);
+
+    /// <summary>El catálogo con estos lugares proyectados de MDM, en orden de llegada.</summary>
+    public InMemoryCatalog WithProjected(params ReferencedLocation[] projected) => new(equivalences, places, parties) { Projected = projected };
 
     public InMemoryCatalog WithoutPlace(string code) =>
         new(equivalences, places.Where(pair => pair.Key != code).ToDictionary(pair => pair.Key, pair => pair.Value), parties);
@@ -193,10 +224,13 @@ internal sealed class InMemoryCatalog(
         return Task.FromResult(new EquivalenceSet(found));
     }
 
-    public Task<IReadOnlyDictionary<string, LocationDetail>> ResolveAsync(IReadOnlyCollection<string> placeCodes, CancellationToken cancellationToken)
+    // Como las tablas: la regla real, y el último lugar proyectado de cada código también en la tabla por código.
+    public Task<IReadOnlyDictionary<LocationQuery, LocationMatch>> ResolveAsync(IReadOnlyCollection<LocationQuery> places, CancellationToken cancellationToken)
     {
         LocationQueries++;
-        IReadOnlyDictionary<string, LocationDetail> found = placeCodes.Where(places.ContainsKey).Distinct().ToDictionary(code => code, code => places[code]);
+        IReadOnlyDictionary<LocationQuery, LocationMatch> found = places.Distinct().ToDictionary(
+            place => place,
+            place => LocationMatcher.Match(place, [.. Projected.Where(l => l.ReferenceId == place.ReferenceId || l.Detail.Code == place.Code)], Coded(place.Code)));
         return Task.FromResult(found);
     }
 

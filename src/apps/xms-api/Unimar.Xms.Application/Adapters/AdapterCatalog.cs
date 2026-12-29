@@ -36,6 +36,7 @@ public static class AdapterCatalog
             "PRD-XMS-001")
         {
             TargetSystem = LogawareTms,
+            ProviderName = "LOGAWARE",
         },
         new AdapterRegistration(
             EchoTest,
@@ -46,10 +47,18 @@ public static class AdapterCatalog
             "PRD-XMS-001")
         {
             TargetSystem = EchoTestSystem,
+            ProviderName = "eco de pruebas",
         },
     ];
 
     /// <summary>El sistema destino que atiende <paramref name="code"/>, o <c>null</c> si no está en el registro (D-055).</summary>
     public static string? TargetSystemOf(AdapterCode code) =>
         Registrations.FirstOrDefault(registration => registration.Code == code)?.TargetSystem;
+
+    /// <summary>El nombre del tercero de <paramref name="code"/> para el log; el código si la fila no lo trae.</summary>
+    public static string ProviderNameOf(AdapterCode code)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        return Registrations.FirstOrDefault(registration => registration.Code == code)?.ProviderName ?? code.ToString();
+    }
 }

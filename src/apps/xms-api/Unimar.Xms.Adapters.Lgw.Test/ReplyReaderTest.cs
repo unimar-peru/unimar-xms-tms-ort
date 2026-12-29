@@ -3,7 +3,10 @@ using FluentAssertions;
 
 namespace Unimar.Xms.Adapters.Lgw.Test;
 
-/// <summary>La clasificación de lo que responde LOGAWARE (B-08): por código HTTP y, para refinar, por el texto de los errores.</summary>
+/// <summary>
+/// La clasificación de lo que responde LOGAWARE (B-08): por código HTTP, por el sobre real <c>{"errors", "data", "isSuccess"}</c>
+/// y, para refinar, por el texto de los errores.
+/// </summary>
 public sealed class ReplyReaderTest
 {
     private static LogawareReply Read(int status, string body, IEnumerable<ErrorRule>? rules = null) =>
@@ -16,29 +19,63 @@ public sealed class ReplyReaderTest
     ];
 
     [Fact]
-    public void Una_respuesta_2xx_con_resultado_verdadero_y_sin_errores_es_exito_con_el_cuerpo()
+    public void Una_respuesta_2xx_con_isSuccess_verdadero_es_exito_con_el_cuerpo()
     {
-        var reply = Read(200, """{"resultado":true,"numero":"ORT0000001","errores":[]}""");
+        var reply = Read(200, """{"errors":[],"data":{"numero":"ORT0000001"},"isSuccess":true}""");
 
         reply.Kind.Should().Be(ReplyKind.Success);
-        reply.Body!.Value.GetProperty("numero").GetString().Should().Be("ORT0000001");
+        reply.Body!.Value.GetProperty("data").GetProperty("numero").GetString().Should().Be("ORT0000001");
         reply.Messages.Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData("""{"resultado":false,"errores":["falta algo"]}""")]
-    [InlineData("""{"resultado":"ERROR"}""")]
-    [InlineData("""{"errores":[{"mensaje":"falta algo"}]}""")]
-    [InlineData("""{"errores":[{"message":"falta algo"}]}""")]
-    public void Una_respuesta_200_con_fallo_en_el_cuerpo_es_un_rechazo_de_negocio(string body)
+    [InlineData("""{"errors":["falta algo"],"isSuccess":false}""")]
+    [InlineData("""{"isSuccess":false}""")]
+    [InlineData("""{"errors":[{"mensaje":"falta algo"}],"isSuccess":false}""")]
+    [InlineData("""{"errors":[{"message":"falta algo"}],"isSuccess":false}""")]
+    public void Una_respuesta_200_con_isSuccess_falso_es_un_rechazo_de_negocio(string body)
     {
         Read(200, body).Kind.Should().Be(ReplyKind.Business);
     }
 
     [Fact]
+    public void Un_200_con_isSuccess_falso_es_rechazo_de_negocio_con_sus_errors()
+    {
+        var reply = Read(200, """{"errors":["El campo localRecojoLongitud es obligatorio.","Otro"],"isSuccess":false}""");
+
+        reply.Kind.Should().Be(ReplyKind.Business);
+        reply.Code.Should().Be(LogawareReplyReader.Rejected);
+        reply.Messages.Should().Equal("El campo localRecojoLongitud es obligatorio.", "Otro");
+    }
+
+    [Theory]
+    [InlineData("""{"errors":[]}""")]
+    [InlineData("""{"data":[]}""")]
+    [InlineData("""{"isSuccess":"true"}""")]
+    [InlineData("""{"isSuccess":null}""")]
+    [InlineData("""{"resultado":true,"numero":"ORT0000001","errores":[]}""")]
+    [InlineData("""{"errors":["falta algo"]}""")]
+    public void Un_200_sin_isSuccess_queda_sin_clasificar(string body)
+    {
+        var reply = Read(200, body);
+
+        reply.Kind.Should().Be(ReplyKind.Unclassified, "ante la duda, falla técnica (D-038): el sobre antiguo con «resultado» ya no es éxito");
+        reply.Code.Should().Be("lgw.unclassified");
+    }
+
+    [Fact]
+    public void El_400_real_con_errors_e_isSuccess_falso_es_rechazo_de_negocio_con_sus_mensajes()
+    {
+        var reply = Read(400, """{"errors":["El campo presupuestoMonedaAbreviatura es obligatorio."],"isSuccess":false}""");
+
+        reply.Kind.Should().Be(ReplyKind.Business);
+        reply.Messages.Should().Equal("El campo presupuestoMonedaAbreviatura es obligatorio.");
+    }
+
+    [Fact]
     public void Los_errores_pueden_ser_textos_u_objetos_y_el_motivo_los_une()
     {
-        var reply = Read(400, """{"errores":["uno",{"descripcion":"dos"},{"error":"tres"},{"otro":1},7]}""");
+        var reply = Read(400, """{"errors":["uno",{"descripcion":"dos"},{"error":"tres"},{"otro":1},7],"isSuccess":false}""");
 
         reply.Messages.Should().Equal("uno", "dos", "tres");
         reply.Reason.Should().Be("uno; dos; tres");
@@ -79,7 +116,7 @@ public sealed class ReplyReaderTest
     [InlineData("Unauthorized")]
     public void Un_texto_de_sesion_invalida_en_una_respuesta_de_negocio_se_trata_como_autenticacion(string message)
     {
-        var reply = Read(200, JsonSerializer.Serialize(new { resultado = false, errores = new[] { message } }));
+        var reply = Read(200, JsonSerializer.Serialize(new { errors = new[] { message }, isSuccess = false }));
 
         reply.Kind.Should().Be(ReplyKind.Authentication);
         reply.Code.Should().Be("lgw.auth.expired");
@@ -88,7 +125,7 @@ public sealed class ReplyReaderTest
     [Fact]
     public void Un_texto_de_indisponibilidad_se_trata_como_falla_tecnica()
     {
-        Read(400, """{"errores":["Servicio no disponible, intente más tarde"]}""").Kind.Should().Be(ReplyKind.Transient);
+        Read(400, """{"errors":["Servicio no disponible, intente más tarde"],"isSuccess":false}""").Kind.Should().Be(ReplyKind.Transient);
     }
 
     [Fact]
@@ -96,7 +133,7 @@ public sealed class ReplyReaderTest
     {
         var rules = new[] { new ErrorRule("planificad", ReplyKind.Business, "lgw.ort06.already_planned") };
 
-        var reply = Read(400, """{"errores":["La orden ya está planificada. No autorizado."]}""", rules);
+        var reply = Read(400, """{"errors":["La orden ya está planificada. No autorizado."],"isSuccess":false}""", rules);
 
         reply.Kind.Should().Be(ReplyKind.Business);
         reply.Code.Should().Be("lgw.ort06.already_planned");
@@ -108,7 +145,7 @@ public sealed class ReplyReaderTest
         Read(400, string.Empty).Reason.Should().Be("LOGAWARE respondió HTTP 400.");
         var longMessage = new string('x', 2000);
 
-        Read(400, JsonSerializer.Serialize(new { errores = new[] { longMessage } })).Reason.Length.Should().Be(LogawareReply.MaxReasonLength);
+        Read(400, JsonSerializer.Serialize(new { errors = new[] { longMessage }, isSuccess = false })).Reason.Length.Should().Be(LogawareReply.MaxReasonLength);
     }
 
     [Fact]

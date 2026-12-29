@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using Unimar.Xms.Application.Adapters;
 using Unimar.Xms.Application.Correlation;
 using Unimar.Xms.Application.Observability;
 using Unimar.Xms.Application.Pipeline;
@@ -9,16 +10,17 @@ namespace Unimar.Xms.Application.Orders;
 
 /// <summary>
 /// Fase 3, «registrar el resultado» (D-027): en UNA transacción corta marca el inbox y registra el desenlace (correlación y
-/// outbox); las tres cosas se confirman juntas o ninguna. Si otra entrega del mismo mensaje ya lo resolvió, no hace nada.
+/// outbox); las tres cosas se confirman juntas o ninguna. Si otra entrega del mismo mensaje ya lo resolvió, no hace nada. El desenlace
+/// confirmado deja su línea de negocio (CA-XMS-022), una sola vez aunque la llamada se haya repetido.
 /// </summary>
-public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecorder recorder)
+public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecorder recorder, ILogger<OrderCompletion> logger)
 {
     /// <summary>Marca el inbox, aplica el desenlace, deja el resultado en el outbox y confirma.</summary>
     public async Task CompleteAsync(OrderRequest request, IOrderOutcome outcome, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(outcome);
-        var recorded = false;
+        OrderCorrelation? recorded = null;
         var started = Stopwatch.GetTimestamp();
         try
         {
@@ -30,15 +32,36 @@ public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecord
             XmsTelemetry.RecordPhase(request.Adapter, "close", started);
         }
 
-        if (recorded)
+        if (recorded is not null)
         {
             var tags = new List<KeyValuePair<string, object?>>(AdapterAttributes.Tags(request.Adapter))
             {
                 new("xms.outcome", outcome.Label),
             };
             XmsTelemetry.OrdersProcessed.Add(1, [.. tags]);
+            OrderMovementLog.Write(logger, OrderMovements.Completed(request, outcome));
+            if (outcome is OrderAccepted && recorded.OrtNumber is null)
+            {
+                NoteMissingNumber(request);
+            }
         }
     }
+
+    // CA-XMS-016: una orden aceptada de la que XMS no conoce ningún número. Si solo falta en la respuesta a un reenvío y la correlación ya lo
+    // tenía de una versión anterior, no es una anomalía: el tercero actualizó la misma orden y su número no cambia.
+    private void NoteMissingNumber(OrderRequest request)
+    {
+        XmsTelemetry.AcceptedWithoutNumber.Add(1, AdapterAttributes.Tags(request.Adapter));
+        logger.LogWarning(
+            "{Provider} aceptó la orden {OrderId} sin número de ORT y XMS no conoce ninguno: se publicó con ORT nula; soporte debe completarlo.",
+            AdapterCatalog.ProviderNameOf(request.Adapter), request.Receipt.OrderId);
+    }
+
+    /// <summary>
+    /// Un intento sin desenlace por un fallo técnico: deja la línea con la etapa y el tipo de fallo. No hay nada que confirmar; el consumo
+    /// reintenta o manda la entrega a la cola de errores, que deja su propia línea.
+    /// </summary>
+    public void NoteFailure(OrderRequest request, Exception error) => OrderMovementLog.Write(logger, OrderMovements.Failed(request, error));
 }
 
 /// <summary>
@@ -48,14 +71,14 @@ public sealed class OrderCompletion(IShortTransaction transaction, OutcomeRecord
 /// </summary>
 public sealed class OutcomeRecorder(ICorrelationStore store, IResultPublisher publisher, TimeProvider time)
 {
-    /// <summary>Anota y deja para publicar; <c>false</c> si la versión ya no estaba en curso.</summary>
-    public async Task<bool> RecordAsync(OrderRequest request, IOrderOutcome outcome, CancellationToken cancellationToken)
+    /// <summary>Anota y deja para publicar; devuelve la correlación ya anotada, o <c>null</c> si la versión ya no estaba en curso.</summary>
+    public async Task<OrderCorrelation?> RecordAsync(OrderRequest request, IOrderOutcome outcome, CancellationToken cancellationToken)
     {
         var receipt = request.Receipt;
         var correlation = await store.FindAsync(receipt.Adapter, receipt.OrderId, cancellationToken).ConfigureAwait(false);
         if (correlation is null || !correlation.AwaitsResultOf(receipt.Version))
         {
-            return false;
+            return null;
         }
 
         var now = time.GetUtcNow();
@@ -64,7 +87,7 @@ public sealed class OutcomeRecorder(ICorrelationStore store, IResultPublisher pu
             ?? throw new InvalidOperationException("La solicitud no trae el envío de SIL: sin él no hay acuse (ADR-0304 D2).");
         publisher.Stage(TmsOrderAcknowledgementFactory.From(dispatch, outcome, now), new AcknowledgementTrace(receipt.Adapter, receipt.TransactionId));
         await store.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return true;
+        return correlation;
     }
 
     private static void Apply(OrderCorrelation correlation, IOrderOutcome outcome, DateTimeOffset now)
@@ -103,7 +126,18 @@ public sealed class OrderProcessor(OrderIntake intake, OrderPipeline pipeline, O
             return;
         }
 
-        var outcome = await pipeline.RunAsync(request, cancellationToken).ConfigureAwait(false);
+        IOrderOutcome outcome;
+        try
+        {
+            outcome = await pipeline.RunAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // Un apagado no es un fallo de la orden; lo demás deja su línea de fallo y sigue su camino (reintento o cola de errores).
+            completion.NoteFailure(request, error);
+            throw;
+        }
+
         await completion.CompleteAsync(request, outcome, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -100,6 +100,29 @@ public sealed class OrderContractsTest
         photo.GetProperty("dispatch").GetProperty("targetSystem").GetProperty("code").GetString().Should().Be("ECO_TEST");
     }
 
+    [Fact]
+    public void El_correo_de_quien_transfiere_llega_a_la_solicitud_y_queda_fuera_de_la_foto_que_se_guarda()
+    {
+        var message = SentMessages.Sent(new() { SenderEmail = "\"maria.quispe@unimar.example\"" });
+
+        var request = OrderRequestFactory.Create(message, Context).Value;
+
+        request.SenderEmail.Should().Be("maria.quispe@unimar.example");
+        request.Data!.Value.GetRawText().Should().NotContain("maria.quispe").And.NotContain("senderEmail");
+        request.Data!.Value.GetProperty("dispatch").GetProperty("sequence").GetInt32().Should().Be(1, "lo demás del envío sigue en la foto");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    public void Un_evento_sin_el_correo_de_quien_transfiere_se_sigue_leyendo(string? json)
+    {
+        var request = OrderRequestFactory.Create(SentMessages.Sent(new() { SenderEmail = json }), Context);
+
+        request.IsSuccess.Should().BeTrue();
+        request.Value.SenderEmail.Should().BeNull();
+    }
+
     private static DispatchReference Dispatch => Samples.Request().Dispatch!;
 
     [Fact]

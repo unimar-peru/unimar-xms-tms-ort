@@ -65,6 +65,23 @@ public sealed class EstimadosAcotadosTest
         ValidatorWith(25_000m, 76.3m).ValidateModel(order).IsSuccess.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(399_999, true)]
+    [InlineData(400_000, false)]    // 10.000.000.000 kg: justo por encima
+    public void El_peso_de_los_vacios_se_acota_igual_aunque_el_peso_venga_declarado(int quantity, bool accepted)
+    {
+        var validator = new Ort06Validator(Samples.Options(o => o.ContainerSpecs["EST"] = new ContainerSpec { NominalVolumeM3 = 0.01m, EmptyWeightKg = 25_000m }));
+        var order = Samples.Request(Samples.Mutate(d => d["contenedores"] = new JsonArray(new JsonObject { ["tipoIso"] = "EST", ["cantidad"] = quantity, ["pesoKg"] = 1 })));
+
+        var result = validator.ValidateModel(order);
+
+        result.IsSuccess.Should().Be(accepted);
+        if (!accepted)
+        {
+            result.Error.Flatten().Should().ContainSingle(e => e.Code == "ort06.cargo.weight.invalid" && e.Field == "contenedores[1]");
+        }
+    }
+
     [Fact]
     public void Una_cantidad_invalida_solo_reporta_la_cantidad_y_no_el_producto()
     {

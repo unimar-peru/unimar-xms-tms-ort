@@ -8,19 +8,20 @@ namespace Unimar.Xms.Application.Orders;
 
 /// <summary>
 /// Fase 1, «reservar» (D-027): en UNA transacción corta abre o actualiza la correlación de la orden y aplica la guardia de versión
-/// (RF-XMS-002, RF-XMS-014). La versión queda «en curso» y confirmada antes de llamar al tercero.
+/// (RF-XMS-002, RF-XMS-014). La versión queda «en curso» y confirmada antes de llamar al tercero. Confirmada la transacción, deja la
+/// línea de negocio: recibida o descartada (CA-XMS-022).
 /// </summary>
-public sealed class OrderIntake(IShortTransaction transaction, OrderReservation reservation)
+public sealed class OrderIntake(IShortTransaction transaction, OrderReservation reservation, ILogger<OrderIntake> logger)
 {
     /// <summary>Reserva la versión. <c>true</c> si hay que procesarla; <c>false</c> si se descartó por vieja o por orden anulada.</summary>
     public async Task<bool> ReserveAsync(OrderRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var proceed = false;
+        var verdict = VersionVerdict.Newer;
         var started = Stopwatch.GetTimestamp();
         try
         {
-            await transaction.RunAsync(async ct => proceed = await reservation.ApplyAsync(request, ct).ConfigureAwait(false), cancellationToken)
+            await transaction.RunAsync(async ct => verdict = await reservation.DecideAsync(request, ct).ConfigureAwait(false), cancellationToken)
                 .ConfigureAwait(false);
         }
         finally
@@ -28,6 +29,8 @@ public sealed class OrderIntake(IShortTransaction transaction, OrderReservation 
             XmsTelemetry.RecordPhase(request.Adapter, "reserve", started);
         }
 
+        var proceed = OrderReservation.Proceeds(verdict);
+        OrderMovementLog.Write(logger, proceed ? OrderMovements.Received(request, verdict) : OrderMovements.Discarded(request, verdict));
         return proceed;
     }
 }
@@ -40,8 +43,17 @@ public sealed class OrderIntake(IShortTransaction transaction, OrderReservation 
 public sealed class OrderReservation(ReservationStores stores, TimeProvider time, ILogger<OrderReservation> logger)
 {
     /// <summary>Aplica la guardia y guarda; <c>false</c> si la versión se descarta por vieja o porque la orden ya fue anulada.</summary>
-    public async Task<bool> ApplyAsync(OrderRequest request, CancellationToken cancellationToken)
+    public async Task<bool> ApplyAsync(OrderRequest request, CancellationToken cancellationToken) =>
+        Proceeds(await DecideAsync(request, cancellationToken).ConfigureAwait(false));
+
+    /// <summary>Si con el veredicto de la guardia la versión se procesa: nueva o retomada.</summary>
+    public static bool Proceeds(VersionVerdict verdict) => verdict is VersionVerdict.Newer or VersionVerdict.Resume;
+
+    /// <summary>Aplica la guardia y guarda; devuelve su veredicto (una orden que no existía es <see cref="VersionVerdict.Newer"/>).</summary>
+    public async Task<VersionVerdict> DecideAsync(OrderRequest request, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        var verdict = VersionVerdict.Newer;
         var receipt = request.Receipt;
         var now = time.GetUtcNow();
         var store = stores.Correlations;
@@ -52,14 +64,14 @@ public sealed class OrderReservation(ReservationStores stores, TimeProvider time
         }
         else
         {
-            var verdict = existing.Receive(receipt, now);
+            verdict = existing.Receive(receipt, now);
             if (verdict == VersionVerdict.Stale)
             {
                 XmsTelemetry.OrdersDiscarded.Add(1, DiscardTags(receipt, "stale"));
                 logger.LogInformation(
                     "Se descarta la versión {Version} de la orden {OrderId}: ya se aplicó la {Applied}.",
                     receipt.Version, receipt.OrderId, existing.LastVersion);
-                return false;
+                return verdict;
             }
 
             if (verdict == VersionVerdict.Cancelled)
@@ -70,7 +82,7 @@ public sealed class OrderReservation(ReservationStores stores, TimeProvider time
                     "Se descarta la versión {Version} de la orden {OrderId} (transacción {TransactionId}): la orden ya fue anulada "
                     + "en el tercero (ORT {OrtNumber}) y no se reenvía.",
                     receipt.Version, receipt.OrderId, receipt.TransactionId, existing.OrtNumber);
-                return false;
+                return verdict;
             }
 
             if (verdict == VersionVerdict.Resume)
@@ -83,7 +95,7 @@ public sealed class OrderReservation(ReservationStores stores, TimeProvider time
 
         await RememberDispatchAsync(request, now, cancellationToken).ConfigureAwait(false);
         await store.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return true;
+        return verdict;
     }
 
     private static KeyValuePair<string, object?>[] DiscardTags(OrderReceipt receipt, string reason) =>

@@ -205,9 +205,15 @@ public class BrokerEnvironment : IAsyncLifetime
     {
         ArgumentNullException.ThrowIfNull(sil);
         Remember(sil);
-        var (id, message) = Build(sil);
+        return await PublishAsync(ServiceOrderSentContract.Topic, sil);
+    }
+
+    /// <summary>Publica un evento en otro topic, como el estado de una empresa de MDM.</summary>
+    public async Task<Guid> PublishAsync(string topic, SilEvent source)
+    {
+        var (id, message) = Build(source);
         using var producer = NewProducer();
-        await producer.ProduceAsync(ServiceOrderSentContract.Topic, message);
+        await producer.ProduceAsync(topic, message);
         return id;
     }
 

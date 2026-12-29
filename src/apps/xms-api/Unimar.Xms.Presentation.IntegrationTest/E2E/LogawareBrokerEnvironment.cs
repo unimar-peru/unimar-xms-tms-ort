@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Unimar.Xms.Application.Homologation;
 using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Infrastructure.Messaging;
 using Unimar.Xms.Presentation.IntegrationTest.Arquitectura;
@@ -15,10 +16,20 @@ namespace Unimar.Xms.Presentation.IntegrationTest.E2E;
 /// <param name="Burst">Ráfaga del cubo de fichas.</param>
 /// <param name="MaxWait">Tope de espera de una llamada por su turno.</param>
 /// <param name="HandlerTimeout">Plazo del manejador del bloque de mensajería: debe cubrir <paramref name="MaxWait"/> + plazo HTTP + margen.</param>
-public sealed record LogawareLimits(double PermitsPerSecond, int Burst, TimeSpan MaxWait, TimeSpan HandlerTimeout);
+public sealed record LogawareLimits(double PermitsPerSecond, int Burst, TimeSpan MaxWait, TimeSpan HandlerTimeout)
+{
+    /// <summary>Tope de la orden (D-035); sin indicarlo, el plazo del manejador menos 15 s.</summary>
+    public TimeSpan? OrderTimeout { get; init; }
+
+    /// <summary>El cupo por ventana. Por omisión no estorba: las pruebas de ráfaga hacen más de 60 llamadas.</summary>
+    public (int Limit, TimeSpan Window) Quota { get; init; } = (100_000, TimeSpan.FromHours(1));
+
+    /// <summary><c>max.poll.interval.ms</c> del consumidor.</summary>
+    public TimeSpan MaxPollInterval { get; init; } = TimeSpan.FromMinutes(10);
+}
 
 /// <summary>El host de XMS con <c>LGW-ORT-06</c> encendido contra el simulador de LOGAWARE, con esperas y circuito cortos.</summary>
-public sealed class LogawareHostFactory(string bootstrapServers, string connectionString, string simulatorUrl, LogawareLimits? limits = null) : XmsHostFactory(bootstrapServers, connectionString)
+public sealed class LogawareHostFactory(string bootstrapServers, string connectionString, RunningSimulator simulator, LogawareLimits? limits = null) : XmsHostFactory(bootstrapServers, connectionString)
 {
     public const int RateLimitPerSecond = 10;
     public const int RateLimitBurst = 3;
@@ -31,7 +42,9 @@ public sealed class LogawareHostFactory(string bootstrapServers, string connecti
     protected override IReadOnlyDictionary<string, string> AdapterSettings() => new Dictionary<string, string>
     {
         ["Xms:Adapters:LGW-ORT-06:Enabled"] = "true",
-        ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = simulatorUrl,
+        // Como en LOGAWARE: las APIs bajo /test-api y LO-01 en su propia URL.
+        ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = simulator.ApiBaseUrl,
+        ["Xms:Adapters:LGW-ORT-06:LoginUrl"] = simulator.LoginUrl,
         ["Xms:Adapters:LGW-ORT-06:CallTimeout"] = "00:00:05",
         // El breaker mide llamadas HTTP reales: sesión, CLI-01 y PRO-01 sin caché (PRO-01 solo si la orden trae transportista) y ORT-06. Con 4 de muestra mínima, un solo 5xx no abre el
         // circuito (la orden que se recupera sigue acertando) y tres intentos fallidos seguidos sí.
@@ -48,10 +61,14 @@ public sealed class LogawareHostFactory(string bootstrapServers, string connecti
         ["Xms:Adapters:LGW-ORT-06:RateLimit:Burst"] = _limits.Burst.ToString(System.Globalization.CultureInfo.InvariantCulture),
         ["Xms:Adapters:LGW-ORT-06:RateLimit:MaxWait"] = _limits.MaxWait.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
         ["Xms:Adapters:LGW-ORT-06:RateLimit:DefaultPause"] = "00:00:02",
+        ["Xms:Adapters:LGW-ORT-06:Quota:Limit"] = _limits.Quota.Limit.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ["Xms:Adapters:LGW-ORT-06:Quota:Window"] = _limits.Quota.Window.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
+        ["Xms:Adapters:LGW-ORT-06:Quota:PauseWithoutRetryAfter"] = "00:00:02",
+        ["Messaging:Kafka:MaxPollInterval"] = _limits.MaxPollInterval.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
         // D-034: el plazo del manejador es explícito y mayor que MaxWait + CallTimeout + margen (el arranque lo exige).
         ["Messaging:Kafka:HandlerTimeout"] = _limits.HandlerTimeout.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
         // D-035: el tope de la orden (90 s por omisión) haría exigir un manejador de más de 100 s; se fija por debajo del manejador menos el margen.
-        ["Xms:Adapters:LGW-ORT-06:OrderTimeout"] = (_limits.HandlerTimeout - TimeSpan.FromSeconds(15)).ToString("c", System.Globalization.CultureInfo.InvariantCulture),
+        ["Xms:Adapters:LGW-ORT-06:OrderTimeout"] = (_limits.OrderTimeout ?? _limits.HandlerTimeout - TimeSpan.FromSeconds(15)).ToString("c", System.Globalization.CultureInfo.InvariantCulture),
     };
 }
 
@@ -65,6 +82,7 @@ public class LogawareBrokerEnvironment : BrokerEnvironment
     public const string LogawareDeadLetterTopic = "dlq.xms-lgw-ort-06";
     public const string UserVariable = "XMS_LGW_USER";
     public const string PasswordVariable = "XMS_LGW_PASSWORD";
+    public const string CompanyVariable = "XMS_LGW_COMPANY";
 
     private readonly ConcurrentDictionary<string, int> _openTransactionsWhenCalled = new(StringComparer.Ordinal);
 
@@ -91,14 +109,17 @@ public class LogawareBrokerEnvironment : BrokerEnvironment
         _openTransactionsWhenCalled[erpCodigo] = open;
     }
 
-    protected override string[] TopicsToCreate => [ServiceOrderSentContract.Topic, TmsOrderAcknowledgementContract.Topic, LogawareDeadLetterTopic];
+    protected override string[] TopicsToCreate => [ServiceOrderSentContract.Topic, TmsOrderAcknowledgementContract.Topic, LogawareDeadLetterTopic, MdmPartyStateContract.Topic, "dlq." + MdmPartyStateContract.ConsumerGroup];
 
     public override async ValueTask InitializeAsync()
     {
+        // El simulador responde con la forma real (ortNumero en la raíz): el acuse lo lleva y las pruebas lo comparan; la aceptación sin
+        // número la ejerce el escenario NONUM.
         Simulator = await RunningSimulator.StartAsync(new SimulatorOptions { LateDelay = TimeSpan.FromMilliseconds(200), RetryAfter = TimeSpan.FromSeconds(2), OnOrderReceived = SampleOpenTransactionsAsync });
         // Las credenciales llegan por referencia (env:), como en producción; el simulador solo acepta estas, de prueba.
         Environment.SetEnvironmentVariable(UserVariable, "simulador");
         Environment.SetEnvironmentVariable(PasswordVariable, "simulador");
+        Environment.SetEnvironmentVariable(CompanyVariable, "UNITST");
         await base.InitializeAsync();
     }
 
@@ -108,7 +129,7 @@ public class LogawareBrokerEnvironment : BrokerEnvironment
         await Simulator.DisposeAsync();
     }
 
-    protected override XmsHostFactory CreateHost() => new LogawareHostFactory(BootstrapServers, ConnectionString, Simulator.BaseUrl);
+    protected override XmsHostFactory CreateHost() => new LogawareHostFactory(BootstrapServers, ConnectionString, Simulator);
 
     protected override async Task SeedAsync()
     {
@@ -132,7 +153,7 @@ public sealed class LogawareWaitExhaustedBrokerEnvironment : LogawareBrokerEnvir
 {
     public static readonly LogawareLimits Limits = new(PermitsPerSecond: 2, Burst: 1, MaxWait: TimeSpan.FromMilliseconds(300), HandlerTimeout: TimeSpan.FromSeconds(20));
 
-    protected override XmsHostFactory CreateHost() => new LogawareHostFactory(BootstrapServers, ConnectionString, Simulator.BaseUrl, Limits);
+    protected override XmsHostFactory CreateHost() => new LogawareHostFactory(BootstrapServers, ConnectionString, Simulator, Limits);
 }
 
 // Sin paralelismo: esta colección agota a propósito la espera del limitador y el Meter de XmsTelemetry es estático y compartido por todos los
@@ -141,6 +162,45 @@ public sealed class LogawareWaitExhaustedBrokerEnvironment : LogawareBrokerEnvir
 public sealed class LogawareWaitExhaustedBrokerCollection : ICollectionFixture<LogawareWaitExhaustedBrokerEnvironment>
 {
     public const string Name = "LogawareWaitExhaustedBroker";
+}
+
+/// <summary>El mismo entorno con la base como nace en QA, UAT o PRODUCCIÓN: recién migrada y solo con la homologación oficial, sin semillas de prueba.</summary>
+public sealed class LogawareOfficialSeedBrokerEnvironment : LogawareBrokerEnvironment
+{
+    protected override async Task SeedAsync()
+    {
+        var script = Path.Combine(SolutionLayout.RootDirectory(), "Unimar.Xms.Migrator", "Seed", "lgw-ort06-homologacion-oficial.sql");
+        await using var db = CreateContext();
+        await db.Database.ExecuteSqlRawAsync(await File.ReadAllTextAsync(script));
+    }
+}
+
+[CollectionDefinition(Name)]
+public sealed class LogawareOfficialSeedBrokerCollection : ICollectionFixture<LogawareOfficialSeedBrokerEnvironment>
+{
+    public const string Name = "LogawareOfficialSeedBroker";
+}
+
+/// <summary>
+/// El mismo entorno con un cupo de 6 llamadas cada 50 s (56 con la espera del limitador y el plazo HTTP) y un <c>max.poll.interval.ms</c> de 49 s,
+/// menor que la espera: si el consumidor dejara de sondear mientras espera cupo, el bróker lo expulsaría. Colección aparte: es otro host.
+/// </summary>
+public sealed class LogawareQuotaBrokerEnvironment : LogawareBrokerEnvironment
+{
+    public static readonly LogawareLimits Limits = new(PermitsPerSecond: 10, Burst: 5, MaxWait: TimeSpan.FromSeconds(1), HandlerTimeout: TimeSpan.FromSeconds(12))
+    {
+        OrderTimeout = TimeSpan.FromSeconds(1.9),
+        Quota = (6, TimeSpan.FromSeconds(50)),
+        MaxPollInterval = TimeSpan.FromSeconds(49),
+    };
+
+    protected override XmsHostFactory CreateHost() => new LogawareHostFactory(BootstrapServers, ConnectionString, Simulator, Limits);
+}
+
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class LogawareQuotaBrokerCollection : ICollectionFixture<LogawareQuotaBrokerEnvironment>
+{
+    public const string Name = "LogawareQuotaBroker";
 }
 
 /// <summary>
@@ -162,7 +222,7 @@ public static class LogawareSeeds
               "expediente": "exp-2026-0001",
               "booking": "bkg 123456",
               "cliente": { "codigo": "CLI-0001", "ruc": "20100412447", "contacto": { "nombre": "Juan Perez", "correo": "jperez@cliente.pe", "celular": "999-123-456" } },
-              "tipoCarga": "REFRIGERADA", "categoriaCarga": "AGRO", "tipoServicio": "EXPO", "centroCosto": "CALLAO",
+              "tipoCarga": "PALTA-HASS", "tipoCargaNombre": "Palta Hass", "categoriaCarga": "AGRO", "categoriaCargaNombre": "Agro", "tipoServicio": "EXPO", "centroCosto": "CALLAO",
               "prioridad": "media", "valorReferencial": 150000.5, "refrigerada": true,
               "contenedores": [ { "tipoIso": "40RH", "cantidad": 2, "pesoKg": 52000.5 }, { "tipoIso": "20GP", "cantidad": 1, "pesoKg": 21000 } ],
               "ubicaciones": { "depositoTemporal": "DEP-CALLAO-01", "planta": "PLA-AGRO-01", "terminal": "TER-APM-01" },
@@ -182,14 +242,18 @@ public static class LogawareSeeds
     }
 
     /// <summary>Una versión de la orden con sus datos; sin datos, la orden de ejemplo.</summary>
-    public sealed record OrderVersion(long Number, JsonObject? Payload = null);
+    public sealed record OrderVersion(long Number, JsonObject? Payload = null)
+    {
+        /// <summary>El correo de quien transfiere; nulo, el evento no lo trae.</summary>
+        public string? SenderEmail { get; init; } = SilPhoto.SenderEmail;
+    }
 
     public static SilEvent Issued(string order, string erp, long version) => Issued(order, erp, new OrderVersion(version));
 
     public static SilEvent Issued(string order, string erp, OrderVersion version) =>
         new(ServiceOrderSentContract.EventType, SilPhoto.JobId(order), SilPhoto.Json(SilPhoto.Build(new SilPhotoSpec
         {
-            OrderId = order, Erp = erp, RequestVersion = version.Number, Order = version.Payload ?? Data(),
+            OrderId = order, Erp = erp, RequestVersion = version.Number, Order = version.Payload ?? Data(), SenderEmail = version.SenderEmail,
         })))
         {
             Order = order,

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Unimar.Shells.Net.Messaging;
 
 namespace Unimar.Xms.Application.Orders;
@@ -50,15 +51,24 @@ public sealed record ServiceOrderSent : IIntegrationEvent
     /// <summary>El envío: número dentro de la orden, sistema destino y envío al que sustituye. Sin él, el mensaje no es de nadie.</summary>
     public ServiceOrderDispatch? Dispatch { get; init; }
 
-    /// <summary>La foto completa como la ve el adaptador (camelCase, la forma del AsyncAPI de SIL).</summary>
-    public JsonElement Photo() => JsonSerializer.SerializeToElement(this, IntegrationMessageRegistry.SerializerOptions);
+    /// <summary>
+    /// La foto como la ve el adaptador (camelCase, la forma del AsyncAPI de SIL), sin el correo de quien transfirió: la foto se guarda con el
+    /// envío para poder anularlo, y ese dato personal no hace falta para eso.
+    /// </summary>
+    public JsonElement Photo() => JsonSerializer.SerializeToElement(
+        this with { Dispatch = Dispatch is null ? null : Dispatch with { SenderEmail = null } }, IntegrationMessageRegistry.SerializerOptions);
 }
 
 /// <summary>El envío de la orden (AsyncAPI 0.8.0 de SIL, <c>dispatch</c>).</summary>
 /// <param name="Sequence">Número del envío dentro de la orden: 1, 2, 3…</param>
 /// <param name="TargetSystem">Sistema destino del registro de sistemas de MDM.</param>
 /// <param name="ReplacesDispatchId">Envío al que sustituye un reintento; nulo en el primero.</param>
-public sealed record ServiceOrderDispatch(int Sequence, DispatchTargetSystem? TargetSystem, Guid? ReplacesDispatchId);
+public sealed record ServiceOrderDispatch(int Sequence, DispatchTargetSystem? TargetSystem, Guid? ReplacesDispatchId)
+{
+    /// <summary>Correo registrado del usuario que transfirió la orden en SIL; opcional. Es un dato personal: no entra en la foto.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SenderEmail { get; init; }
+}
 
 /// <summary>El sistema destino por su código y su id en el registro de sistemas de MDM.</summary>
 /// <param name="Code">Código (<c>LOGAWARE_TMS</c>).</param>

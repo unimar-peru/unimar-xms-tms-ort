@@ -15,7 +15,7 @@
 #   ANULADA       v1; el E2E la anula después por HTTP (D-058)      accepted y luego cancelled; la orden queda anulada («C»)
 #   RECHAZO       escenario REJECT                                  rechazada con los errores de LOGAWARE, sin reintento
 #   PLANIFICADA   alta v1 y cambio v2 sobre orden planificada       v1 aceptada, v2 rechazada (lgw.ort06.already_planned)
-#   SINNUMERO     escenario NONUM                                   aceptada sin n.° de ORT y alerta
+#   SINNUMERO     escenario NONUM                                   aceptada con ORT nula (respuesta documentada de ORT-06)
 #   UNAVEZ        escenario 500ONCE                                 falla técnica una vez y se recupera: aceptada
 #   LIMITE        escenario 429 (Retry-After de 1 s)                 429 una vez: el limitador pausa y la orden se acepta tras la pausa
 #   CAIDO         escenario 500                                     circuit breaker, acuse failed y DLQ por infraestructura
@@ -27,18 +27,19 @@
 #   RUCMALO       cliente CLI-RUCMALO, mapeado a un RUC inválido     rechazada ort06.customer.ruc.invalid (homologación), sin llamada
 #   RUCNOEXISTE   cliente CLI-NOLGW, mapeado a un RUC que LOGAWARE   rechazada ort06.customer.not_found, sin ORT-06
 #                 no conoce (CLI-01)
-#   CLIENTEBAJA   cliente CLI-BAJA, con el mapeo dado de baja       rechazada ort06.homologation.missing (cliente), sin llamada
-#   SINMAPEO      cliente con un código SIL sin fila de mapeo       rechazada ort06.homologation.missing (cliente); el RUC de SIL no viaja
+#   CLIENTEBAJA   cliente CLI-BAJA, con el mapeo dado de baja       aceptada; la fila no cuenta y viaja su RUC de SIL (20104420282)
+#   SINMAPEO      cliente sin fila de mapeo y sin PE-RUC            rechazada ort06.homologation.missing (cliente), sin llamada
 #   SOLORUC       cliente sin código, con RUC de SIL 20601234565    aceptada; viaja el documento mapeado por RUC (20512345671)
 #   CONTRANSP     transport.carrier TRA-0001 (propuesta a SIL)       aceptada; transportistaDctoIdentidadNumero mapeado y comprobado en PRO-01
 #   TRANSPNOEXISTE transport.carrier TRA-NOLGW (PRO-01 no lo tiene) rechazada ort06.carrier.not_found, sin ORT-06
 #   SINEQUIV      sede (centro de costo) sin equivalencia           rechazada ort06.homologation.missing con el código
 #   LUGARBAJA     depósito dado de baja en la proyección de MDM     rechazada ort06.location.missing
-#   VALORLARGO    categoría cuyo nombre no cabe en LOGAWARE         rechazada ort06.contract.length
+#   VALORLARGO    categoría cuya equivalencia no cabe en LOGAWARE   rechazada ort06.contract.length
 #   SECA          carga seca sin transportista ni reefer            aceptada; sin aireAcondicionado, temperatura ni transportista (v0.2)
-#   BOOKINGLARGO  booking de más de 20 caracteres                   aceptada; carga[].dctoRef se omite (no cabe en STRING 20) y el booking
+#   BOOKINGLARGO  booking de más de 20 caracteres                   aceptada; cargas[].dctoRef se omite (no cabe en STRING 20) y el booking
 #                                                                   viaja completo en dctoReferenciaB
 #   IMPO          tipoOperacion IMPO (sin plantilla de tramos)      rechazada ort06.operation.unsupported, sin llamada (Factory, D-052)
+#   SINCORREO     dispatch sin senderEmail                          rechazada ort06.contact.mail.missing, sin llamada
 #   VENENO        cuerpo que no es JSON                             DLQ sin acuse (ilegible), sin bloquear la partición
 #   AJENO         ce_type ajeno                                     ignorado y confirmado
 #   FIN           v1 válida                                         testigo: su acuse cierra la tanda
@@ -67,10 +68,10 @@ erp() { printf 'SIM-%s-%s' "$1" "$(printf '%s%s' "$PREFIJO" "$2" | shasum | cut 
 # La foto de SIL (AsyncAPI 0.8.0): el mismo pedido que LogawareSeeds.Data() volcado por SilPhoto. Lo que SIL no trae (contacto, peso, volumen,
 # temperatura, retiro del vacío e ingreso a puerto) lo completan los valores por omisión del adaptador (D-056). __ORDEN__, __ERP__, __VERSION__ y
 # __EXPEDIENTE__ los pone `foto`.
-GRUPO_REEFER='{"position":1,"status":"CURRENT","containerCount":2,"containerSize":{"code":"40"},"containerType":{"code":"RH"},"productType":{"code":"AGRO"},"dangerousGoodsDivisionCodes":[]}'
-GRUPO_SECO='{"position":2,"status":"CURRENT","containerCount":1,"containerSize":{"code":"20"},"containerType":{"code":"GP"},"productType":{"code":"AGRO"},"dangerousGoodsDivisionCodes":[]}'
-PLANTILLA='{"schemaVersion":1,"occurredAt":"2026-11-24T10:42:10-05:00","job":{"id":"__EXPEDIENTE__","code":"exp-2026-0001","operationType":"EXPO","bookingNumber":"bkg 123456","site":{"code":"CALLAO","name":"Callao"},"customer":{"code":"CLI-0001","name":"Cliente","taxIdentifier":{"type":"PE-RUC","number":"20100412447","countryCode":"PE"}},"carrier":{"code":"LIN-1","name":"msc"},"vessel":{"name":"msc anna"},"voyage":{"number":"fx123a","portCalls":[]},"portOfLoading":{"code":"pecll"},"portInstitution":{"code":"TER-APM-01"},"portOfDischarge":{"code":"nlrtm"},"cutOff":"2026-12-02T22:00:00Z","sailing":"2026-12-04T05:00:00Z","containerGroups":[__GRUPOS__],"documents":[]},"sentRequest":{"code":"SOL-1","version":__VERSION__},"sentOrder":{"id":"__ORDEN__","code":"__ERP__","service":{"unitCode":"CONTENEDOR"},"transport":{"emptyContainerDepotAddress":{"code":"DEP-CALLAO-01"},"fillingPlace":{"code":"PLA-AGRO-01"},"fillingAt":"2026-12-01T18:00:00Z","observations":"Carga delicada"}},"dispatch":{"sequence":1,"targetSystem":{"code":"LOGAWARE_TMS","mdmReferenceId":"0193b500-7c2e-7a10-8b3c-4d5e6f708501"},"replacesDispatchId":null}}'
-GRUPO_SECO_GENERAL='{"position":1,"status":"CURRENT","containerCount":3,"containerSize":{"code":"20"},"containerType":{"code":"GP"},"productType":{"code":"GENERAL"},"dangerousGoodsDivisionCodes":[]}'
+GRUPO_REEFER='{"position":1,"status":"CURRENT","containerCount":2,"containerSize":{"code":"40"},"containerType":{"code":"RH"},"productType":{"code":"AGRO","name":"Agro"},"product":{"mdmReferenceId":"0193b200-7c2e-7a10-8b3c-4d5e6f708201","code":"PALTA-HASS","name":"Palta Hass"},"dangerousGoodsDivisionCodes":[]}'
+GRUPO_SECO='{"position":2,"status":"CURRENT","containerCount":1,"containerSize":{"code":"20"},"containerType":{"code":"GP"},"productType":{"code":"AGRO","name":"Agro"},"product":{"mdmReferenceId":"0193b200-7c2e-7a10-8b3c-4d5e6f708201","code":"PALTA-HASS","name":"Palta Hass"},"dangerousGoodsDivisionCodes":[]}'
+PLANTILLA='{"schemaVersion":1,"occurredAt":"2026-11-24T10:42:10-05:00","job":{"id":"__EXPEDIENTE__","code":"exp-2026-0001","operationType":"EXPO","bookingNumber":"bkg 123456","site":{"code":"CALLAO","name":"Callao"},"customer":{"code":"CLI-0001","name":"Cliente","taxIdentifier":{"type":"PE-RUC","number":"20100412447","countryCode":"PE"}},"carrier":{"code":"LIN-1","name":"msc"},"vessel":{"name":"msc anna"},"voyage":{"number":"fx123a","portCalls":[]},"portOfLoading":{"code":"pecll"},"portInstitution":{"code":"TER-APM-01"},"portOfDischarge":{"code":"nlrtm"},"cutOff":"2026-12-02T22:00:00Z","sailing":"2026-12-04T05:00:00Z","containerGroups":[__GRUPOS__],"documents":[]},"sentRequest":{"code":"SOL-1","version":__VERSION__},"sentOrder":{"id":"__ORDEN__","code":"__ERP__","service":{"unitCode":"CONTENEDOR"},"transport":{"emptyContainerDepotAddress":{"code":"DEP-CALLAO-01"},"fillingPlace":{"code":"PLA-AGRO-01"},"fillingAt":"2026-12-01T18:00:00Z","observations":"Carga delicada"}},"dispatch":{"sequence":1,"targetSystem":{"code":"LOGAWARE_TMS","mdmReferenceId":"0193b500-7c2e-7a10-8b3c-4d5e6f708501"},"replacesDispatchId":null,"senderEmail":"operador@unimar.example"}}'
+GRUPO_SECO_GENERAL='{"position":1,"status":"CURRENT","containerCount":3,"containerSize":{"code":"20"},"containerType":{"code":"GP"},"productType":{"code":"GENERAL","name":"General"},"product":{"mdmReferenceId":"0193b200-7c2e-7a10-8b3c-4d5e6f708202","code":"QUINUA","name":"Quinua"},"dangerousGoodsDivisionCodes":[]}'
 DATA="${PLANTILLA/__GRUPOS__/$GRUPO_REEFER,$GRUPO_SECO}"
 # Carga seca: un grupo de contenedores secos (no viajan aireAcondicionado ni temperatura) de categoría GENERAL.
 DATA_SECA="${PLANTILLA/__GRUPOS__/$GRUPO_SECO_GENERAL}"
@@ -79,6 +80,11 @@ CLIENTE_CON_CODIGO='"customer":{"code":"CLI-0001","name":"Cliente","taxIdentifie
 CLIENTE_SOLO_RUC='"customer":{"name":"Cliente","taxIdentifier":{"type":"PE-RUC","number":"20601234565"'
 TRANSPORTE='"transport":{'
 DATA_SOLO_RUC="${DATA/"$CLIENTE_CON_CODIGO"/$CLIENTE_SOLO_RUC}"
+# Sin fila vigente viaja el RUC de SIL (el simulador conoce 20104420282 y ninguna fila lo tiene); sin PE-RUC no hay documento que enviar.
+CLIENTE_DE_BAJA='"customer":{"code":"CLI-BAJA","name":"Cliente","taxIdentifier":{"type":"PE-RUC","number":"20104420282"'
+CLIENTE_SIN_PE_RUC='"customer":{"code":"CLI-DESCONOCIDO","name":"Cliente","taxIdentifier":{"type":"US-EIN","number":"123456789"'
+DATA_CLIENTE_DE_BAJA="${DATA/"$CLIENTE_CON_CODIGO"/$CLIENTE_DE_BAJA}"
+DATA_CLIENTE_SIN_PE_RUC="${DATA/"$CLIENTE_CON_CODIGO"/$CLIENTE_SIN_PE_RUC}"
 TRANSPORTISTA='"carrier":{"code":"TRA-0001","name":"Transportes","taxIdentifier":{"type":"PE-RUC","number":"20512345671","countryCode":"PE"}},'
 DATA_CON_TRANSPORTISTA="${DATA/"$TRANSPORTE"/$TRANSPORTE$TRANSPORTISTA}"
 DATA_TRANSPORTISTA_NOLGW="${DATA_CON_TRANSPORTISTA/TRA-0001/TRA-NOLGW}"
@@ -120,8 +126,8 @@ evento() {
   evento "$ENVIADA" "$PREFIJO-CANTIDAD0" 1 "$(erp ACC CANTIDAD0)" "${DATA/\"containerCount\":2/\"containerCount\":0}"
   evento "$ENVIADA" "$PREFIJO-RUCMALO" 1 "$(erp ACC RUCMALO)" "${DATA/CLI-0001/CLI-RUCMALO}"
   evento "$ENVIADA" "$PREFIJO-RUCNOEXISTE" 1 "$(erp ACC RUCNOEXISTE)" "${DATA/CLI-0001/CLI-NOLGW}"
-  evento "$ENVIADA" "$PREFIJO-CLIENTEBAJA" 1 "$(erp ACC CLIENTEBAJA)" "${DATA/CLI-0001/CLI-BAJA}"
-  evento "$ENVIADA" "$PREFIJO-SINMAPEO" 1 "$(erp ACC SINMAPEO)" "${DATA/CLI-0001/CLI-DESCONOCIDO}"
+  evento "$ENVIADA" "$PREFIJO-CLIENTEBAJA" 1 "$(erp ACC CLIENTEBAJA)" "$DATA_CLIENTE_DE_BAJA"
+  evento "$ENVIADA" "$PREFIJO-SINMAPEO" 1 "$(erp ACC SINMAPEO)" "$DATA_CLIENTE_SIN_PE_RUC"
   evento "$ENVIADA" "$PREFIJO-SOLORUC" 1 "$(erp ACC SOLORUC)" "$DATA_SOLO_RUC"
   evento "$ENVIADA" "$PREFIJO-CONTRANSP" 1 "$(erp ACC CONTRANSP)" "$DATA_CON_TRANSPORTISTA"
   evento "$ENVIADA" "$PREFIJO-TRANSPNOEXISTE" 1 "$(erp ACC TRANSPNOEXISTE)" "$DATA_TRANSPORTISTA_NOLGW"
@@ -131,6 +137,7 @@ evento() {
   evento "$ENVIADA" "$PREFIJO-SECA" 1 "$(erp ACC SECA)" "$DATA_SECA"
   evento "$ENVIADA" "$PREFIJO-BOOKINGLARGO" 1 "$(erp ACC BOOKINGLARGO)" "${DATA/bkg 123456/bkg 123456 con un booking de mas de veinte caracteres}"
   evento "$ENVIADA" "$PREFIJO-IMPO" 1 "$(erp ACC IMPO)" "${DATA/\"operationType\":\"EXPO\"/\"operationType\":\"IMPO\"}"
+  evento "$ENVIADA" "$PREFIJO-SINCORREO" 1 "$(erp ACC SINCORREO)" "${DATA/,\"senderEmail\":\"operador@unimar.example\"/}"
   evento "$ENVIADA" "$PREFIJO-VENENO" 1 "$(erp ACC VENENO)" "$DATA" "" "{esto no es json"
   evento "sil.job.otra-cosa" "$PREFIJO-AJENO" 1 "$(erp ACC AJENO)" "$DATA"
   # Los tres casos que fallan o se demoran van al final: el circuito abierto y la DLQ no deben demorar a los demás.

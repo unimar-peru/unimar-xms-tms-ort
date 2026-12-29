@@ -12,8 +12,9 @@ public sealed record CodeName(string Code, string Name);
 /// <param name="IsoType">Tipo y clase de contenedor (código ISO).</param>
 /// <param name="Quantity">Cantidad de contenedores.</param>
 /// <param name="WeightKg">Peso de la línea en kg.</param>
-/// <param name="VolumeM3">Volumen de la línea en m³.</param>
-public sealed record CargoLine(string IsoType, int Quantity, decimal WeightKg, decimal VolumeM3);
+/// <param name="VolumeM3">Volumen de la línea en m³; el mismo vacío que lleno.</param>
+/// <param name="EmptyWeightKg">Peso de la línea en kg con los contenedores vacíos; el mismo que lleno si no hay peso de vacío configurado.</param>
+public sealed record CargoLine(string IsoType, int Quantity, decimal WeightKg, decimal VolumeM3, decimal EmptyWeightKg);
 
 /// <summary>Una ventana horaria: inicio y fin como instantes.</summary>
 /// <param name="Start">Inicio.</param>
@@ -66,13 +67,13 @@ public sealed record HomologatedOrder
     /// <summary>Expediente normalizado.</summary>
     public string? Expedient { get; init; }
 
-    /// <summary>RUC del cliente tal como LOGAWARE lo tiene registrado: sale del mapeo de XMS, nunca del RUC de SIL (D-061).</summary>
+    /// <summary>RUC del cliente que viaja a LOGAWARE: el de su mapeo vigente en XMS o, sin él, el que envía SIL (D-061).</summary>
     public required string CustomerRuc { get; init; }
 
     /// <summary>La llave de SIL del cliente (código o RUC de SIL): va en los rechazos en lugar del documento (S-34).</summary>
     public required PartyKey CustomerKey { get; init; }
 
-    /// <summary>Contacto del cliente.</summary>
+    /// <summary>Contacto de la cabecera (<see cref="HeaderContact"/>).</summary>
     public Ort06Contact? Contact { get; init; }
 
     /// <summary>Tipo de carga en LOGAWARE.</summary>
@@ -123,6 +124,15 @@ public sealed record HomologatedOrder
     /// <summary>Observaciones.</summary>
     public string? Notes { get; init; }
 
+    /// <summary>Los datos adicionales que se envían, por su clave (<c>dato01</c>…): los configurados.</summary>
+    public IReadOnlyList<string> SentAdditionalData { get; init; } = Translation.AdditionalDataKeys.SentByDefault;
+
+    /// <summary>Código de la aduana del puerto de embarque, como texto (<c>046</c>); sale de la configuración, no de SIL.</summary>
+    public string? CustomsOffice { get; init; }
+
+    /// <summary>Código del régimen aduanero del tipo de operación; sale de la configuración, no de SIL.</summary>
+    public string? CustomsRegime { get; init; }
+
     /// <summary>Datos marítimos.</summary>
     public Ort06Maritime? Maritime { get; init; }
 
@@ -131,8 +141,8 @@ public sealed record HomologatedOrder
 }
 
 /// <summary>
-/// La anulación «C» homologada: la clave la pone la solicitud; aquí va el cliente ya mapeado (<c>clienteDctoIdentidadNumero</c> es
-/// obligatorio en ORT-06 y es el documento de LOGAWARE, D-061) y el motivo. Viaja como el <c>data</c> de la solicitud y no sale del
+/// La anulación «C» homologada: la clave la pone la solicitud; aquí va el cliente ya resuelto (<c>clienteDctoIdentidadNumero</c> es
+/// obligatorio en ORT-06 y sale de la misma regla que el alta, D-061) y el motivo. Viaja como el <c>data</c> de la solicitud y no sale del
 /// adaptador.
 /// </summary>
 public sealed record HomologatedCancellation
@@ -140,7 +150,7 @@ public sealed record HomologatedCancellation
     /// <summary>La llave de SIL del cliente (código o RUC de SIL).</summary>
     public required PartyKey CustomerKey { get; init; }
 
-    /// <summary>Documento del cliente tal como LOGAWARE lo tiene registrado (del mapeo de XMS).</summary>
+    /// <summary>Documento del cliente que viaja a LOGAWARE: el de su mapeo vigente en XMS o, sin él, el RUC de SIL.</summary>
     public required string CustomerDocument { get; init; }
 
     /// <summary>Motivo de la anulación, si lo hay.</summary>

@@ -4,8 +4,11 @@ namespace Unimar.Xms.Adapters.Lgw;
 
 /// <summary>
 /// Interpreta la respuesta HTTP de LOGAWARE: por código y, para refinar o decidir los casos ambiguos, por el texto de los
-/// errores contra el <see cref="LogawareErrorCatalog"/> (B-08). Un lector tolerante: solo lee <c>resultado</c>, <c>errores</c>
-/// y lo que el llamador pida del cuerpo.
+/// errores contra el <see cref="LogawareErrorCatalog"/> (B-08). El sobre real de las APIs (Swagger y prueba en vivo del
+/// 2026-12-18) es <c>{"errors": ["…"], "data": …, "isSuccess": true}</c>, y un 400 trae <c>{"errors": […], "isSuccess": false}</c>.
+/// Un 2xx es éxito solo si el cuerpo es un objeto con <c>isSuccess</c> verdadero; con <c>isSuccess</c> falso es un rechazo de
+/// negocio con sus <c>errors</c>; sin <c>isSuccess</c> queda sin clasificar («ante la duda, falla técnica», D-038). Un lector
+/// tolerante: solo lee <c>isSuccess</c>, <c>errors</c> y lo que el llamador pida del cuerpo.
 /// </summary>
 public sealed class LogawareReplyReader(LogawareErrorCatalog catalog)
 {
@@ -17,7 +20,7 @@ public sealed class LogawareReplyReader(LogawareErrorCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(raw);
         var (body, messages) = Parse(raw.Body);
-        var kind = raw.IsSuccess ? SuccessKind(body, messages) : StatusKind(raw.Status);
+        var kind = raw.IsSuccess ? SuccessKind(body) : StatusKind(raw.Status);
         if (kind is ReplyKind.Success)
         {
             return new LogawareReply(kind, raw.Status, string.Empty, [], body);
@@ -46,24 +49,22 @@ public sealed class LogawareReplyReader(LogawareErrorCatalog catalog)
 
     private static bool IsTransientStatus(int status) => status is 403 or 404 or 408 or 429 or >= 500;
 
-    private static ReplyKind SuccessKind(JsonElement? body, IReadOnlyList<string> messages)
+    private static ReplyKind SuccessKind(JsonElement? body)
     {
         if (body is not { ValueKind: JsonValueKind.Object } root)
         {
             return ReplyKind.Unclassified;
         }
 
-        var failed = messages.Count > 0 || (root.TryGetProperty("resultado", out var result) && IsFailure(result));
-        return failed ? ReplyKind.Business : ReplyKind.Success;
+        return root.TryGetProperty("isSuccess", out var outcome)
+            ? outcome.ValueKind switch
+            {
+                JsonValueKind.True => ReplyKind.Success,
+                JsonValueKind.False => ReplyKind.Business,
+                _ => ReplyKind.Unclassified,
+            }
+            : ReplyKind.Unclassified;
     }
-
-    private static bool IsFailure(JsonElement result) => result.ValueKind switch
-    {
-        JsonValueKind.False => true,
-        JsonValueKind.String => result.GetString() is { } text
-            && (text.Equals("error", StringComparison.OrdinalIgnoreCase) || text.Equals("false", StringComparison.OrdinalIgnoreCase)),
-        _ => false,
-    };
 
     private static (JsonElement? Body, IReadOnlyList<string> Messages) Parse(string text)
     {
@@ -87,7 +88,7 @@ public sealed class LogawareReplyReader(LogawareErrorCatalog catalog)
     private static List<string> Messages(JsonElement root)
     {
         var messages = new List<string>();
-        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("errores", out var errors) && errors.ValueKind == JsonValueKind.Array)
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Array)
         {
             messages.AddRange(errors.EnumerateArray().Select(MessageOf).Where(message => message.Length > 0));
         }

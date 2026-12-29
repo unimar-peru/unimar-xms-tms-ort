@@ -4,6 +4,7 @@ namespace Unimar.Xms.Migrator;
 internal enum MigratorCommand
 {
     Migrate,
+    Seed,
     Status,
     Help,
 }
@@ -25,11 +26,12 @@ internal static class CommandLine
 
         Subcomandos:
           migrate     Aplica las migraciones pendientes (crea la base si no existe). Por defecto.
+          seed        Carga la homologación oficial de LGW-ORT-06 (unidad, tipo de servicio y centro de costo) para QA, UAT y
+                      PRODUCCIÓN, y avisa de los terminales portuarios sin dirección. Después de migrate.
           status      Informa de las migraciones aplicadas y pendientes. No modifica nada.
           --help, -h  Muestra esta ayuda.
 
-        XMS no tiene datos oficiales que sembrar: la correlación nace del consumo. Las semillas de pruebas del broker son
-        eventos de Kafka (scripts/dev-infra/semillas).
+        Las semillas de scripts/dev-infra/semillas son ficticias: no se cargan en esos entornos.
 
         Conexión (solo por entorno, nunca por argumento ni archivo), en este orden:
           ConnectionStrings__Xms
@@ -47,6 +49,7 @@ internal static class CommandLine
     private static readonly Dictionary<string, MigratorCommand> Subcommands = new()
     {
         ["migrate"] = MigratorCommand.Migrate,
+        ["seed"] = MigratorCommand.Seed,
         ["status"] = MigratorCommand.Status,
         ["--help"] = MigratorCommand.Help,
         ["-h"] = MigratorCommand.Help,

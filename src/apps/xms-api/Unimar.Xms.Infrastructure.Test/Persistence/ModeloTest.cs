@@ -49,19 +49,20 @@ public sealed class ModeloTest
     }
 
     [Fact]
-    public void Las_migraciones_existen_en_orden_la_inicial_la_de_homologacion_la_del_indice_la_de_envios_y_anulaciones_y_la_de_mapeos()
+    public void Las_migraciones_existen_en_orden_la_inicial_la_de_homologacion_la_del_indice_la_de_envios_y_anulaciones_la_de_mapeos_y_la_de_lugares_por_id()
     {
         var context = TestHost.Context();
 
         var migrations = context.Database.GetMigrations().ToList();
 
-        migrations.Should().HaveCount(6);
+        migrations.Should().HaveCount(7);
         migrations[0].Should().EndWith("InicialCorrelacionYMensajeria");
         migrations[1].Should().EndWith("AgregarHomologacion");
         migrations[2].Should().EndWith("AgregarIndiceOrdenesEnCurso");
         migrations[3].Should().EndWith("AgregarEnviosYAnulaciones");
         migrations[4].Should().EndWith("AgregarClienteDeLaAnulacion");
         migrations[5].Should().EndWith("AgregarMapeosClienteTransportistaOrt06");
+        migrations[6].Should().EndWith("AgregarLugaresPorIdDeMdm");
     }
 
     [Theory]
@@ -120,6 +121,11 @@ public sealed class ModeloTest
         locations.GetSchema().Should().Be("xms_homologation");
         equivalences.GetForeignKeys().Should().BeEmpty("esquema por contexto, sin FK cruzadas (UMS-087)");
         locations.GetForeignKeys().Should().BeEmpty();
+        var mdmLocations = model.FindEntityType(typeof(Unimar.Xms.Infrastructure.Persistence.Entities.MdmLocationEntry))!;
+        mdmLocations.GetSchema().Should().Be("xms_homologation");
+        mdmLocations.GetForeignKeys().Should().BeEmpty();
+        mdmLocations.FindPrimaryKey()!.Properties.Should().ContainSingle(p => p.Name == "MdmReferenceId");
+        mdmLocations.GetIndexes().Should().ContainSingle(i => !i.IsUnique, "dos empresas pueden usar el mismo código de lugar");
         equivalences.GetIndexes().Should().ContainSingle(i => i.IsUnique && i.Properties.Count == 3);
     }
 

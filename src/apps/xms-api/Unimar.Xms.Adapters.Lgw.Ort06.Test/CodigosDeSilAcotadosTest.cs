@@ -65,7 +65,7 @@ public sealed class CodigosDeSilAcotadosTest
     {
         var huge = new string('Q', 5_000);
         var catalog = Samples.Catalog();
-        var data = Samples.Mutate(d => d["tipoCarga"] = huge);
+        var data = Samples.Mutate(d => d["centroCosto"] = huge);
         var homologator = Samples.Homologator(catalog, Samples.Options());
 
         var result = await homologator.HomologateAsync(Samples.Request(data), Cancel);

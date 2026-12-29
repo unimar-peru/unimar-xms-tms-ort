@@ -5,15 +5,23 @@ public sealed class RunningSimulator : IAsyncDisposable
 {
     private readonly WebApplication _app;
 
-    internal RunningSimulator(WebApplication app, string baseUrl, SimulatorState state)
+    internal RunningSimulator(WebApplication app, string baseUrl, SimulatorOptions options)
     {
         _app = app;
         BaseUrl = baseUrl;
-        State = state;
+        ApiBaseUrl = baseUrl + options.ApiPathBase;
+        LoginUrl = baseUrl + LogawareSimulatorApp.LoginPath;
+        State = app.Services.GetRequiredService<SimulatorState>();
     }
 
-    /// <summary>URL base, sin barra final.</summary>
+    /// <summary>URL raíz del simulador, sin barra final: los controles <c>/sim/*</c> cuelgan de ella.</summary>
     public string BaseUrl { get; }
+
+    /// <summary>URL base de las APIs (raíz más el prefijo, como <c>…/test-api</c>): la <c>BaseUrl</c> del adaptador.</summary>
+    public string ApiBaseUrl { get; }
+
+    /// <summary>URL absoluta de LO-01: la <c>LoginUrl</c> del adaptador.</summary>
+    public string LoginUrl { get; }
 
     /// <summary>Estado en memoria: inicios de sesión y órdenes recibidas.</summary>
     public SimulatorState State { get; }
@@ -25,7 +33,7 @@ public sealed class RunningSimulator : IAsyncDisposable
         var app = LogawareSimulatorApp.Create(options, time ?? TimeProvider.System, $"{Uri.UriSchemeHttp}://127.0.0.1:0");
         await app.StartAsync().ConfigureAwait(false);
         var address = app.Urls.First().TrimEnd('/');
-        return new RunningSimulator(app, address, app.Services.GetRequiredService<SimulatorState>());
+        return new RunningSimulator(app, address, options);
     }
 
     /// <inheritdoc />

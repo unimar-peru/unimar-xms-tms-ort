@@ -55,9 +55,20 @@ public static class OrderCancellationEndpoints
         };
     }
 
-    // ADR-0304 D8.4: 503 con Retry-After = lo que dura abierto el circuito del adaptador, y un texto amigable.
+    // ADR-0304 D8.4: 503 con Retry-After = lo que dura abierto el circuito del adaptador o lo que falta para que haya cupo, y un texto amigable.
     private static IResult Unavailable(AdapterSettingsCatalog settings, CancellationResult.Unavailable unavailable)
     {
+        if (unavailable.QuotaIn is { } quotaIn)
+        {
+            var minutes = Math.Max(1, (int)Math.Ceiling(quotaIn.TotalMinutes));
+            return new RetryAfterResult(
+                TypedResults.Problem(
+                    $"Se alcanzó el límite de llamadas al TMS. La anulación no se envió: intenta de nuevo en {minutes} min.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable,
+                    title: "Sin cupo de llamadas al TMS"),
+                Math.Max(1, (int)Math.Ceiling(quotaIn.TotalSeconds)));
+        }
+
         var seconds = Math.Max(1, (int)Math.Ceiling(settings.For(unavailable.Adapter).CircuitBreaker.BreakDuration.TotalSeconds));
         return new RetryAfterResult(
             TypedResults.Problem("El TMS no responde en este momento. Intenta de nuevo en unos segundos.", statusCode: StatusCodes.Status503ServiceUnavailable, title: "TMS no disponible"),

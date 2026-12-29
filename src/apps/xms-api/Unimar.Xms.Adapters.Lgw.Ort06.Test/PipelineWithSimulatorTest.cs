@@ -1,4 +1,3 @@
-using System.Diagnostics.Metrics;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -19,9 +18,6 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Test;
 /// </summary>
 public sealed class PipelineWithSimulatorTest
 {
-    /// <summary>Dueño del contexto asíncrono que emite: permite a un oyente de métricas contar solo lo de su prueba.</summary>
-    private static readonly AsyncLocal<object?> MeterOwner = new();
-
     private static OrderAccepted Accepted(IOrderOutcome outcome) => outcome.Should().BeOfType<OrderAccepted>().Subject;
 
     private static OrderRejected Rejected(IOrderOutcome outcome) => outcome.Should().BeOfType<OrderRejected>().Subject;
@@ -33,7 +29,7 @@ public sealed class PipelineWithSimulatorTest
 
         var outcome = await harness.RunAsync(Samples.Sent(Samples.Data()));
 
-        Accepted(outcome).OrtNumber.Should().Be("ORT0000001");
+        Accepted(outcome).OrtNumber.Should().Be("2026120001", "el n.° viene en ortNumero, en la raíz");
         harness.Simulator.State.Orders.Should().ContainSingle(o => o.ErpCodigo == "SIM-ACC-001" && o.Submissions == 1);
         harness.Simulator.State.Logins.Should().Be(1);
     }
@@ -59,16 +55,16 @@ public sealed class PipelineWithSimulatorTest
 
         var rejected = Rejected(outcome);
         rejected.Code.Should().Be("ort06.customer.ruc.invalid");
-        rejected.Origin.Should().Be(RejectionOrigin.XmsHomologation, "el RUC que viaja sale del mapeo de XMS: lo comprueba la homologación (D-061)");
+        rejected.Origin.Should().Be(RejectionOrigin.XmsHomologation, "el RUC que viaja lo resuelve y lo comprueba la homologación (D-061)");
         harness.Simulator.State.Logins.Should().Be(0);
     }
 
     [Fact]
-    public async Task Un_cliente_sin_mapeo_vigente_no_llama_a_ninguna_API_y_nunca_viaja_el_RUC_de_SIL()
+    public async Task Un_cliente_con_el_mapeo_dado_de_baja_y_sin_RUC_no_llama_a_ninguna_API()
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"]!["codigo"] = "CLI-BAJA")));
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"] = new JsonObject { ["codigo"] = "CLI-BAJA" })));
 
         var rejected = Rejected(outcome);
         rejected.Code.Should().Be("ort06.homologation.missing");
@@ -143,7 +139,7 @@ public sealed class PipelineWithSimulatorTest
             d["cliente"]!["ruc"] = "20512345678";
         }))));
 
-        var header = JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!["cabecera"]![0]!;
+        var header = JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!;
         header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671", "el RUC de LOGAWARE de CLI-000245, no el de SIL");
         header["transportistaDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671", "el documento de LOGAWARE de TRA-0001");
         harness.Simulator.State.Arrivals.Should().Contain(a => a.Path == LogawareSimulatorApp.CarrierPath);
@@ -207,17 +203,17 @@ public sealed class PipelineWithSimulatorTest
 
         Accepted(await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = customer.DeepClone() }, OrderAction.Cancel)));
 
-        var header = JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!["cabecera"]![0]!;
+        var header = JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!;
         header["evento"]!.GetValue<string>().Should().Be("C");
         header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671", "D-061: la anulación usa el documento mapeado");
     }
 
     [Fact]
-    public async Task La_anulacion_de_un_cliente_sin_mapeo_se_rechaza_sin_llamar_a_LOGAWARE()
+    public async Task La_anulacion_de_un_cliente_sin_mapeo_ni_RUC_se_rechaza_sin_llamar_a_LOGAWARE()
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["codigo"] = "CLI-DESCONOCIDO", ["ruc"] = "20100412447" } }, OrderAction.Cancel));
+        var outcome = await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["codigo"] = "CLI-DESCONOCIDO" } }, OrderAction.Cancel));
 
         Rejected(outcome).Code.Should().Be("ort06.homologation.missing");
         harness.Simulator.State.Logins.Should().Be(0);
@@ -378,39 +374,26 @@ public sealed class PipelineWithSimulatorTest
     }
 
     [Fact]
-    public async Task Una_aceptacion_sin_numero_de_ORT_se_publica_igual_y_se_alerta()
+    public async Task Una_aceptacion_sin_numero_de_ORT_se_acepta_igual_y_deja_constancia()
     {
         await using var harness = await Harness.StartAsync();
-        var alerts = 0;
-        // El contador es compartido: otra prueba del proyecto también corre SIM-NONUM-1 en paralelo. El oyente se invoca de
-        // forma síncrona en el flujo del emisor, así que solo cuenta lo emitido desde el contexto de ESTA prueba.
-        var owner = new object();
-        MeterOwner.Value = owner;
-        using var listener = new MeterListener();
-        listener.InstrumentPublished = (instrument, l) =>
-        {
-            if (instrument.Name == "xms.orders.accepted_without_number")
-            {
-                l.EnableMeasurementEvents(instrument);
-            }
-        };
-        listener.SetMeasurementEventCallback<long>(OnMeasurement);
-#pragma warning disable S107 // La forma de MeasurementCallback<T> la impone la BCL: 4 parámetros.
-        void OnMeasurement(Instrument instrument, long value, ReadOnlySpan<KeyValuePair<string, object?>> tags, object? state)
-        {
-            if (ReferenceEquals(MeterOwner.Value, owner))
-            {
-                Interlocked.Add(ref alerts, (int)value);
-            }
-        }
-#pragma warning restore S107
-        listener.Start();
 
         var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-NONUM-1"));
 
         Accepted(outcome).OrtNumber.Should().BeNull();
-        alerts.Should().Be(1, "CA-XMS-016: se registra y se alerta");
-        harness.Logs.Lines.Should().Contain(line => line.Contains("Warning") && line.Contains("sin número de ORT"));
+        harness.Logs.Lines.Should().Contain(line => line.Contains("Information") && line.Contains("sin número de ORT"), "la pasarela deja constancia");
+        harness.Logs.Lines.Should().NotContain(line => line.Contains("Warning") && line.Contains("sin número de ORT"), "si es una anomalía lo decide el cierre de la orden");
+    }
+
+    [Fact]
+    public async Task Una_aceptacion_isSuccess_sin_numero_publica_ORT_nula()
+    {
+        await using var harness = await Harness.StartAsync(new HarnessSettings { Simulator = o => o.OrtNumberInReply = false });
+
+        var outcome = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-ACC-001"));
+
+        Accepted(outcome).OrtNumber.Should().BeNull("la respuesta no trae ortNumero");
+        harness.Simulator.State.Find("SIM-ACC-001").Should().NotBeNull("LOGAWARE sí creó la orden");
     }
 
     [Fact]

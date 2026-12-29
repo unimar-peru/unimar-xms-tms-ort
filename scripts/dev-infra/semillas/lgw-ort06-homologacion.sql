@@ -3,9 +3,13 @@
 -- negocio (equivalencias) y MDM (lugares). Idempotente: se puede ejecutar las veces que haga falta. Lo usan scripts/dev-infra y las
 -- pruebas de extremo a extremo (una sola fuente de semillas).
 --
+-- El tipo de carga es el producto de SIL y la categoría, su tipo de producto. En esos dos catálogos la equivalencia es opcional: sin fila
+-- vigente viajan el código y el nombre de SIL. Las órdenes de ejemplo llevan el producto PALTA-HASS, que a propósito no tiene fila aquí.
+--
 -- Casos que cubren (cada uno ejerce una rama del homologador):
---   SECA, REFRIGERADA / AGRO, PESQUERO, GENERAL / EXPO / CONTENEDOR / CALLAO, PAITA  -> equivalencias normales de cada catálogo
---   OBSOLETA (inactiva)                                                               -> «sin equivalencia» aunque la fila exista
+--   AGRO, PESQUERO, GENERAL / EXPO / CONTENEDOR / CALLAO, PAITA                       -> equivalencias normales de cada catálogo
+--   SECA, REFRIGERADA                                                                 -> tipo de carga; solo las usan las pruebas de la tabla (SIL no envía esos códigos)
+--   OBSOLETA (inactiva)                                                               -> la fila existe pero no cuenta
 --   LARGA (nombre de más de 20 caracteres)                                            -> rechazo ort06.contract.length (no se trunca)
 --   DEP-CALLAO-01 y DEP-PAITA-01 son depósitos temporales (recojo del tramo 1; PLA-* es el lugar de llenado y TER-* el puerto con su institución portuaria)
 --   DEP-BAJA-01 (inactivo)                                                            -> lugar no proyectado
@@ -22,11 +26,13 @@ USING (VALUES
     ('LGW-ORT-06', 'CargoCategory', 'PESQUERO',    'CAT-PESCA',  'Pesquero',          1),
     ('LGW-ORT-06', 'CargoCategory', 'GENERAL',     'CAT-GEN',    'Carga general',     1),
     ('LGW-ORT-06', 'CargoCategory', 'LARGA',       'CAT-LARGA',  'Categoria con un nombre de mas de veinte caracteres', 1),
-    ('LGW-ORT-06', 'ServiceType',   'EXPO',        'TS-EXPO',    N'Exportación FCL',  1),
-    ('LGW-ORT-06', 'Unit',          'CONTENEDOR',  'UND-CNT',    'Contenedor',        1),
+    -- Tipo de servicio y unidad: los valores del seguimiento v0.2 de ORT-06 (F-014 y F-045), no ficticios.
+    ('LGW-ORT-06', 'ServiceType',   'EXPO',        'EXPO',       'EXPO',              1),
+    ('LGW-ORT-06', 'Unit',          'CONTENEDOR',  'CNT',        'CNT',               1),
+    ('LGW-ORT-06', 'Unit',          'CONTAINER',   'CNT',        'CNT',               1),
     -- D-056: códigos de la foto de ServiceOrderSent de SIL (ejemplo del AsyncAPI 0.8.0): categoría = productType, unidad = unitCode.
     ('LGW-ORT-06', 'CargoCategory', 'FRUTA',       'CAT-AGRO',   'Agroindustrial',    1),
-    ('LGW-ORT-06', 'Unit',          'CNT',         'UND-CNT',    'Contenedor',        1),
+    ('LGW-ORT-06', 'Unit',          'CNT',         'CNT',        'CNT',               1),
     ('LGW-ORT-06', 'CostCenter',    'CALLAO',      'CC-CALLAO',  'CC Callao',         1),
     ('LGW-ORT-06', 'CostCenter',    'PAITA',       'CC-PAITA',   'CC Paita',          1)
 ) AS source (AdapterCode, Kind, SilCode, TargetCode, TargetName, Active)
@@ -60,12 +66,14 @@ WHEN NOT MATCHED THEN
     VALUES (source.PlaceCode, source.Name, source.Address, source.Ubigeo, source.Latitude, source.Longitude, source.ErpCode, source.Active, @now);
 
 -- D-061: mapeo de cliente y de transportista SIL -> LOGAWARE, una tabla por mapeo en el esquema del adaptador. La llave es el código
--- SIL si el evento lo trae y, si no, el RUC de SIL (SilTaxId); TargetDocument es lo único que viaja a LOGAWARE. Casos que cubren:
+-- SIL si el evento lo trae y, si no, el RUC de SIL (SilTaxId); con fila vigente viaja su TargetDocument. La fila del cliente es opcional: sin ella
+-- viaja su RUC de SIL. La del transportista es obligatoria. Casos que cubren:
 --   CLI-0001 / TRA-0001 (código y RUC)                         -> el documento sale del mapeo por código
 --   CLI-000245 (ejemplo del AsyncAPI 0.8.0, RUC 20512345678)   -> el RUC de SIL no es el de LOGAWARE: viaja 20512345671
 --   RUC 20601234565 sin código (cliente y transportista)       -> respaldo por RUC de SIL
 --   TRA-0002 (solo código)                                     -> fila sin RUC de SIL
---   CLI-BAJA / TRA-BAJA (inactivas)                            -> rechazo ort06.homologation.missing aunque la fila exista
+--   CLI-BAJA / TRA-BAJA (inactivas)                            -> como si no hubiera fila: el cliente viaja con su RUC de SIL (sin RUC,
+--                                                                 rechazo); el transportista, rechazo ort06.homologation.missing
 --   CLI-RUCMALO (RUC mapeado con dígito verificador inválido)  -> rechazo ort06.customer.ruc.invalid (origen xms-homologation)
 --   CLI-NOLGW / TRA-NOLGW (documento que LOGAWARE no conoce)   -> rechazo ort06.customer.not_found (CLI-01) / ort06.carrier.not_found (PRO-01)
 -- La comparación es por la llave de la fila: el código si lo tiene; si no, el RUC de SIL.

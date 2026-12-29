@@ -7,7 +7,7 @@ using Unimar.Xms.Application.Orders;
 
 namespace Unimar.Xms.Adapters.Lgw.Ort06.Test;
 
-/// <summary>Homologar (RF-XMS-004, CA-XMS-006 y 007): equivalencias de XMS y lugares de MDM; sin equivalencia no se envía y se dice cuál falta.</summary>
+/// <summary>Homologar (RF-XMS-004, CA-XMS-006 y 007): equivalencias de XMS y lugares de MDM; sin equivalencia no se envía y se dice cuál falta (salvo el producto y su tipo, <see cref="ProductoDeSilTest"/>).</summary>
 public sealed class HomologatorTest
 {
     private static readonly CancellationToken Cancel = TestContext.Current.CancellationToken;
@@ -23,15 +23,15 @@ public sealed class HomologatorTest
     }
 
     [Fact]
-    public async Task Una_orden_con_todas_las_equivalencias_queda_resuelta_con_los_codigos_de_LOGAWARE()
+    public async Task Una_orden_queda_resuelta_con_los_codigos_de_LOGAWARE_y_el_producto_de_SIL()
     {
         var order = await HomologateAsync();
 
         order.ErpCodigo.Should().Be("SIM-ACC-001");
-        order.CargoType.Should().Be(new CodeName("TC-REEFER", "Refrigerada"));
+        order.CargoType.Should().Be(new CodeName("PALTA-HASS", "Palta Hass"));
         order.CargoCategory.Should().Be(new CodeName("CAT-AGRO", "Agroindustrial"));
-        order.ServiceTypeName.Should().Be("Exportación FCL");
-        order.UnitName.Should().Be("Contenedor");
+        order.ServiceTypeName.Should().Be("EXPO", "F-014: el código del tipo de operación");
+        order.UnitName.Should().Be("CNT", "F-045");
         order.CostCenterCode.Should().Be("CC-CALLAO");
     }
 
@@ -61,8 +61,6 @@ public sealed class HomologatorTest
     }
 
     [Theory]
-    [InlineData(EquivalenceKind.CargoType, "REFRIGERADA", "tipo de carga")]
-    [InlineData(EquivalenceKind.CargoCategory, "AGRO", "categoría de carga")]
     [InlineData(EquivalenceKind.ServiceType, "EXPO", "tipo de servicio")]
     [InlineData(EquivalenceKind.Unit, "CONTENEDOR", "unidad")]
     [InlineData(EquivalenceKind.CostCenter, "CALLAO", "centro de costo")]
@@ -90,19 +88,19 @@ public sealed class HomologatorTest
     [Fact]
     public async Task Todas_las_faltas_de_equivalencia_se_listan_juntas()
     {
-        var catalog = Samples.Catalog().Without(EquivalenceKind.CargoType, "REFRIGERADA").Without(EquivalenceKind.CostCenter, "CALLAO").WithoutPlace("TER-APM-01");
+        var catalog = Samples.Catalog().Without(EquivalenceKind.Unit, "CONTENEDOR").Without(EquivalenceKind.CostCenter, "CALLAO").WithoutPlace("TER-APM-01");
 
         var result = await Homologator(catalog).HomologateAsync(Samples.Request(Samples.Data()), Cancel);
 
-        result.Error.Message.Should().Contain("tipo de carga").And.Contain("centro de costo").And.Contain("TER-APM-01");
+        result.Error.Message.Should().Contain("unidad").And.Contain("centro de costo").And.Contain("TER-APM-01");
         result.Error.Flatten().Should().HaveCount(3);
-        result.Error.Flatten().Select(e => e.Field).Should().BeEquivalentTo("tipoCarga", "centroCosto", "ubicaciones.terminal");
+        result.Error.Flatten().Select(e => e.Field).Should().BeEquivalentTo("unidad", "centroCosto", "ubicaciones.terminal");
     }
 
     [Fact]
     public async Task Un_valor_homologado_que_no_cabe_en_LOGAWARE_se_rechaza_y_nunca_se_trunca()
     {
-        var catalog = Samples.Catalog().WithEquivalence(EquivalenceKind.CargoType, new Equivalence("REFRIGERADA", "TC", new string('N', 21)))
+        var catalog = Samples.Catalog().WithEquivalence(EquivalenceKind.CargoType, new Equivalence("PALTA-HASS", "TC", new string('N', 21)))
             .WithPlace(new LocationDetail("PLA-AGRO-01", new string('P', 61), "Dir", "150119", "0", "0", null));
 
         var result = await Homologator(catalog).HomologateAsync(Samples.Request(Samples.Data()), Cancel);
@@ -138,9 +136,9 @@ public sealed class HomologatorTest
         order.Booking.Should().Be("BKG 123456", "mayúsculas y recorte (R-11)");
         order.Expedient.Should().Be("EXP-2026-0001");
         order.Notes.Should().Be("Carga delicada");
-        order.Priority.Should().Be("BAJA");
+        order.Priority.Should().Be("MEDIA", "F-015: valor por omisión de la fase 1");
         order.CargoValue.Should().Be(1m);
-        order.Modality.Should().Be("L");
+        order.Modality.Should().Be("F", "F-008: full por omisión en la fase 1");
         order.ServiceTypeName.Should().BeNull();
         order.Contact!.Mobile.Should().Be("999123456", "celular sin guiones");
         order.Contact.Name.Should().Be("Juan Perez");
@@ -149,9 +147,9 @@ public sealed class HomologatorTest
     [Fact]
     public async Task La_prioridad_de_SIL_se_pasa_a_mayusculas_y_el_valor_se_redondea_a_dos_decimales()
     {
-        var order = await HomologateAsync();
+        var order = await HomologateAsync(data: Samples.Mutate(d => d["prioridad"] = "alta"));
 
-        order.Priority.Should().Be("MEDIA");
+        order.Priority.Should().Be("ALTA", "la de SIL manda sobre el valor por omisión");
         order.CargoValue.Should().Be(150000.51m, "redondeo a dos decimales, medio hacia arriba");
     }
 
@@ -161,8 +159,8 @@ public sealed class HomologatorTest
         var order = await HomologateAsync();
 
         order.Lines.Should().HaveCount(2);
-        order.Lines[0].Should().Be(new CargoLine("40RH", 2, 52000.5m, 134.6m));
-        order.Lines[1].Should().Be(new CargoLine("20GP", 1, 18000m, 33.2m), "peso estimado de la tabla y capacidad nominal del tipo (R-05)");
+        order.Lines[0].Should().Be(new CargoLine("40RH", 2, 52000.5m, 134.6m, 52000.5m));
+        order.Lines[1].Should().Be(new CargoLine("20GP", 1, 18000m, 33.2m, 18000m), "peso estimado de la tabla y capacidad nominal del tipo (R-05)");
         order.WeightEstimated.Should().BeTrue();
     }
 

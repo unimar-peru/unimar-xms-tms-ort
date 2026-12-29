@@ -26,6 +26,13 @@ public static class AdapterAttributes
     /// <summary>Atributo y clave de baggage del localizador (ADR-0096 §2.2).</summary>
     public const string TransactionId = "unimar.transaction.id";
 
+    /// <summary>
+    /// Campo de log del localizador (ADR-0096 §2.1: <c>transactionId</c>), el mismo que deja la API en cada línea de una petición: así
+    /// una consulta por <c>transactionId</c> encuentra tanto lo que entra por HTTP como lo que entra por Kafka. El atributo de traza y la
+    /// clave de baggage siguen siendo <see cref="TransactionId"/>.
+    /// </summary>
+    public const string LogTransactionId = "transactionId";
+
     /// <summary>Los tres atributos como etiquetas de métrica.</summary>
     public static KeyValuePair<string, object?>[] Tags(AdapterCode code)
     {
@@ -55,7 +62,7 @@ public static class AdapterAttributes
         activity.AddBaggage(Code, code.ToString());
     }
 
-    /// <summary>Ámbito de log con los atributos del adaptador y el localizador.</summary>
+    /// <summary>Ámbito de log con los atributos del adaptador y el localizador (este, con la clave <see cref="LogTransactionId"/>).</summary>
     public static IReadOnlyDictionary<string, object> LogScope(AdapterCode code, TransactionId transaction)
     {
         ArgumentNullException.ThrowIfNull(code);
@@ -65,7 +72,7 @@ public static class AdapterAttributes
             [Code] = code.ToString(),
             [Family] = code.FamilyGroup,
             [System] = code.SystemGroup,
-            [AdapterAttributes.TransactionId] = transaction.Value,
+            [LogTransactionId] = transaction.Value,
         };
     }
 }
@@ -127,7 +134,21 @@ public static class XmsTelemetry
     public static readonly Counter<long> ProviderCalls =
         Meter.CreateCounter<long>("xms.provider.calls", "{call}", "Llamadas al tercero, por llamada interna y desenlace.");
 
-    /// <summary>Aceptaciones del tercero sin número de ORT (B-15): alerta a soporte (CA-XMS-016).</summary>
+    /// <summary>
+    /// Consumidores detenidos ahora mismo a la espera de cupo de llamadas al tercero, por adaptador: 1 mientras hay una orden (o un reintento) esperando
+    /// y las demás detrás; 0 si no.
+    /// </summary>
+    public static readonly UpDownCounter<long> OrdersWaitingQuota =
+        Meter.CreateUpDownCounter<long>("xms.orders.quota.waiting", "{order}", "Órdenes detenidas ahora a la espera de cupo de llamadas al tercero.");
+
+    /// <summary>Lo que esperó cada orden por cupo de llamadas al tercero, por adaptador; solo cuenta las que esperaron.</summary>
+    public static readonly Histogram<double> OrderQuotaWait =
+        Meter.CreateHistogram<double>("xms.orders.quota.wait", "s", "Espera de una orden por cupo de llamadas al tercero.");
+
+    /// <summary>
+    /// Órdenes aceptadas de las que XMS no conoce el número de ORT (B-15): alerta a soporte (CA-XMS-016). No cuenta el reenvío ni la
+    /// anulación a los que el tercero responde sin repetir un número ya conocido.
+    /// </summary>
     public static readonly Counter<long> AcceptedWithoutNumber =
         Meter.CreateCounter<long>("xms.orders.accepted_without_number", "{order}", "Aceptaciones del tercero sin número de orden.");
 }

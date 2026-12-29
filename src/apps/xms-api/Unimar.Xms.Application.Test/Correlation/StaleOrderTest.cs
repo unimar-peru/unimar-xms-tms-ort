@@ -70,7 +70,7 @@ public sealed class StaleOrderTest
         monitor.TotalOf(Adapter).Should().Be(120);
         logger.Entries.Should().HaveCount(2).And.OnlyContain(e => e.Level == LogLevel.Warning);
         logger.Entries[0].Message.Should().Contain("ORD-1").And.Contain("TX-2026-ABCDEFGH").And.Contain("ZZZ-TST-77");
-        logger.Entries[0].Scope.Should().ContainKey(AdapterAttributes.TransactionId).And.ContainKey(AdapterAttributes.Code);
+        logger.Entries[0].Scope.Should().ContainKey(AdapterAttributes.LogTransactionId).And.ContainKey(AdapterAttributes.Code);
     }
 
     [Fact]

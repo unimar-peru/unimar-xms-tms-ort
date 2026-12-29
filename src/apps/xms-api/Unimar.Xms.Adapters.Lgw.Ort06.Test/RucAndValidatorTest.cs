@@ -70,7 +70,9 @@ public sealed class RucAndValidatorTest
         { "notas de más de 500", "ort06.field.length", d => d["notas"] = new string('n', 501) },
         { "contacto con nombre largo", "ort06.field.length", d => d["cliente"]!["contacto"]!["nombre"] = new string('N', 21) },
         { "correo largo", "ort06.field.length", d => d["cliente"]!["contacto"]!["correo"] = new string('c', 61) },
-        { "dato adicional largo", "ort06.field.length", d => d["maritimo"]!["nave"] = new string('v', 201) },
+        { "sin datos marítimos", "ort06.field.required", d => d.Remove("maritimo") },
+        { "sin puerto de embarque", "ort06.field.required", d => d["maritimo"]!["pol"] = " " },
+        { "puerto de embarque sin aduana configurada", "ort06.customs.office.missing", d => d["maritimo"]!["pol"] = "PEMRI" },
     };
 
     [Theory]
@@ -81,6 +83,16 @@ public sealed class RucAndValidatorTest
 
         result.IsFailure.Should().BeTrue(caso);
         result.Error.Code.Should().Be(code, caso);
+    }
+
+    [Fact]
+    public void Un_dato_adicional_largo_solo_rechaza_la_orden_si_se_envia()
+    {
+        var request = Samples.Request(Samples.Mutate(d => d["maritimo"]!["nave"] = new string('v', 201)));
+        var sending = new Ort06Validator(Samples.Options(o => o.AdditionalData = ["dato01", "dato02", "dato09"]));
+
+        Validator.ValidateModel(request).IsSuccess.Should().BeTrue("la nave no viaja por omisión");
+        sending.ValidateModel(request).Error.Field.Should().Be("maritimo.nave");
     }
 
     [Fact]
@@ -143,11 +155,11 @@ public sealed class RucAndValidatorTest
     }
 
     [Fact]
-    public void La_validacion_ya_no_mira_el_digito_verificador_del_RUC_de_SIL_porque_el_que_viaja_sale_del_mapeo()
+    public void La_validacion_no_mira_el_digito_verificador_del_RUC_de_SIL_porque_lo_comprueba_la_homologacion()
     {
         var data = Samples.Mutate(d => d["cliente"]!["ruc"] = "20100412448");
 
-        Validator.ValidateModel(Samples.Request(data)).IsSuccess.Should().BeTrue("el RUC de SIL es solo la llave del mapeo; el RUC mapeado lo comprueba la homologación (D-061)");
+        Validator.ValidateModel(Samples.Request(data)).IsSuccess.Should().BeTrue("con fila vigente viaja el RUC de la fila: solo la homologación sabe cuál comprobar (D-061)");
     }
 
     [Fact]

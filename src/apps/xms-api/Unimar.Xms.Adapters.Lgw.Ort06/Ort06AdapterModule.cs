@@ -9,6 +9,7 @@ using Unimar.Xms.Adapters.Lgw.Ort06.Translation;
 using Unimar.Xms.Adapters.Lgw.Ort06.Validation;
 using Unimar.Xms.Application.Adapters;
 using Unimar.Xms.Application.Homologation;
+using Unimar.Xms.Application.Resilience;
 using Unimar.Xms.Domain.Adapters;
 
 namespace Unimar.Xms.Adapters.Lgw.Ort06;
@@ -58,6 +59,7 @@ public sealed class Ort06AdapterModule : IAdapterModule, IProviderCallBudgetSour
             Breaker = services.GetRequiredService<IKeyedCircuitBreaker>(),
             RateLimiter = services.GetRequiredService<ICallRateLimiter>(),
             RateLimitPause = services.GetRequiredService<IRateLimitPause>(),
+            Quota = services.GetRequiredKeyedService<CallQuota>(Code.Value),
             Logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Unimar.Xms.Adapters.Lgw.RateLimiting"),
         };
         var connection = LogawareConnection.Create(runtime, services);
@@ -94,6 +96,14 @@ public static class Ort06AdapterExtensions
         // Xms:Adapters:LGW-ORT-06:RateLimit.
         services.AddKeyedCallRateLimiter();
         services.ConfigureCallRateLimiter(AdapterCatalog.LogawareOrt06.Value, limiter => Copy(options.RateLimit, limiter));
+        // Cupo de llamadas por hora: uno por adaptador, el mismo que mira el consumidor de Kafka antes de entregar una orden. Una llamada contada
+        // sale, como mucho, tras la espera del limitador y el plazo HTTP.
+        services.TryAddKeyedSingleton(AdapterCatalog.LogawareOrt06.Value, (provider, _) => new CallQuota(
+            options.Quota,
+            new CallProfile(
+                Ort06AdapterModule.MaxCallsPerOrder,
+                options.RateLimit.MaxWait + provider.GetRequiredService<AdapterSettingsCatalog>().For(AdapterCatalog.LogawareOrt06).CallTimeout),
+            provider.GetRequiredService<TimeProvider>()));
         // Sesión de LO-01 del adaptador en la shell Sessions (D-049): el código del adaptador es el nombre de la sesión.
         services.AddLogawareSession(AdapterCatalog.LogawareOrt06, options);
         services.AddRouteTemplates();

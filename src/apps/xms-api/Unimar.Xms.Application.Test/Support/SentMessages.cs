@@ -15,7 +15,8 @@ internal static class SentMessages
         var (orderId, requestVersion, sequence) = (spec?.OrderId ?? "ORD-1", spec?.RequestVersion ?? 1, spec?.Sequence ?? 1);
         var (target, code, extra) = spec is null ? (AdapterCatalog.EchoTestSystem, "ERP-1", string.Empty) : (spec.Target, spec.Code, spec.Extra);
         var codeJson = code is null ? "null" : $"\"{code}\"";
-        var dispatch = target is null ? "null" : $$"""{"sequence":{{sequence}},"targetSystem":{"code":"{{target}}","mdmReferenceId":"{{TargetMdmId}}"},"replacesDispatchId":null}""";
+        var sender = spec?.SenderEmail is { } email ? $",\"senderEmail\":{email}" : string.Empty;
+        var dispatch = target is null ? "null" : $$"""{"sequence":{{sequence}},"targetSystem":{"code":"{{target}}","mdmReferenceId":"{{TargetMdmId}}"},"replacesDispatchId":null{{sender}}}""";
         var json = $$"""
             {"schemaVersion":1,"occurredAt":"2026-11-24T10:42:10-05:00","job":{"id":"0193a0c4-2b7d-7e51-8a64-1f2e3d4c5b6a","code":"EXP-1"{{extra}}},
              "sentRequest":{"code":"SOL-1","version":{{requestVersion}}},"sentOrder":{"id":"{{orderId}}","code":{{codeJson}}},"dispatch":{{dispatch}}}
@@ -38,4 +39,7 @@ internal sealed record SentSpec
     public string? Code { get; init; } = "ERP-1";
 
     public string Extra { get; init; } = string.Empty;
+
+    /// <summary>El JSON de <c>dispatch.senderEmail</c>, con sus comillas; nulo, el campo no va.</summary>
+    public string? SenderEmail { get; init; }
 }

@@ -132,13 +132,17 @@ public static class XmsMessaging
         services.TryAddSingleton(sp => AddLocationSubscription(Subscriptions(sp.GetRequiredService<AdapterRuntime>(), sp.GetRequiredService<AdapterSettingsCatalog>())));
         services.TryAddSingleton<IMessagingFeature>(XmsMessagingFeature.Instance);
         services.TryAddSingleton<IMessageFailureClassifier, XmsFailureClassifier>();
+        // El guardián acuña el localizador que falte con el reloj de la aplicación (TryAdd: respeta el que ya registró Application).
+        services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<ConsumptionGuard>();
         // D-057: por fuera, el acuse failed antes de la DLQ; por dentro, el adaptador del grupo y el localizador.
         services.TryAddSingleton<DeadLetterPolicy>();
         services.TryAddSingleton<DeadLetterAcknowledger>();
         services.TryAddSingleton<IKafkaRecordProcessor>(sp => new FailureAcknowledgingProcessor(
             new AdapterGroupRecordProcessor(
-                sp.GetRequiredService<KafkaMessageProcessor>(), sp.GetRequiredService<ConsumptionGuard>(), sp.GetRequiredService<IConsumptionScope>()),
+                sp.GetRequiredService<KafkaMessageProcessor>(),
+                sp.GetRequiredService<ConsumptionGuard>(),
+                sp.GetRequiredService<IConsumptionScope>()),
             sp.GetRequiredService<DeadLetterAcknowledger>()));
         services.AddScoped<IResultPublisher, OutboxResultPublisher>();
         services.AddSingleton<IReadinessProbe, KafkaReadinessProbe>();
