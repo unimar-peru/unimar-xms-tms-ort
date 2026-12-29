@@ -46,6 +46,7 @@ public static class HomologatedOrderBuilder
             Refrigerated = refrigerated,
             CutOff = data.Appointments!.CutOff,
             Notes = TextNormalizer.Clean(data.Notes),
+            CancelReason = TextNormalizer.Clean(data.CancelReason),
             SentAdditionalData = options.AdditionalDataToSend,
             CustomsOffice = options.CustomsOfficeOf(data.Maritime?.PortOfLoading),
             CustomsRegime = options.CustomsRegimeOf(data.OperationType),
@@ -123,6 +124,6 @@ public static class HomologatedOrderBuilder
 /// <param name="Options">Configuración de ORT-06.</param>
 public sealed record Ort06Input(string ErpCodigo, Ort06OrderData Data, Ort06Options Options)
 {
-    /// <summary>Correo de quien transfirió la orden en SIL, si el evento lo trae.</summary>
+    /// <summary>Correo de quien transfiere o anula la orden en SIL, si llegó.</summary>
     public string? SenderEmail { get; init; }
 }

@@ -53,7 +53,10 @@
         "CustomerCacheTtl": "1.00:00:00",
         "CarrierCacheTtl": "1.00:00:00",
         "WindowTolerance": "01:00:00",
-        "AdditionalData": ["dato01", "dato02"],
+        "AdditionalData": [
+          "dato01", "dato02", "dato03", "dato04", "dato05", "dato06", "dato07", "dato08", "dato09",
+          "dato10", "dato11", "dato12", "dato13", "dato14", "dato15", "dato16", "dato17"
+        ],
         "CustomsOffices": {
           "PECLL": "118",
           "PEPAI": "046"

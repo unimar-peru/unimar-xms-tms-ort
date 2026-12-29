@@ -37,11 +37,10 @@ public static class OrtContract
 
     /// <summary>
     /// Errores de la orden contra el esquema, con la ruta del campo (<c>localRecojos[0].localRecojoLongitud: obligatorio.</c>). Una
-    /// anulación («C») sin <paramref name="cancelRequiresFullOrder"/> exige solo la clave y el cliente (SUPUESTO: el Swagger no
-    /// distingue la anulación y declara los mismos 11 obligatorios; es una pregunta abierta a LOGAWARE), pero tampoco admite campos
-    /// desconocidos ni valores fuera de tipo o largo.
+    /// anulación («C») exige lo mismo que el alta, como LOGAWARE; con <paramref name="cancelRequiresFullOrder"/> en falso, solo la clave y el
+    /// cliente, pero tampoco admite campos desconocidos ni valores fuera de tipo o largo.
     /// </summary>
-    public static List<string> Check(JsonElement order, bool cancelRequiresFullOrder = false)
+    public static List<string> Check(JsonElement order, bool cancelRequiresFullOrder = true)
     {
         var errors = new List<string>();
         if (order.ValueKind != JsonValueKind.Object)

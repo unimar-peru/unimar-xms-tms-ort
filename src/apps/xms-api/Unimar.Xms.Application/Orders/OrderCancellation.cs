@@ -7,6 +7,7 @@ using Unimar.Xms.Application.Pipeline;
 using Unimar.Xms.Application.Resilience;
 using Unimar.Xms.Domain.Adapters;
 using Unimar.Xms.Domain.Correlation;
+using Unimar.Xms.Domain.Orders;
 
 namespace Unimar.Xms.Application.Orders;
 
@@ -17,6 +18,12 @@ public sealed record CancellationCommand(string IdempotencyKey, Guid DispatchId)
 {
     /// <summary>El cliente de servicio que la pide (<c>azp</c> del token, unimar_arch#ADR-0308 D5.5).</summary>
     public required string Caller { get; init; }
+
+    /// <summary>
+    /// Correo registrado de quien anula, tal como llegó; <c>null</c> si la petición no lo trae. Es un dato personal: pasa al adaptador y no
+    /// se guarda ni se registra.
+    /// </summary>
+    public string? SenderEmail { get; init; }
 }
 
 /// <summary>El desenlace de una anulación síncrona.</summary>
@@ -29,7 +36,7 @@ public abstract record CancellationResult
     /// <summary>El tercero anuló (o ya estaba anulada): <c>200</c>.</summary>
     public sealed record Accepted(string? ExternalReference) : CancellationResult;
 
-    /// <summary>El tercero no permite anularla: <c>422</c> con el motivo saneado.</summary>
+    /// <summary>El tercero no permite anularla, o XMS no puede pedírselo (falta un dato): <c>422</c> con el motivo saneado.</summary>
     public sealed record Rejected(string ReasonCode, string Reason) : CancellationResult;
 
     /// <summary>El envío no es una entrega aceptada que XMS conozca (D8.7): <c>409</c>, sin llamar al tercero.</summary>
@@ -52,9 +59,10 @@ public sealed record CancellationStores(IDispatchStore Dispatches, ICancellation
 /// <summary>
 /// Caso de uso: anular en el tercero la orden de un envío aceptado, de forma síncrona e idempotente (ADR-0304 D8, D-058). (1) Si la clave ya
 /// tiene resultado, lo devuelve sin llamar a nadie. (2) Exige que el envío sea el aceptado de su orden. (3) Llama a la tubería del
-/// adaptador con la acción «anular» y la foto del envío, SIN transacción abierta. (4) Guarda el resultado por clave y, si el tercero
-/// aceptó, pasa la correlación a «anulada» y deja el acuse <c>xms.tms-order.cancelled</c> en el outbox, en una transacción corta. Cada
-/// desenlace deja su línea de negocio (CA-XMS-022) después de guardarse; una respuesta repetida por la clave no la repite.
+/// adaptador con la acción «anular», la foto del envío y el correo de quien anula, SIN transacción abierta. (4) Guarda la respuesta del
+/// tercero por clave y, si aceptó, pasa la correlación a «anulada» y deja el acuse <c>xms.tms-order.cancelled</c> en el outbox, en una
+/// transacción corta. Cada desenlace deja su línea de negocio (CA-XMS-022) después de guardarse; una respuesta repetida por la clave no la
+/// repite.
 /// </summary>
 public sealed class OrderCancellation(OrderPipeline pipeline, CancellationRecording recording, ILogger<OrderCancellation> logger)
 {
@@ -86,7 +94,7 @@ public sealed class OrderCancellation(OrderPipeline pipeline, CancellationRecord
         IOrderOutcome outcome;
         try
         {
-            outcome = await pipeline.RunAsync(recording.RequestFor(dispatch), cancellationToken).ConfigureAwait(false);
+            outcome = await pipeline.RunAsync(recording.RequestFor(dispatch, command.SenderEmail), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error) when (error is ProviderUnavailableException or CircuitOpenException)
         {
@@ -120,10 +128,10 @@ public sealed class OrderCancellation(OrderPipeline pipeline, CancellationRecord
         : new CancellationResult.Rejected(stored.ReasonCode ?? string.Empty, stored.Reason ?? string.Empty);
 }
 
-/// <summary>Una anulación ya respondida por el tercero, lista para guardarse.</summary>
+/// <summary>Una anulación ya resuelta, por el tercero o por un rechazo previo de XMS.</summary>
 /// <param name="Command">La petición.</param>
 /// <param name="Dispatch">El envío anulado.</param>
-/// <param name="Outcome">La respuesta del tercero.</param>
+/// <param name="Outcome">El desenlace de la tubería.</param>
 /// <param name="KnownOrt">La ORT que XMS ya conocía, por si el tercero no la repite.</param>
 public sealed record CancellationAttempt(CancellationCommand Command, DispatchRecord Dispatch, IOrderOutcome Outcome, string? KnownOrt);
 
@@ -136,8 +144,11 @@ public sealed class CancellationRecording(IShortTransaction transaction, Cancell
     /// <summary>Los almacenes de la anulación, también para las lecturas previas del caso de uso.</summary>
     public CancellationStores Stores => stores;
 
-    /// <summary>La solicitud «anular» con la foto del envío: el adaptador saca de ella lo que su mensaje de anulación necesita.</summary>
-    public OrderRequest RequestFor(DispatchRecord dispatch)
+    /// <summary>
+    /// La solicitud «anular» con la foto del envío, de la que el adaptador saca lo que su mensaje de anulación necesita, y el correo de quien
+    /// anula, que la foto no lleva.
+    /// </summary>
+    public OrderRequest RequestFor(DispatchRecord dispatch, string? senderEmail)
     {
         ArgumentNullException.ThrowIfNull(dispatch);
         var receipt = new OrderReceipt(dispatch.Adapter, dispatch.OrderId, dispatch.Version, outbox.NewTransaction(), dispatch.ErpCodigo);
@@ -146,12 +157,14 @@ public sealed class CancellationRecording(IShortTransaction transaction, Cancell
         {
             MessageId = dispatch.DispatchId,
             Dispatch = ReferenceOf(dispatch),
+            SenderEmail = senderEmail,
         };
     }
 
     /// <summary>
-    /// Guarda el resultado por clave y, si el tercero aceptó, pasa la correlación a «anulada» y deja el acuse <c>cancelled</c>, todo en
-    /// la misma transacción; devuelve el resultado.
+    /// Guarda la respuesta del tercero por clave y, si aceptó, pasa la correlación a «anulada» y deja el acuse <c>cancelled</c>, todo en la
+    /// misma transacción; devuelve el resultado. Un rechazo propio de XMS no se guarda: el tercero no llegó a opinar y su causa se corrige (el
+    /// correo de quien anula, una equivalencia). Como la clave es el envío, guardarlo impediría anular esa orden para siempre.
     /// </summary>
     public async Task<CancellationResult> RecordAsync(CancellationAttempt attempt, CancellationToken cancellationToken)
     {
@@ -165,6 +178,10 @@ public sealed class CancellationRecording(IShortTransaction transaction, Cancell
             OrderRejected rejected => Rejected(of, rejected, now),
             _ => throw new ArgumentOutOfRangeException(nameof(attempt), attempt.Outcome, "Desenlace desconocido."),
         };
+        if (attempt.Outcome is OrderRejected { Origin: not RejectionOrigin.Provider })
+        {
+            return answer;
+        }
 
         await transaction.RunAsync(
             async ct =>

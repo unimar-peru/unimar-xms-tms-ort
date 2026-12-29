@@ -36,23 +36,22 @@ public sealed class SimulatorOptions
 
     /// <summary>
     /// Si la aceptación de ORT-06 trae el n.° de ORT en la raíz como <c>ortNumero</c>, que es lo que responde LOGAWARE (prueba en vivo
-    /// del 2026-12-22 en UNITST; el Swagger documenta solo <c>{"isSuccess": true}</c>). Que también lo traiga al reenviar o al anular es un
-    /// SUPUESTO. Con <c>false</c>, ninguna aceptación lo trae; el escenario <c>NONUM</c> lo omite solo en su orden.
+    /// del 2026-12-22 en UNITST; el Swagger documenta solo <c>{"isSuccess": true}</c>). Al anular repite el
+    /// mismo número (UNITST, 2026-12-29); que también lo repita al reenviar es un SUPUESTO. Con <c>false</c>, ninguna aceptación lo trae; el escenario <c>NONUM</c> lo omite solo en su orden.
     /// </summary>
     public bool OrtNumberInReply { get; set; } = true;
 
     /// <summary>
-    /// Si la anulación «C» exige la orden completa como el alta. El Swagger declara los mismos 11 obligatorios para todo cuerpo de
-    /// ORT-06; que LOGAWARE acepte una anulación solo con la clave, el cliente y el motivo es un SUPUESTO (pregunta abierta). Por
-    /// omisión, la anulación es laxa.
+    /// Si la anulación «C» exige la orden completa como el alta, que es lo que pide LOGAWARE (UNITST, 2026-12-29). Con <c>false</c>, basta la
+    /// clave y el cliente.
     /// </summary>
-    public bool CancelRequiresFullOrder { get; set; }
+    public bool CancelRequiresFullOrder { get; set; } = true;
 
     /// <summary>
-    /// Si el alta exige <c>contactoMail</c> aunque el Swagger lo declare opcional, como hizo LOGAWARE en la prueba real del 2026-12-18
-    /// (400: «El campo 'Correo de contacto' no tiene un formato válido.»). Por omisión no se exige.
+    /// Si el alta y la anulación exigen <c>contactoMail</c> aunque el Swagger lo declare opcional, como hace LOGAWARE (pruebas reales del
+    /// 2026-12-18 y del 2026-12-29; 400: «El campo 'Correo de contacto' no tiene un formato válido.»).
     /// </summary>
-    public bool RequireContactMail { get; set; }
+    public bool RequireContactMail { get; set; } = true;
 
     /// <summary>
     /// Inicios de sesión fallidos seguidos tras los que LO-01 bloquea la cuenta (incluso con credenciales válidas) hasta

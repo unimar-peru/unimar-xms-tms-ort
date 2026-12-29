@@ -66,7 +66,7 @@ internal static class Orders
     {
         var order = new Dictionary<string, object?>
         {
-            ["clienteDctoIdentidadNumero"] = "20100412447", ["erpCodigo"] = erp, ["ftlltl"] = "F", ["valor"] = 1500.5m,
+            ["clienteDctoIdentidadNumero"] = "20100412447", ["erpCodigo"] = erp, ["contactoMail"] = "operaciones@unimar.example", ["ftlltl"] = "F", ["valor"] = 1500.5m,
             ["categoriaCargaCodigoERP"] = "CAT-1", ["categoriaCargaNombre"] = "Categoria", ["tipoCargaCodigoERP"] = "TC-1",
             ["tipoCargaNombre"] = "Tipo", ["prioridadNombre"] = "BAJA", ["centroCostoCodigo"] = "CC-1", ["puntoaPunto"] = false,
             ["entregaTotalUnViaje"] = true, ["fechaInicioReq"] = "2026-01-15T08:30:00", ["fechaFinReq"] = "2026-01-15T18:30:00",
@@ -87,5 +87,13 @@ internal static class Orders
         return JsonSerializer.Serialize(order);
     }
 
-    public static string Cancel(string erp) => JsonSerializer.Serialize(new { clienteDctoIdentidadNumero = "20100412447", erpCodigo = erp, evento = "C", notas = "motivo" });
+    /// <summary>La anulación como la pide LOGAWARE: la orden completa con el evento «C».</summary>
+    public static string Cancel(string erp, Action<Dictionary<string, object?>>? change = null) => Valid(erp, order =>
+    {
+        (order["evento"], order["notas"]) = ("C", "motivo");
+        change?.Invoke(order);
+    });
+
+    /// <summary>Una anulación solo con la clave, el cliente y el motivo: LOGAWARE la rechaza.</summary>
+    public static string ShortCancel(string erp) => JsonSerializer.Serialize(new { clienteDctoIdentidadNumero = "20100412447", erpCodigo = erp, evento = "C", notas = "motivo" });
 }

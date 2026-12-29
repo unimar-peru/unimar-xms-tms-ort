@@ -186,9 +186,8 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
         var created = Accepted(await harness.RunAsync(Samples.Sent(Samples.Data())));
-        var cancel = Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" }, ["motivoAnulacion"] = "cliente cancela" }, OrderAction.Cancel);
 
-        var outcome = await harness.RunAsync(cancel);
+        var outcome = await harness.RunAsync(Samples.Cancellation());
 
         Accepted(outcome).OrtNumber.Should().Be(created.OrtNumber);
         harness.Simulator.State.Find("SIM-ACC-001")!.Cancelled.Should().BeTrue();
@@ -201,7 +200,7 @@ public sealed class PipelineWithSimulatorTest
         var customer = new JsonObject { ["codigo"] = "CLI-000245", ["ruc"] = "20512345678" };
         Accepted(await harness.RunAsync(Samples.Sent(Samples.Mutate(d => d["cliente"] = customer.DeepClone()))));
 
-        Accepted(await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = customer.DeepClone() }, OrderAction.Cancel)));
+        Accepted(await harness.RunAsync(Samples.Cancellation(Samples.Mutate(d => d["cliente"] = customer.DeepClone()))));
 
         var header = JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!;
         header["evento"]!.GetValue<string>().Should().Be("C");
@@ -213,7 +212,7 @@ public sealed class PipelineWithSimulatorTest
     {
         await using var harness = await Harness.StartAsync();
 
-        var outcome = await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["codigo"] = "CLI-DESCONOCIDO" } }, OrderAction.Cancel));
+        var outcome = await harness.RunAsync(Samples.Cancellation(Samples.Mutate(d => d["cliente"] = new JsonObject { ["codigo"] = "CLI-DESCONOCIDO" })));
 
         Rejected(outcome).Code.Should().Be("ort06.homologation.missing");
         harness.Simulator.State.Logins.Should().Be(0);
@@ -223,9 +222,8 @@ public sealed class PipelineWithSimulatorTest
     public async Task La_anulacion_de_una_orden_que_LOGAWARE_no_conoce_es_un_rechazo_de_negocio()
     {
         await using var harness = await Harness.StartAsync();
-        var cancel = Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" } }, OrderAction.Cancel);
 
-        var outcome = await harness.RunAsync(cancel);
+        var outcome = await harness.RunAsync(Samples.Cancellation());
 
         Rejected(outcome).Reason.Should().Contain("no existe");
     }
@@ -264,7 +262,7 @@ public sealed class PipelineWithSimulatorTest
         Accepted(await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-PLANNED-1")));
 
         var change = await harness.RunAsync(Samples.Sent(Samples.Data(), erp: "SIM-PLANNED-1"));
-        var cancel = await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" } }, OrderAction.Cancel, erp: "SIM-PLANNED-1"));
+        var cancel = await harness.RunAsync(Samples.Cancellation(erp: "SIM-PLANNED-1"));
 
         Rejected(change).Code.Should().Be("lgw.ort06.already_planned");
         Rejected(cancel).Code.Should().Be("lgw.ort06.already_planned");

@@ -6,7 +6,7 @@ namespace Unimar.Xms.Domain.Correlation;
 /// <summary>
 /// Un envío recibido de SIL (D-058): su <c>ce_id</c>, la orden y la versión comparable que representa, el sistema destino y la foto con
 /// la que llegó. Lo guarda la fase 1 la primera vez que se recibe; con él la anulación síncrona sabe qué orden anular, si fue la aceptada
-/// y con qué datos (el RUC del mensaje «C»). Dato propio de XMS, sin claves foráneas hacia otros contextos (UMS-087).
+/// y con qué datos (la orden entera). Dato propio de XMS, sin claves foráneas hacia otros contextos (UMS-087).
 /// </summary>
 public sealed class DispatchRecord
 {

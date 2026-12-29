@@ -53,7 +53,7 @@ public sealed record ServiceOrderSent : IIntegrationEvent
 
     /// <summary>
     /// La foto como la ve el adaptador (camelCase, la forma del AsyncAPI de SIL), sin el correo de quien transfirió: la foto se guarda con el
-    /// envío para poder anularlo, y ese dato personal no hace falta para eso.
+    /// envío para poder anularlo, y la anulación trae el correo de quien anula.
     /// </summary>
     public JsonElement Photo() => JsonSerializer.SerializeToElement(
         this with { Dispatch = Dispatch is null ? null : Dispatch with { SenderEmail = null } }, IntegrationMessageRegistry.SerializerOptions);

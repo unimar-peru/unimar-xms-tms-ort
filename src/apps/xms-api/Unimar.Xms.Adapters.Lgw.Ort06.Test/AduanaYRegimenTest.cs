@@ -31,11 +31,17 @@ public sealed class AduanaYRegimenTest
     [Theory]
     [InlineData("PEPAI", "046")]
     [InlineData("PECLL", "118")]
-    public async Task Una_exportacion_lleva_solo_la_aduana_del_puerto_de_embarque_con_su_cero_y_el_regimen_40(string port, string office)
+    public async Task Una_exportacion_de_SIL_lleva_los_17_datos_con_la_aduana_del_puerto_de_embarque_y_vacio_lo_que_SIL_no_envia(string port, string office)
     {
         var extra = await ExtraAsync(From(port), Samples.Options());
 
-        extra.Value!.ToJsonString().Should().Be($$"""{"dato01":"{{office}}","dato02":"40"}""");
+        // De la foto de SIL no salen la temperatura ni las demás condiciones reefer (dato10 a dato15), y el peso siempre es estimado.
+        extra.Value!.ToDictionary(pair => pair.Key, pair => pair.Value!.GetValue<string>()).Should().Equal(new Dictionary<string, string>
+        {
+            ["dato01"] = office, ["dato02"] = "40", ["dato03"] = "FX123A", ["dato04"] = "2026-12-04T00:00", ["dato05"] = "2026-12-02T17:00", ["dato06"] = port,
+            ["dato07"] = "NLRTM", ["dato08"] = "MSC", ["dato09"] = "MSC ANNA", ["dato10"] = "", ["dato11"] = "", ["dato12"] = "", ["dato13"] = "", ["dato14"] = "",
+            ["dato15"] = "", ["dato16"] = "Sí", ["dato17"] = "Sí",
+        });
     }
 
     [Fact]

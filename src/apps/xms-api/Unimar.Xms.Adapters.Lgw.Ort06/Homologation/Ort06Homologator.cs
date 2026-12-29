@@ -15,7 +15,7 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
 /// alguna equivalencia o mapeo, la orden no se envía y el rechazo dice cuál (CA-XMS-006). Hay dos excepciones, en las que la fila es
 /// opcional y manda si está vigente: el tipo y la categoría de carga (el producto y su tipo en SIL), que sin ella viajan con el código y el
 /// nombre de SIL; y el cliente, que sin ella viaja con el RUC de SIL. Deja la orden resuelta como el <c>data</c> de la solicitud. La
-/// anulación solo resuelve el cliente (<c>clienteDctoIdentidadNumero</c> es obligatorio en el «C»), con la misma regla que el alta.
+/// anulación se homologa igual que el alta: LOGAWARE pide la orden íntegra también en el «C».
 /// </summary>
 public sealed class Ort06Homologator(Ort06Sources sources, Ort06Options options) : IOrderHomologator
 {
@@ -33,12 +33,10 @@ public sealed class Ort06Homologator(Ort06Sources sources, Ort06Options options)
             return Result<OrderRequest>.Failure(data.Error);
         }
 
-        return request.Action == OrderAction.Cancel
-            ? await CancellationAsync(request, data.Value, cancellationToken).ConfigureAwait(false)
-            : await UpsertAsync(request, data.Value, cancellationToken).ConfigureAwait(false);
+        return await HomologateAsync(request, data.Value, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<Result<OrderRequest>> UpsertAsync(OrderRequest request, Ort06OrderData data, CancellationToken cancellationToken)
+    private async Task<Result<OrderRequest>> HomologateAsync(OrderRequest request, Ort06OrderData data, CancellationToken cancellationToken)
     {
         var adapter = request.Adapter;
         var catalogs = await sources.Catalog.ResolveAsync(adapter, Requests(data), cancellationToken).ConfigureAwait(false);
@@ -55,32 +53,6 @@ public sealed class Ort06Homologator(Ort06Sources sources, Ort06Options options)
         var order = HomologatedOrderBuilder.Build(input, resolved.Value);
         var json = JsonSerializer.SerializeToElement(order, Ort06OrderDataReader.Options);
         return Result<OrderRequest>.Success(request with { Data = json });
-    }
-
-    // La anulación no homologa catálogos ni lugares: solo el cliente, porque clienteDctoIdentidadNumero es obligatorio en el «C».
-    private async Task<Result<OrderRequest>> CancellationAsync(OrderRequest request, Ort06OrderData data, CancellationToken cancellationToken)
-    {
-        var lookup = await _parties.FindAsync(request.Adapter, CustomerOf(data), cancellationToken).ConfigureAwait(false);
-        var missing = new List<Error>();
-        var customer = Ort06PartyResolver.Resolve(missing, lookup);
-        if (customer is null)
-        {
-            return Result<OrderRequest>.Failure(ErrorSummary.Combine(missing));
-        }
-
-        var limits = HomologationLimits.Check(new ResolvedParties(customer, null));
-        if (limits.Count > 0)
-        {
-            return Result<OrderRequest>.Failure(ErrorSummary.Combine(limits));
-        }
-
-        var cancellation = new HomologatedCancellation
-        {
-            CustomerKey = customer.Key,
-            CustomerDocument = customer.Document,
-            CancelReason = data.CancelReason,
-        };
-        return Result<OrderRequest>.Success(request with { Data = JsonSerializer.SerializeToElement(cancellation, Ort06OrderDataReader.Options) });
     }
 
     private static PartyLookup CustomerOf(Ort06OrderData data) =>

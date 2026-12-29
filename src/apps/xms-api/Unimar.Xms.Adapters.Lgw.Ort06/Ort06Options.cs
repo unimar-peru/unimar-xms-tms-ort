@@ -53,7 +53,7 @@ public sealed class Ort06Defaults
 
 /// <summary>
 /// Contacto de respaldo de la cabecera de ORT-06 (<c>contactoNombre</c>, <c>contactoMail</c>, <c>contactoCelular</c>), opcional. El nombre
-/// y el celular viajan cuando la orden no trae contacto; el correo, solo si tampoco es válido el de quien transfirió la orden en SIL
+/// y el celular viajan cuando la orden no trae contacto; el correo, solo si tampoco es válido el de quien transfiere o anula la orden en SIL
 /// (<see cref="Homologation.HeaderContact"/>). Vacío por omisión: el valor lo pone el entorno, nunca el repositorio.
 /// </summary>
 public sealed class Ort06DefaultContact
@@ -98,16 +98,15 @@ public sealed class Ort06Options : LogawareOptions
     public Ort06DefaultContact DefaultContact { get; set; } = new();
 
     /// <summary>
-    /// Si un alta sin ningún correo de contacto válido se rechaza antes de llamar. Verdadero por omisión: LOGAWARE la rechaza con un 400.
-    /// Con <c>false</c> la orden viaja sin <c>contactoMail</c>, para cuando LOGAWARE lo haga opcional.
+    /// Si un alta o una anulación sin ningún correo de contacto válido se rechaza antes de llamar. Verdadero por omisión: LOGAWARE la rechaza
+    /// con un 400. Con <c>false</c> la orden viaja sin <c>contactoMail</c>, para cuando LOGAWARE lo haga opcional.
     /// </summary>
     public bool RequireContactMail { get; set; } = true;
 
     /// <summary>
     /// Los datos adicionales que se envían, por su clave (<c>dato01</c>…<c>dato19</c>; el significado de cada una, en
-    /// <see cref="Translation.AdditionalDataKeys"/>). Sin configurar, la aduana y el régimen. Los demás se activan aquí cuando el área
-    /// usuaria los registre en el TMS. Nula por omisión a propósito: el enlace de configuración añade a una lista con valores en vez de
-    /// reemplazarla.
+    /// <see cref="Translation.AdditionalDataKeys"/>). Sin configurar, los 17 que el área usuaria registró en el TMS. Nula por omisión a
+    /// propósito: el enlace de configuración añade a una lista con valores en vez de reemplazarla.
     /// </summary>
     public IReadOnlyList<string>? AdditionalData { get; set; }
 

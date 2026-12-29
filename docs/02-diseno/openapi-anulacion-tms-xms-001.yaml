@@ -6,14 +6,15 @@
 # 1.0.0 (2026-12-01): primera versión.
 # 1.1.0 (2026-12-01): exige el token de cliente de UMS (unimar_arch#ADR-0308 D5, D-060): 401 sin token o inválido, 403 si no es un
 # llamador de servicio admitido con tms_order.cancel; la clave de idempotencia es del cliente que la usó (409 con otro azp).
+# 1.2.0 (2026-12-29): campo opcional `senderEmail` en la petición (compatible) y un 422 decidido por XMS, sin llamar al TMS, no se guarda.
 openapi: 3.1.0
 info:
   title: XMS — anulación de la orden en el TMS (ACL de LOGAWARE)
-  version: 1.1.0
+  version: 1.2.0
   description: >-
-    SIL pide anular en el TMS una orden ya transferida y ACEPTADA. El ACL llama a ORT-06 con el evento de cancelación «C» por el «Número
-    ERP» (el código de la orden de servicio) y responde con el resultado del TMS. Idempotente por `Idempotency-Key` (el `ce_id` del envío,
-    ADR-0304 D8.5): repetir la petición devuelve el resultado guardado sin volver a llamar al TMS. Si el TMS acepta, el ACL publica además el
+    SIL pide anular en el TMS una orden ya transferida y ACEPTADA. El ACL llama a ORT-06 con la orden completa y el evento de cancelación
+    «C» por el «Número ERP» (el código de la orden de servicio) y responde con el resultado del TMS. Idempotente por `Idempotency-Key` (el `ce_id` del envío,
+    ADR-0304 D8.5): repetir la petición devuelve la respuesta guardada del TMS sin volver a llamarlo. Si el TMS acepta, el ACL publica además el
     acuse `xms.tms-order.cancelled` (asyncapi-acuse-tms-xms-001.yaml, D8.6). Servicio interno de la suite: no se expone por el borde de
     usuarios.
 security:
@@ -43,6 +44,7 @@ paths:
               serviceRequestCode: SOL-00012-01
               action: C
               requestedBy: 3f0c2a8e-1b7d-4e55-9a10-2c6b8d4e7f31
+              senderEmail: operador@unimar.example
       responses:
         '200':
           description: El TMS anuló la orden (o ya estaba anulada). También la repetición de una anulación aceptada.
@@ -69,7 +71,10 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '422':
-          description: El TMS no permite anularla. El motivo viene saneado, sin datos personales (D2.5). También la repetición de un rechazo.
+          description: >-
+            El TMS no permite anularla, o al ACL le falta un dato para pedírselo y no lo llama (por ejemplo `ort06.contact.mail.missing`:
+            ningún correo de contacto válido). El motivo viene saneado, sin datos personales (D2.5). La repetición de un rechazo del TMS
+            devuelve lo guardado; un rechazo del ACL no se guarda y la petición se puede repetir con la misma clave cuando se corrija.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CancellationReply' }
@@ -105,6 +110,12 @@ components:
         serviceRequestCode: { type: [string, 'null'], description: 'La solicitud de la orden. Solo traza.' }
         action: { type: string, const: C, description: 'El evento de cancelación de ORT-06.' }
         requestedBy: { type: [string, 'null'], description: 'Actor seudónimo (`sub`) de quien anula; nunca un nombre (ADR-0193). Solo traza.' }
+        senderEmail:
+          type: [string, 'null']
+          description: >-
+            Correo registrado de quien anula. El TMS exige un correo de contacto: sin este ni uno de respaldo configurado en el ACL, 422
+            `ort06.contact.mail.missing`. Uno mal formado o de más de 60 caracteres se trata como ausente, no es un 400. Es un dato
+            personal: pasa al TMS y el ACL no lo guarda ni lo registra.
     CancellationReply:
       type: object
       required: [outcome]

@@ -125,13 +125,21 @@ public sealed class TranslatorAndContractTest
     }
 
     [Fact]
-    public async Task Por_omision_solo_viajan_la_aduana_y_el_regimen()
+    public async Task Por_omision_viajan_los_17_datos_adicionales_registrados_en_el_TMS()
     {
-        (await TranslatedAsync())["datosAdicionales"]!.ToJsonString().Should().Be("""{"dato01":"118","dato02":"40"}""");
+        Additional(await TranslatedAsync()).Should().Equal(new Dictionary<string, string>
+        {
+            ["dato01"] = "118", ["dato02"] = "40", ["dato03"] = "FX123A", ["dato04"] = "2026-12-04T00:00", ["dato05"] = "2026-12-02T17:00", ["dato06"] = "PECLL",
+            ["dato07"] = "NLRTM", ["dato08"] = "MSC", ["dato09"] = "MSC ANNA", ["dato10"] = "-0.5", ["dato11"] = "15", ["dato12"] = "Sí", ["dato13"] = "No",
+            ["dato14"] = "No", ["dato15"] = "Sí", ["dato16"] = "Sí", ["dato17"] = "Sí",
+        });
     }
 
+    private static Dictionary<string, string> Additional(JsonObject body) =>
+        body["datosAdicionales"]!.AsObject().ToDictionary(pair => pair.Key, pair => pair.Value!.GetValue<string>());
+
     [Fact]
-    public async Task Otro_dato_adicional_se_activa_solo_con_la_configuracion_y_se_puede_no_enviar_ninguno()
+    public async Task La_configuracion_decide_que_datos_adicionales_viajan_y_se_puede_no_enviar_ninguno()
     {
         var one = await TranslatedAsync(options: Samples.Options(o => o.AdditionalData = ["dato01", "dato02", "dato09"]));
         var none = await TranslatedAsync(options: Samples.Options(o => o.AdditionalData = []));
@@ -167,7 +175,7 @@ public sealed class TranslatorAndContractTest
     }
 
     [Fact]
-    public async Task Sin_datos_maritimos_ni_reefer_ni_estimado_solo_queda_el_regimen_y_no_hay_aire_acondicionado()
+    public async Task Un_dato_configurado_que_la_orden_no_trae_viaja_vacio_y_el_peso_declarado_dice_No()
     {
         var data = Samples.Mutate(d =>
         {
@@ -178,10 +186,16 @@ public sealed class TranslatorAndContractTest
             d["contenedores"]![1]!["pesoKg"] = 100;
         });
 
-        var header = Header(await TranslatedAsync(data, options: Samples.Options(o => o.AdditionalData = AdditionalDataKeys.All)));
+        var header = Header(await TranslatedAsync(data));
 
-        header["datosAdicionales"]!.ToJsonString().Should().Be("""{"dato02":"40"}""", "un dato que la orden no trae no viaja vacío");
+        var extra = Additional(header);
+        extra.Should().NotContainKey("dato01", "la aduana no se manda vacía: sin ella, la validación previa ya rechazó la orden");
+        extra["dato02"].Should().Be("40");
+        extra.Where(pair => string.CompareOrdinal(pair.Key, "dato03") >= 0 && pair.Key != "dato17").Should().HaveCount(14).And.OnlyContain(pair => pair.Value.Length == 0);
+        extra["dato17"].Should().Be("No", "todo el peso es declarado");
+        extra.Should().NotContainKeys("dato18", "dato19");
         header["aireAcondicionado"].Should().BeNull();
+        OrtContract.Check(JsonDocument.Parse(header.ToJsonString()).RootElement).Should().BeEmpty("el esquema admite textos vacíos");
     }
 
     [Fact]
@@ -207,19 +221,45 @@ public sealed class TranslatorAndContractTest
     }
 
     [Fact]
-    public async Task La_anulacion_C_lleva_la_clave_el_cliente_mapeado_y_el_motivo_en_notas()
+    public async Task La_anulacion_C_es_la_orden_entera_del_alta_con_el_evento_y_el_motivo_delante_de_las_notas()
     {
-        var cancel = await Samples.Homologator(Samples.Catalog()).HomologateAsync(Samples.Request(Samples.CancelData(" Cliente cancela "), OrderAction.Cancel), Cancel);
+        var upsert = await TranslatedAsync(Samples.Data());
+        var data = Samples.Mutate(d => d["motivoAnulacion"] = " Cliente cancela ");
+        var cancel = await Samples.Homologator(Samples.Catalog()).HomologateAsync(Samples.Request(data, OrderAction.Cancel), Cancel);
 
-        var call = Ort06Translator.Default.Translate(cancel.Value);
+        var header = Header(JsonNode.Parse(Ort06Translator.Default.Translate(cancel.Value).Value.Body)!.AsObject());
 
-        var header = Header(JsonNode.Parse(call.Value.Body)!.AsObject());
         header["evento"]!.GetValue<string>().Should().Be("C");
-        header["erpCodigo"]!.GetValue<string>().Should().Be("SIM-ACC-001");
-        header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20100412447", "el RUC del mapeo de CLI-0001 (D-061)");
-        header["notas"]!.GetValue<string>().Should().Be("Cliente cancela");
-        PropertyNames(header).Should().BeEquivalentTo("clienteDctoIdentidadNumero", "erpCodigo", "evento", "notas");
-        OrtContract.Check(JsonDocument.Parse(header.ToJsonString()).RootElement).Should().BeEmpty("cumple lo que ORT-06 exige para anular");
+        header["notas"]!.GetValue<string>().Should().Be("Cliente cancela · Carga delicada");
+        OrtContract.Check(JsonDocument.Parse(header.ToJsonString()).RootElement, cancelRequiresFullOrder: true).Should().BeEmpty("cumple lo que ORT-06 exige para anular");
+        header.Remove("evento");
+        header["notas"] = upsert["notas"]!.DeepClone();
+        JsonNode.DeepEquals(header, upsert).Should().BeTrue("lo demás es exactamente lo que llevó el alta");
+    }
+
+    [Theory]
+    [InlineData(null, "Carga delicada", "Carga delicada")]
+    [InlineData("Cliente cancela", null, "Cliente cancela")]
+    [InlineData(null, null, null)]
+    public async Task Las_notas_de_la_anulacion_llevan_lo_que_haya_de_motivo_y_notas(string? reason, string? notes, string? expected)
+    {
+        (await CancelNotesAsync(reason, notes)).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Si_el_motivo_y_las_notas_no_caben_juntos_viaja_solo_el_motivo()
+    {
+        var notes = new string('n', 400);
+
+        (await CancelNotesAsync(new string('m', 97), notes)).Should().HaveLength(500);
+        (await CancelNotesAsync(new string('m', 98), notes)).Should().Be(new string('m', 98));
+    }
+
+    private static async Task<string?> CancelNotesAsync(string? reason, string? notes)
+    {
+        var data = Samples.Mutate(d => (d["motivoAnulacion"], d["notas"]) = (reason, notes));
+        var cancel = await Samples.Homologator(Samples.Catalog()).HomologateAsync(Samples.Request(data, OrderAction.Cancel), Cancel);
+        return JsonNode.Parse(Ort06Translator.Default.Translate(cancel.Value).Value.Body)!["notas"]?.GetValue<string>();
     }
 
     [Fact]
