@@ -35,7 +35,7 @@ public sealed class DispatchRecord
     /// <summary>Id del sistema destino en MDM.</summary>
     public Guid TargetSystemMdmReferenceId { get; private set; }
 
-    /// <summary>La foto del <c>ServiceOrderSent</c> (JSON), tal como llegó.</summary>
+    /// <summary>La foto del <c>ServiceOrderSent</c> (JSON), sin el correo de quien transfirió la orden.</summary>
     public string Photo { get; private set; } = string.Empty;
 
     /// <summary>Momento de la primera recepción.</summary>

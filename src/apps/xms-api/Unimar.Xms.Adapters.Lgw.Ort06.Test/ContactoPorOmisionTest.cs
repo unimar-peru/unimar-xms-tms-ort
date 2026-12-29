@@ -10,7 +10,8 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Test;
 /// <summary>
 /// El contacto por omisión de ORT-06 (<c>Xms:Adapters:LGW-ORT-06:DefaultContact</c>). El Swagger declara <c>contactoMail</c> opcional, pero
 /// LOGAWARE rechazó una orden sin él (prueba real contra UNITST del 2026-12-18): cuando la orden no trae contacto viaja el configurado;
-/// si la trae, gana la de la orden; sin configurar, no viaja nada (como antes).
+/// si la trae, gana la de la orden; sin configurar, no viaja nada (como antes). El correo de quien transfiere va aparte
+/// (<see cref="CorreoDeQuienTransfiereTest"/>): aquí no lo hay.
 /// </summary>
 public sealed class ContactoPorOmisionTest
 {
@@ -109,9 +110,9 @@ public sealed class ContactoPorOmisionTest
     [Fact]
     public async Task Con_LOGAWARE_que_exige_el_correo_la_orden_sin_contacto_se_rechaza_y_con_el_contacto_por_omision_se_acepta()
     {
-        await using (var strict = await Harness.StartAsync(new HarnessSettings { Simulator = o => o.RequireContactMail = true }))
+        await using (var strict = await Harness.StartAsync(new HarnessSettings { Simulator = o => o.RequireContactMail = true, Adapter = o => o.RequireContactMail = false }))
         {
-            var rejected = (await strict.RunAsync(Samples.Sent(WithoutContact()))).Should().BeOfType<OrderRejected>().Subject;
+            var rejected = (await strict.RunAsync(Samples.SentBy(null, WithoutContact()))).Should().BeOfType<OrderRejected>().Subject;
             rejected.Reason.Should().Contain("Correo de contacto");
         }
 
@@ -121,7 +122,7 @@ public sealed class ContactoPorOmisionTest
             Adapter = o => o.DefaultContact = new Ort06DefaultContact { Mail = "operaciones@unimar.example" },
         });
 
-        (await configured.RunAsync(Samples.Sent(WithoutContact()))).Should().BeOfType<OrderAccepted>();
+        (await configured.RunAsync(Samples.SentBy(null, WithoutContact()))).Should().BeOfType<OrderAccepted>();
         JsonNode.Parse(configured.Simulator.State.LastBodyOf("SIM-ACC-001")!)!["contactoMail"]!.GetValue<string>().Should().Be("operaciones@unimar.example");
     }
 }

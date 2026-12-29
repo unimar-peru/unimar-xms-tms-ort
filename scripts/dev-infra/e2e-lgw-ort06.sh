@@ -131,6 +131,7 @@ verificar "VALORLARGO: rechazada, no se trunca" 1 "$(acuses_con VALORLARGO 'ort0
 verificar "SECA: accepted (carga seca, sin transportista ni reefer)" 1 "$(acuses_con SECA "$ACEPTADA")"
 verificar "BOOKINGLARGO: accepted (dctoRef se omite, el booking va completo en dctoReferenciaB)" 1 "$(acuses_con BOOKINGLARGO "$ACEPTADA")"
 verificar "IMPO: rechazada sin llamar, sin plantilla de tramos" 1 "$(acuses_con IMPO 'ort06.operation.unsupported')"
+verificar "SINCORREO: rechazada sin llamar, quien transfiere no tiene correo" 1 "$(acuses_con SINCORREO 'ort06.contact.mail.missing')"
 verificar "AJENO: sin acuse ni DLQ" 0 "$(( $(n_acuses AJENO) + $(n "$DLQ" AJENO) ))"
 verificar "VENENO: en la DLQ y sin acuse (ilegible)" "1 0" "$(n "$DLQ" VENENO) $(n_acuses VENENO)"
 verificar "BASURA: acuse failed y DLQ tras los reintentos" "1 1" "$(acuses_con BASURA 'ce_type:xms.tms-order.failed') $(n "$DLQ" BASURA)"
@@ -155,7 +156,7 @@ verificar "LOGAWARE vio 1 inicio de sesión mientras el token vale (sin tormenta
 
 FILAS="$(docker exec "$XMS_CONTENEDOR_SQL" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$PASS" -d unimar_xms -h -1 -W \
   -Q "SET NOCOUNT ON; SELECT COUNT(*) FROM xms_correlation.OrderCorrelations WHERE OrderId LIKE '$PREFIJO-%' AND AdapterCode='LGW-ORT-06' AND AdapterFamily='LGW-ORT' AND AdapterSystem='LGW'" 2>/dev/null | tr -d '[:space:]')"
-verificar "Correlaciones del prefijo con código, familia y sistema (todas menos AJENO y VENENO; BASURA, CAIDO y LENTA quedan «en curso» tras la DLQ, D-027)" 29 "${FILAS:-0}"
+verificar "Correlaciones del prefijo con código, familia y sistema (todas menos AJENO y VENENO; BASURA, CAIDO y LENTA quedan «en curso» tras la DLQ, D-027)" 30 "${FILAS:-0}"
 
 # D-036: dos réplicas. La segunda espera SIN consumir (un solo miembro en el grupo); al morir la líder de golpe (kill -9, sin cerrar nada) SQL Server libera el
 # candado, la segunda lo toma y consume. Tras una muerte brusca el reparto de particiones espera además la sesión del grupo de Kafka (45 s por omisión).

@@ -242,14 +242,18 @@ public static class LogawareSeeds
     }
 
     /// <summary>Una versión de la orden con sus datos; sin datos, la orden de ejemplo.</summary>
-    public sealed record OrderVersion(long Number, JsonObject? Payload = null);
+    public sealed record OrderVersion(long Number, JsonObject? Payload = null)
+    {
+        /// <summary>El correo de quien transfiere; nulo, el evento no lo trae.</summary>
+        public string? SenderEmail { get; init; } = SilPhoto.SenderEmail;
+    }
 
     public static SilEvent Issued(string order, string erp, long version) => Issued(order, erp, new OrderVersion(version));
 
     public static SilEvent Issued(string order, string erp, OrderVersion version) =>
         new(ServiceOrderSentContract.EventType, SilPhoto.JobId(order), SilPhoto.Json(SilPhoto.Build(new SilPhotoSpec
         {
-            OrderId = order, Erp = erp, RequestVersion = version.Number, Order = version.Payload ?? Data(),
+            OrderId = order, Erp = erp, RequestVersion = version.Number, Order = version.Payload ?? Data(), SenderEmail = version.SenderEmail,
         })))
         {
             Order = order,

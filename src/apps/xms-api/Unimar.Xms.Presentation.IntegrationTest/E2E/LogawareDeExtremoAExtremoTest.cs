@@ -82,6 +82,12 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         simulated.Submissions.Should().Be(1, "CA-XMS-008: una sola orden en LOGAWARE");
         broker.Simulator.State.LastBodyOf(erp).Should().NotContain("TX-2026-", "CA-XMS-025: el sistema externo no recibe el identificador de transacción");
         broker.Simulator.State.LastBodyOf(erp).Should().Contain("""{"dato01":"118","dato02":"40"}""", "embarca por PECLL y es EXPO, con los mapas del archivo del host");
+        broker.Simulator.State.LastBodyOf(erp).Should().Contain($"\"contactoMail\":\"{SilPhoto.SenderEmail}\"", "viaja el correo de quien transfirió la orden en SIL");
+        await using (var db = broker.CreateContext())
+        {
+            var erpCodigo = ErpCodigo.Create(erp).Value;
+            (await db.Dispatches.AsNoTracking().SingleAsync(d => d.ErpCodigo == erpCodigo, Cancel)).Photo.Should().NotContain(SilPhoto.SenderEmail, "es un dato personal y la anulación no lo usa");
+        }
 
         var row = await CorrelationAsync(order);
         row.Status.Should().Be(CorrelationStatus.Accepted);
@@ -387,6 +393,7 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
     [InlineData("sin producto", "ort06.field.required")]
     [InlineData("lugar dado de baja", "ort06.location.missing")]
     [InlineData("tipo de operación sin plantilla de tramos", "ort06.operation.unsupported")]
+    [InlineData(WithoutSenderEmail, "ort06.contact.mail.missing")]
     public async Task Lo_que_no_cumple_se_rechaza_antes_de_llamar_y_el_rechazo_dice_el_motivo(string caso, string code)
     {
         Require();
@@ -410,10 +417,12 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
                 case "código de producto que no cabe y sin equivalencia": d["tipoCarga"] = new string('P', 21); break;
                 case "sin producto": d.Remove("tipoCarga"); break;
                 case "tipo de operación sin plantilla de tramos": d["tipoOperacion"] = "IMPO"; break;
+                case WithoutSenderEmail: break;
                 default: d["ubicaciones"]!["depositoTemporal"] = "DEP-BAJA-01"; break;
             }
         });
-        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, data)));
+        var sender = caso == WithoutSenderEmail ? null : SilPhoto.SenderEmail;
+        await broker.PublishAsync(LogawareSeeds.Issued(order, erp, new LogawareSeeds.OrderVersion(1, data) { SenderEmail = sender }));
 
         var result = await ResultAsync(order);
 
@@ -426,6 +435,8 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         broker.Simulator.State.Find(erp).Should().BeNull();
         (await CorrelationAsync(order)).Status.Should().Be(CorrelationStatus.Rejected);
     }
+
+    private const string WithoutSenderEmail = "quien transfiere sin correo registrado";
 
     private static string OriginOf(string caso) => caso switch
     {

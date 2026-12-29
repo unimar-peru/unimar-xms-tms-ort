@@ -58,6 +58,19 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
         configuration.GetSection("Xms:Adapters:LGW-ORT-06").Get<Ort06Options>()!;
 
     [Fact]
+    public void El_archivo_del_host_exige_correo_de_contacto_y_el_entorno_puede_apagarlo()
+    {
+        var relaxed = new ConfigurationBuilder()
+            .AddConfiguration(Shipped())
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Xms:Adapters:LGW-ORT-06:RequireContactMail"] = "false" })
+            .Build();
+
+        Shipped()["Xms:Adapters:LGW-ORT-06:RequireContactMail"].Should().NotBeNull("la opción se ve en el archivo");
+        Bind(Shipped()).RequireContactMail.Should().BeTrue();
+        Bind(relaxed).RequireContactMail.Should().BeFalse();
+    }
+
+    [Fact]
     public void El_archivo_que_viaja_con_el_host_deja_a_LGW_ORT_06_apagado_y_sin_URL_que_pone_el_entorno()
     {
         var configuration = Shipped();

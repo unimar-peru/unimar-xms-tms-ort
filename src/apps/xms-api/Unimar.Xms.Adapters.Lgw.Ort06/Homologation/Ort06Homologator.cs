@@ -51,7 +51,7 @@ public sealed class Ort06Homologator(Ort06Sources sources, Ort06Options options)
             return Result<OrderRequest>.Failure(resolved.Error);
         }
 
-        var input = new Ort06Input(request.Receipt.ErpCodigo!.Value, data, options);
+        var input = new Ort06Input(request.Receipt.ErpCodigo!.Value, data, options) { SenderEmail = request.SenderEmail };
         var order = HomologatedOrderBuilder.Build(input, resolved.Value);
         var json = JsonSerializer.SerializeToElement(order, Ort06OrderDataReader.Options);
         return Result<OrderRequest>.Success(request with { Data = json });

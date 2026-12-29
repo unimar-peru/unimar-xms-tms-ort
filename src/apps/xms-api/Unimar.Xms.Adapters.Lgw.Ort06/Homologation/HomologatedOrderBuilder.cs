@@ -74,7 +74,7 @@ public static class HomologatedOrderBuilder
             Expedient = TextNormalizer.Upper(data.Expedient),
             CustomerRuc = resolved.Parties.Customer.Document,
             CustomerKey = resolved.Parties.Customer.Key,
-            Contact = Contact(data.Customer?.Contact) ?? DefaultContact(options.DefaultContact),
+            Contact = HeaderContact.Of(data, input.SenderEmail, options.DefaultContact),
             CargoType = new CodeName(resolved.CargoType.TargetCode, resolved.CargoType.TargetName),
             CargoCategory = new CodeName(resolved.CargoCategory.TargetCode, resolved.CargoCategory.TargetName),
             ServiceTypeName = resolved.ServiceType?.TargetName,
@@ -107,30 +107,6 @@ public static class HomologatedOrderBuilder
 
     private static decimal Rounded(decimal value) => Math.Round(value, Decimals, MidpointRounding.AwayFromZero);
 
-    // El contacto de la orden, normalizado; si no trae ningún dato, null para que entre el contacto por omisión.
-    private static Ort06Contact? Contact(Ort06Contact? contact)
-    {
-        if (contact is null)
-        {
-            return null;
-        }
-
-        var normalized = new Ort06Contact
-        {
-            Name = TextNormalizer.Clean(contact.Name),
-            Mail = TextNormalizer.Clean(contact.Mail),
-            Mobile = TextNormalizer.Digits(contact.Mobile),
-        };
-        return IsEmpty(normalized) ? null : normalized;
-    }
-
-    // LOGAWARE exige contactoMail en la práctica (prueba real del 2026-12-18): sin contacto en la orden viaja el configurado.
-    private static Ort06Contact? DefaultContact(Ort06DefaultContact? configured) =>
-        configured is null ? null : Contact(new Ort06Contact { Name = configured.Name, Mail = configured.Mail, Mobile = configured.Mobile });
-
-    private static bool IsEmpty(Ort06Contact contact) =>
-        string.IsNullOrEmpty(contact.Name) && string.IsNullOrEmpty(contact.Mail) && string.IsNullOrEmpty(contact.Mobile);
-
     private static TripWindows Windows(Ort06Appointments citas, TimeSpan tolerance) =>
         new(Window(citas.DepotPickup!, tolerance), Window(citas.Filling!, tolerance), Window(citas.PortEntry!, tolerance));
 
@@ -145,4 +121,8 @@ public static class HomologatedOrderBuilder
 /// <param name="ErpCodigo">Clave de la orden.</param>
 /// <param name="Data">Datos de SIL.</param>
 /// <param name="Options">Configuración de ORT-06.</param>
-public sealed record Ort06Input(string ErpCodigo, Ort06OrderData Data, Ort06Options Options);
+public sealed record Ort06Input(string ErpCodigo, Ort06OrderData Data, Ort06Options Options)
+{
+    /// <summary>Correo de quien transfirió la orden en SIL, si el evento lo trae.</summary>
+    public string? SenderEmail { get; init; }
+}

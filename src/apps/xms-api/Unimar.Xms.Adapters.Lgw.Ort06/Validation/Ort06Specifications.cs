@@ -38,7 +38,8 @@ public static class Ort06Specifications
         .And(Refrigeration)
         .And(OrderCargoSpecifications.Lines)
         .And(Places)
-        .And(OrderScheduleSpecifications.Schedule);
+        .And(OrderScheduleSpecifications.Schedule)
+        .And(ContactMail);
 
     /// <summary>Anulación «C»: la clave de la orden y el cliente (obligatorio en la API).</summary>
     public static Specification<Ort06Candidate> Cancellation { get; } = Identity
@@ -46,6 +47,11 @@ public static class Ort06Specifications
         .And(Specification<Ort06Candidate>.Rule(
             c => c.Data.CancelReason is null || c.Data.CancelReason.Length <= Ort06Limits.Notes,
             new Error("ort06.cancel.reason.length", $"El motivo de anulación excede {Ort06Limits.Notes} caracteres.")));
+
+    // LOGAWARE rechaza con un 400 el alta sin correo de contacto: se rechaza aquí, sin gastar cupo. El motivo no cita el correo recibido (S-34).
+    private static Specification<Ort06Candidate> ContactMail => Specification<Ort06Candidate>.Rule(
+        c => !c.Options.RequireContactMail || HeaderContact.Of(c.Data, c.Request.SenderEmail, c.Options.DefaultContact)?.Mail is not null,
+        new Error("ort06.contact.mail.missing", "El usuario que transfirió la orden no tiene un correo válido registrado.", "contacto.correo"));
 
     private static Specification<Ort06Candidate> Identity => Specification<Ort06Candidate>.From(candidate =>
     {

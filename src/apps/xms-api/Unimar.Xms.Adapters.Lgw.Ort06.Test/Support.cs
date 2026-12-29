@@ -63,7 +63,19 @@ internal static class Samples
     {
         var receipt = new OrderReceipt(
             Adapter, OrderId.Create("ORD-1").Value, OrderVersion.Create(1).Value, Tx, erp is null ? null : ErpCodigo.Create(erp).Value);
-        return new OrderRequest(receipt, action, data is null ? null : JsonDocument.Parse(data.ToJsonString()).RootElement) { MessageId = Guid.NewGuid() };
+        var json = data?.DeepClone().AsObject();
+        string? sender = null;
+        if (json?["dispatch"] is JsonObject dispatch && dispatch.Remove("senderEmail", out var email) && action == OrderAction.Upsert)
+        {
+            // Como OrderRequestFactory: el correo de quien transfiere viaja fuera de los datos de la orden, y la anulación no lo tiene.
+            sender = email?.GetValue<string>();
+        }
+
+        return new OrderRequest(receipt, action, json is null ? null : JsonDocument.Parse(json.ToJsonString()).RootElement)
+        {
+            MessageId = Guid.NewGuid(),
+            SenderEmail = sender,
+        };
     }
 
     /// <summary>
@@ -75,6 +87,10 @@ internal static class Samples
         var photo = Unimar.Xms.TestSupport.SilPhoto.Build(new Unimar.Xms.TestSupport.SilPhotoSpec { OrderId = "ORD-1", Erp = erp, Order = data ?? Data() });
         return Request(photo, action, erp);
     }
+
+    /// <summary>Un alta como <see cref="Sent"/>, transferida por un usuario con ese correo; nulo, el evento no lo trae.</summary>
+    public static OrderRequest SentBy(string? senderEmail, JsonObject? data = null, string erp = "SIM-ACC-001") =>
+        Sent(data, erp: erp) with { SenderEmail = senderEmail };
 
     /// <summary>Los datos mínimos de una anulación «C» en el modelo interno: el cliente (código y RUC de SIL) y, si se indica, el motivo.</summary>
     public static JsonObject CancelData(string? reason = null, string? code = "CLI-0001", string? ruc = "20100412447")

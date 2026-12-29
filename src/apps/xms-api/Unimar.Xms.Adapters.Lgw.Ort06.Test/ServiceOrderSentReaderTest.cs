@@ -170,6 +170,7 @@ public sealed class ServiceOrderSentReaderTest
         // El RUC del ejemplo (20512345678) no cumple el dígito verificador de R-09, pero aquí no se comprueba: ese cliente tiene fila
         // en XMS y viaja el de la fila; cuál comprobar lo sabe la homologación (D-061).
         var photo = Fixture();
+        photo["dispatch"]!["senderEmail"] = Unimar.Xms.TestSupport.SilPhoto.SenderEmail;
         var result = new Ort06Validator(Samples.Options(o => o.ContainerSpecs["40RH"] = new ContainerSpec { NominalVolumeM3 = 67.3m, EstimatedWeightKg = 29000m }))
             .Validate(Samples.Request(photo, erp: "OS-00012-01-03"));
 

@@ -5,7 +5,7 @@
 > **Fase:** 5 — Entrega y Operaciones
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.25.0
+> **Versión:** 0.26.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [plan de implementación](../02-diseno/plan-implementacion-xms-001.es.md) (paso 2e), [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md) y [Blueprint](../02-diseno/blueprint-xms-001.es.md) §6.5.3
 
@@ -23,7 +23,7 @@ El adaptador viene **apagado**. Lo enciende el entorno, no el archivo.
 | :--- | :--- | :--- |
 | Configuración común | `Unimar.Xms.Presentation/config/adapters/LGW-ORT-06.json` (o `.yaml`; un solo formato, D-012) | Versionado; **sin secretos** |
 | Encender y apuntar al TMS | `Xms__Adapters__LGW-ORT-06__Enabled=true`, `Xms__Adapters__LGW-ORT-06__BaseUrl=<URL de la API con su prefijo>` (en el entorno de pruebas de LOGAWARE, `https://unimar.logaware.net/test-api`) y `Xms__Adapters__LGW-ORT-06__LoginUrl=<URL absoluta de LO-01>` (otro host: `…/lms-mobile/api/LoginWebAPI`). Las dos del mismo lado: ambas remotas o ambas en loopback | Entorno; **nunca** en el archivo (el archivo deja `LoginUrl` vacía a propósito) |
-| Contacto por omisión de ORT-06 | `Xms__Adapters__LGW-ORT-06__DefaultContact__Mail` (obligatorio en la práctica), `Xms__Adapters__LGW-ORT-06__DefaultContact__Name` y `Xms__Adapters__LGW-ORT-06__DefaultContact__Mobile`. Viaja en `contactoMail`, `contactoNombre` y `contactoCelular` cuando la orden de SIL no trae contacto (hoy `ServiceOrderSent` nunca lo trae). **Sin `Mail`, LOGAWARE rechaza el alta** con «El campo 'Correo de contacto' no tiene un formato válido.» (prueba real del 2026-12-18) | Entorno; el archivo lo deja vacío. Correo válido de hasta 60 caracteres, nombre hasta 20 y celular hasta 20 dígitos: si no, el host no arranca |
+| Contacto de respaldo de ORT-06 (**opcional**) | `Xms__Adapters__LGW-ORT-06__DefaultContact__Mail`, `Xms__Adapters__LGW-ORT-06__DefaultContact__Name` y `Xms__Adapters__LGW-ORT-06__DefaultContact__Mobile`. En `contactoMail` viaja el correo registrado de **quien transfirió la orden en SIL**; `Mail` solo se usa si ese falta o no es válido. `Name` y `Mobile`, si se configuran, viajan siempre que la orden no traiga contacto. Sin ningún correo válido, XMS rechaza la orden sin llamar (`ort06.contact.mail.missing`, 4.1) | Entorno; el archivo lo deja vacío. Correo válido de hasta 60 caracteres, nombre hasta 20 y celular hasta 20 dígitos: si no, el host no arranca |
 | Credenciales de LO-01 | `Credentials:UsernameRef`, `Credentials:PasswordRef` y `Credentials:CompanyCodeRef` del archivo apuntan a `env:XMS_LGW_USER`, `env:XMS_LGW_PASSWORD` y `env:XMS_LGW_COMPANY` (el código de compañía de LOGAWARE; `UNITST` en su entorno de pruebas), o a `file:/ruta` para un secreto montado | **Los valores solo en el almacén de secretos del entorno** (S-43) |
 | Base y Kafka | `ConnectionStrings__Xms`, `Messaging__Kafka__BootstrapServers` | Entorno |
 | Esquema | `Unimar.Xms.Migrator` antes de arrancar la API; la API no migra (D-015) | Despliegue |
@@ -128,10 +128,10 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 | `Xms__Adapters__LGW-ORT-06__BaseUrl` | No arranca: `Falta Xms:Adapters:LGW-ORT-06:BaseUrl con el adaptador encendido` | No arranca: `Configuración inválida de LOGAWARE para LGW-ORT-06: BaseUrl debe ser una URL http o https absoluta` |
 | `Xms__Adapters__LGW-ORT-06__LoginUrl` | No arranca: `Falta Xms:Adapters:LGW-ORT-06:LoginUrl con el adaptador encendido` | No arranca: `…LoginUrl debe ser una URL http o https absoluta` |
 | `XMS_LGW_USER`, `XMS_LGW_PASSWORD` y `XMS_LGW_COMPANY` (las leen `Credentials:UsernameRef`, `PasswordRef` y `CompanyCodeRef`) | No arranca: `…Credentials:UsernameRef: la referencia «env:XMS_LGW_USER» no resuelve a ningún valor` (o `PasswordRef`, `CompanyCodeRef`) | **Arranca**: el fallo sale con la primera orden, al iniciar sesión |
-| `Xms__Adapters__LGW-ORT-06__DefaultContact__Mail` | **Arranca**: LOGAWARE rechaza cada alta por el correo de contacto | Igual |
+| `Xms__Adapters__LGW-ORT-06__DefaultContact__Mail` (opcional) | **Arranca**: solo se rechazan las órdenes de usuarios sin correo válido en SIL. Exige una versión de SIL que envíe `dispatch.senderEmail`; con una anterior se rechazan todas | Igual |
 | `Authentication__Jwks__Url` (JWKS de UMS) | **Arranca** con la dirección de relleno `https://ums.invalid/…`: XMS no puede validar el token de SIL y las anulaciones no pasan | Igual |
 
-Las tres que **no** avisan al arrancar (`Enabled`, `DefaultContact__Mail` y `Authentication__Jwks__Url`) se revisan a mano, y en `QA` también las credenciales. La guarda además rechaza en `Uat` y `Production` una `BaseUrl` o `LoginUrl` local o de simulador; en `QA` se acepta sin aviso.
+Las dos obligatorias que **no** avisan al arrancar (`Enabled` y `Authentication__Jwks__Url`) se revisan a mano, y en `QA` también las credenciales. La guarda además rechaza en `Uat` y `Production` una `BaseUrl` o `LoginUrl` local o de simulador; en `QA` se acepta sin aviso.
 
 **Lo que sigue abierto (propuesta, sin ADR aceptado):** el almacén de secretos de UAT y PRODUCCIÓN (G-019), el despliegue de ambos ambientes y sus hosts públicos (G-020) y las URLs y credenciales de LOGAWARE y los clústeres Kafka de esos ambientes (G-021). Hasta entonces, `Uat` y `Production` solo se prueban con el host de pruebas, no están desplegados.
 
@@ -159,7 +159,8 @@ Las tres que **no** avisan al arrancar (`Enabled`, `DefaultContact__Mail` y `Aut
 | `WindowTolerance` | 60 min | Ventana cuando SIL solo trae la hora de la cita. Entre cero (excluido) y un día; se valida al arrancar |
 | `ConsolidatedShipmentTypes` | `LCL`, `LCL-LCL`, `CONS-TERRESTRE`, `CONS-AEREO` | Códigos de tipo de embarque de SIL que viajan con `ftlltl` = `L` (F-008). Los demás van con `Defaults:Modality`. Si MDM añade un tipo consolidado, hay que sumarlo aquí: un código que no está en la lista no avisa |
 | `Defaults:*` | `F`, `MEDIA`, 1 PEN, entrega en un viaje = `false` | Obligatorios de ORT-06 que SIL no tiene (R-16); `Modality`, `Priority` y `DeliveryInOneTrip` siguen el seguimiento v0.2 (F-008, F-015, F-023). `Priority` ∈ `ALTA`, `MEDIA`, `BAJA` y `CargoValue` entre 1 y 999999999.99; se validan al arrancar |
-| `DefaultContact:*` (`Name`, `Mail`, `Mobile`) | Vacío (no se envía contacto por omisión) | Contacto de la cabecera cuando la orden no trae ninguno; si la orden trae uno, viaja el de la orden. `Mail` con formato de correo y hasta 60 caracteres, `Name` hasta 20 y `Mobile` hasta 20 dígitos (límites del Swagger); se valida al arrancar. LOGAWARE exige `contactoMail` aunque el Swagger lo declare opcional |
+| `DefaultContact:*` (`Name`, `Mail`, `Mobile`) | Vacío | Respaldo opcional del contacto de la cabecera: `Name` y `Mobile` viajan si la orden no trae contacto; `Mail`, solo si tampoco es válido el correo de quien transfirió la orden en SIL. `Mail` con formato de correo y hasta 60 caracteres, `Name` hasta 20 y `Mobile` hasta 20 dígitos (límites del Swagger); se valida al arrancar |
+| `RequireContactMail` | `true` | Rechaza sin llamar el alta que no tiene ningún correo de contacto válido, porque LOGAWARE la rechaza aunque el Swagger declare `contactoMail` opcional. Si LOGAWARE lo hace opcional de verdad: `Xms__Adapters__LGW-ORT-06__RequireContactMail=false` y reiniciar; esas órdenes viajan sin el campo |
 | `AdditionalData` | `dato01` y `dato02` | Qué «Datos adicionales» se envían. Solo admite `dato01` a `dato19`; se valida al arrancar. Ver 2.2 |
 | `CustomsOffices:{PUERTO}` | `PECLL` = `118`, `PEPAI` = `046` | Código de aduana (`dato01`) por puerto de embarque: texto de exactamente tres dígitos, con sus ceros. No puede quedar vacío si se envía `dato01`; se valida al arrancar |
 | `CustomsRegimes:{OPERACIÓN}` | `EXPO` = `40` | Código de régimen aduanero (`dato02`) por tipo de operación, solo dígitos. No puede quedar vacío si se envía `dato02`; se valida al arrancar |
@@ -237,6 +238,7 @@ El rechazo **es un resultado**, no un fallo: SIL lo recibe en `xms.tms-order.eve
 | `ort06.customer.not_found` | Dar de alta al cliente en LOGAWARE (CLI-02 o el TMS) con el RUC que envía SIL y reenviar; XMS no lo crea. Si el cliente tiene fila en `[xms_lgw_ort06].[Sil_Logaware_Clientes]`, comprobar antes que su documento sea el correcto: la fila vigente manda sobre el RUC de SIL |
 | `ort06.contract.length` | Una equivalencia o un dato de lugar no cabe en ORT-06: corregir el valor en su dueño, nunca truncarlo. Si el motivo nombra un código SIL de tipo de carga (producto) o de categoría de carga (tipo de producto), registrar su equivalencia en `xms_homologation.Equivalences`, con código y nombre de hasta 20 caracteres; SIL reenvía la orden con una versión nueva |
 | `ort06.cargo.*`, `ort06.schedule.*`, `ort06.field.*`, `ort06.customer.ruc.invalid` | El dato viene mal de SIL: corregir en SIL y reenviar. Si el motivo de `ort06.customer.ruc.invalid` habla del documento mapeado, lo que se corrige es la fila del cliente en XMS |
+| `ort06.contact.mail.missing` | El usuario que transfirió la orden no tiene un correo válido (formato de correo, hasta 60 caracteres): registrarlo en su usuario y volver a transferir la orden desde SIL. Si pasa con **todos** los usuarios, SIL no envía `dispatch.senderEmail`: comprobar su versión y, mientras tanto, configurar `DefaultContact__Mail` |
 | `ort06.customs.office.missing` | El puerto de embarque que nombra el motivo no tiene código de aduana en XMS. Si el puerto es correcto, pedir el código al área usuaria, añadirlo (2.2) y reiniciar; si no lo es, corregirlo en SIL. En ambos casos, SIL reenvía la orden con una versión nueva |
 | `ort06.customs.regime.missing` | El tipo de operación que nombra el motivo no tiene régimen en XMS: pedir el código al área usuaria, añadirlo (2.2) y reiniciar; SIL reenvía la orden con una versión nueva |
 | `lgw.ort06.already_planned` | LOGAWARE no admite cambios tras planificar: se resuelve fuera de SIL y no se reintenta; no hay tarea automática (D-019 de SIL) |
@@ -423,6 +425,7 @@ El escenario de cada orden lo elige su `erpCodigo` (`SIM-REJECT-…`, `SIM-PLANN
 
 | Versión | Fecha | Autor | Cambios |
 | :--- | :--- | :--- | :--- |
+| 0.26.0 | 2026-12-29 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | `contactoMail` es el correo de quien transfiere la orden en SIL: `DefaultContact` pasa a respaldo opcional, parámetro `RequireContactMail` y qué hacer con `ort06.contact.mail.missing` (4.1) |
 | 0.25.0 | 2026-12-28 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Cupo de 60 llamadas por hora a LOGAWARE: parámetros `Quota`, señales, alerta y procedimiento 4.7. Guía de encendido 1.6 con el error de cada variable, comprobada arrancando, y carga oficial de la homologación con `Unimar.Xms.Migrator seed` |
 | 0.24.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Lugares de MDM por su id: tabla `MdmLocations`, cómo rellenarla al actualizar (4.9) y qué hacer con `ort06.location.ambiguous` y `ort06.location.missing` (4.1) |
 | 0.23.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | El cliente viaja con su RUC de SIL y su fila de mapeo es opcional (enmienda de D-061): qué hacer con `ort06.homologation.missing`, `ort06.customer.not_found` y `ort06.customer.ruc.invalid`, y cuándo tocar la fila de un cliente (4.1) |

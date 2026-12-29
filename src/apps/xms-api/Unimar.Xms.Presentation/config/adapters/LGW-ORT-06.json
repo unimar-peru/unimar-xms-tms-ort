@@ -49,6 +49,7 @@
           "Mail": "",
           "Mobile": ""
         },
+        "RequireContactMail": true,
         "CustomerCacheTtl": "1.00:00:00",
         "CarrierCacheTtl": "1.00:00:00",
         "WindowTolerance": "01:00:00",

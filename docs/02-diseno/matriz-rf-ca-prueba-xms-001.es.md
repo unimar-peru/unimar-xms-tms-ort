@@ -5,7 +5,7 @@
 > **Fase:** 2 — Diseño y Arquitectura
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.1.15
+> **Versión:** 0.1.16
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [PRD-XMS-001](../01-concepcion/prd-xms-001.es.md) y [plan de implementación](./plan-implementacion-xms-001.es.md) (Incremento 2, salida «matriz RF → CA → prueba»)
 
@@ -86,6 +86,8 @@ Los nombres de abajo son los de la clase y el método de prueba; `E2E` es `Logaw
 | El simulador no entra al producto (no cuelga de ninguna capa y solo lo usan pruebas) | `CapasTest.El_simulador_de_LOGAWARE_no_depende_de_ninguna_capa_y_solo_lo_usan_las_pruebas` |
 | Todo adaptador registrado tiene su fila y su código sale del nombre del proyecto (D-006) | `AdaptadoresRegistradosTest` |
 | Sin secretos en logs, trazas ni mensajes de error (S-34, S-43, RNF-XMS-07) | `PIPE.Ni_el_token_ni_las_credenciales_aparecen_en_los_registros_ni_en_los_mensajes_de_error`; `E2E.El_rastro_de_la_orden...`; `TransportAndAuthTest` (mensajes sin token ni credencial) |
+| `contactoMail` es el correo de quien transfirió la orden en SIL, con `DefaultContact:Mail` de respaldo; sin ninguno válido la orden se rechaza sin gastar llamadas, salvo con `RequireContactMail` en `false`; la anulación no lo exige | `CorreoDeQuienTransfiereTest`; `ContactoPorOmisionTest`; `ConfiguracionDeLogawareTest.El_archivo_del_host_exige_correo_de_contacto_y_el_entorno_puede_apagarlo`; `E2E.Lo_que_no_cumple_se_rechaza_antes_de_llamar...` |
+| El correo de quien transfiere no sale en registros, trazas, métricas ni en el rechazo de XMS, y no se guarda con el envío (S-34) | `CorreoDeQuienTransfiereTest.El_correo_no_sale_en_registros_trazas_metricas_ni_en_los_desenlaces`; `OrderContractsTest.El_correo_de_quien_transfiere_llega_a_la_solicitud_y_queda_fuera_de_la_foto_que_se_guarda` |
 | Credenciales solo por referencia (`env:`, `file:`), nunca por valor | `OptionsAndSecretsTest`; `ConfiguracionDeLogawareTest.Las_credenciales_del_archivo_son_referencias_y_nunca_valores`; `ConfiguracionDeLogawareTest.Ningun_archivo_de_configuracion_que_viaja_contiene_una_credencial_en_claro` |
 | El adaptador está apagado por omisión y falla al encenderse con una configuración inválida | `ModuleTest` |
 | Las llamadas a LOGAWARE se limitan con el limitador de la shell `Resilience` (GCRA, D-045), uno por adaptador: la ráfaga no supera el límite, la llamada espera su turno en orden, el tope de espera falla como indisponibilidad transitoria sin tocar el circuito, y un 429 pausa con `Retry-After` en segundos o fecha (D-033; valores propuestos) | `RateLimiterTest` (ráfaga, ventanas, orden, tope, pausa, cancelación, opciones y métricas con reloj controlado); `RateLimitedTransportTest` (la espera no es muestra del circuito ni consume el plazo HTTP, `Retry-After`); `ConfiguracionDeLogawareTest` (JSON y YAML); `E2E.LogawareLimitador...Una_rafaga_de_sesenta_ordenes...` y `...Un_429_con_Retry_After_pausa_a_todos_los_llamadores...` (ritmo medido en el simulador); `LogawareSimulatorTest` (escenario `429`) |
@@ -131,18 +133,18 @@ Medido con `bash scripts/verify-local.sh prepush` (secretos, solución completa,
 | Proyecto de prueba | Pruebas |
 | :--- | ---: |
 | `Unimar.Xms.Domain.Test` | 105 |
-| `Unimar.Xms.Application.Test` | 248 |
+| `Unimar.Xms.Application.Test` | 251 |
 | `Unimar.Xms.Infrastructure.Test` | 123 |
 | `Unimar.Xms.Infrastructure.IntegrationTest` (SQL Server real) | 55 |
 | `Unimar.Xms.Adapters.Common.Test` | 7 |
 | `Unimar.Xms.Adapters.Lgw.Test` | 258 |
-| `Unimar.Xms.Adapters.Lgw.Ort06.Test` | 394 |
+| `Unimar.Xms.Adapters.Lgw.Ort06.Test` | 419 |
 | `Unimar.Xms.Adapters.Eco.Tst00.Test` | 21 |
 | `Unimar.Xms.Simulators.Logaware.Test` | 70 |
 | `Unimar.Xms.Migrator.Test` | 18 |
 | `Unimar.Xms.Presentation.IntegrationTest` (incluye los de extremo a extremo de `LGW-ORT-06` y 1 de dos réplicas, con Kafka y SQL Server reales) | 279 |
 
-Los recuentos son los medidos el 2026-12-28, cada proyecto por separado y con Docker en marcha; la cobertura es la del último `prepush` completo.
+Los recuentos son los medidos el 2026-12-28, cada proyecto por separado y con Docker en marcha; los de `Application.Test` y `Adapters.Lgw.Ort06.Test`, el 2026-12-29; la cobertura es la del último `prepush` completo.
 
 Cobertura de líneas: **98,0 %** combinada (Domain, Application y adaptadores) y **98,9 %** solo sobre los adaptadores, frente al mínimo del 80 % ([D-007](../../DECISIONS.md#decisiones-locales) y [D-025](../../DECISIONS.md#decisiones-locales)). El desglose por proyecto está en el informe de `coverage-dotnet.sh`. No se mide el simulador, `Infrastructure` ni `Presentation`, como hasta hoy. El E2E local con `dev-infra` (`scripts/dev-infra/e2e-lgw-ort06.sh`) también quedó en verde con sus 33 comprobaciones (incluye el caso `LIMITE`: 429 con `Retry-After` y, en el paso 8, dos procesos con `kill -9` de la líder).
 
@@ -174,6 +176,7 @@ Mientras no se cierre, el adaptador queda **«100 % contra simulador, cierre con
 | 0.1.2 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Presupuesto de llamadas por orden y tope de tiempo total (D-035): regla con sus pruebas y recuentos medidos |
 | 0.1.3 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Candado de líder por adaptador (D-036): regla con sus pruebas (unitarias, SQL Server real, dos hosts y dos procesos) y recuentos medidos |
 | 0.1.4 | 2026-11-19 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Bordes que fallan cerrado (D-038): reglas con sus pruebas, recuentos medidos y las pruebas de extremo a extremo de `LGW-ORT-06` del host que se saltaban en silencio por un plazo de manejador incoherente con D-035 ahora corren |
+| 0.1.16 | 2026-12-29 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Correo de quien transfiere en ORT-06: dos reglas con sus pruebas y recuentos medidos de `Adapters.Lgw.Ort06.Test` (419) y `Application.Test` (251) |
 | 0.1.15 | 2026-12-28 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Cupo de 60 llamadas por hora a LOGAWARE y homologación oficial: dos reglas con sus pruebas, pendiente de SP-XMS-10 acotado y recuentos medidos |
 | 0.1.14 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Lugares de MDM por su id: tres reglas con sus pruebas y recuento medido de `Adapters.Lgw.Ort06.Test` (391) |
 | 0.1.13 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | RUC del cliente de SIL sin exigir mapeo (enmienda de D-061): una regla nueva, CA-XMS-005 con los nombres vigentes de sus pruebas y recuento medido de `Adapters.Lgw.Ort06.Test` (382) |

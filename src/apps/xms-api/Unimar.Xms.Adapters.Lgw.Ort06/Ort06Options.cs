@@ -52,10 +52,9 @@ public sealed class Ort06Defaults
 }
 
 /// <summary>
-/// Contacto de la cabecera de ORT-06 que se envía cuando la orden de SIL no trae ninguno (<c>contactoNombre</c>, <c>contactoMail</c>,
-/// <c>contactoCelular</c>). El Swagger declara <c>contactoMail</c> opcional, pero LOGAWARE rechazó una orden sin él con «El campo
-/// 'Correo de contacto' no tiene un formato válido.» (prueba real contra UNITST del 2026-12-18): en la práctica es obligatorio. Vacío
-/// por omisión: el valor lo pone el entorno, nunca el repositorio. Si la orden trae contacto, viaja el de la orden.
+/// Contacto de respaldo de la cabecera de ORT-06 (<c>contactoNombre</c>, <c>contactoMail</c>, <c>contactoCelular</c>), opcional. El nombre
+/// y el celular viajan cuando la orden no trae contacto; el correo, solo si tampoco es válido el de quien transfirió la orden en SIL
+/// (<see cref="Homologation.HeaderContact"/>). Vacío por omisión: el valor lo pone el entorno, nunca el repositorio.
 /// </summary>
 public sealed class Ort06DefaultContact
 {
@@ -95,8 +94,14 @@ public sealed class Ort06Options : LogawareOptions
     /// </summary>
     public Translation.Ort06Budget Budget { get; set; } = new();
 
-    /// <summary>Contacto que viaja cuando la orden no trae ninguno (<c>Xms:Adapters:LGW-ORT-06:DefaultContact:*</c>); vacío por omisión.</summary>
+    /// <summary>Contacto de respaldo (<c>Xms:Adapters:LGW-ORT-06:DefaultContact:*</c>); vacío por omisión.</summary>
     public Ort06DefaultContact DefaultContact { get; set; } = new();
+
+    /// <summary>
+    /// Si un alta sin ningún correo de contacto válido se rechaza antes de llamar. Verdadero por omisión: LOGAWARE la rechaza con un 400.
+    /// Con <c>false</c> la orden viaja sin <c>contactoMail</c>, para cuando LOGAWARE lo haga opcional.
+    /// </summary>
+    public bool RequireContactMail { get; set; } = true;
 
     /// <summary>
     /// Los datos adicionales que se envían, por su clave (<c>dato01</c>…<c>dato19</c>; el significado de cada una, en
@@ -282,7 +287,7 @@ internal static class Ort06OptionProblems
             yield return $"DefaultContact:Mobile debe ser un número de hasta {Validation.Ort06Limits.ContactShort} dígitos.";
         }
 
-        if (!string.IsNullOrWhiteSpace(contact.Mail) && !IsMail(contact.Mail.Trim()))
+        if (!string.IsNullOrWhiteSpace(contact.Mail) && !Homologation.HeaderContact.IsValidMail(contact.Mail.Trim()))
         {
             yield return $"DefaultContact:Mail debe ser un correo válido de hasta {Validation.Ort06Limits.ContactMail} caracteres.";
         }
@@ -290,13 +295,6 @@ internal static class Ort06OptionProblems
 
     private static bool IsMobile(string mobile) =>
         mobile.Length <= Validation.Ort06Limits.ContactShort && mobile.All(c => char.IsAsciiDigit(c) || c is ' ' or '-' or '+');
-
-    private static bool IsMail(string mail) =>
-        mail.Length <= Validation.Ort06Limits.ContactMail
-        && !mail.Any(char.IsWhiteSpace)
-        && System.Net.Mail.MailAddress.TryCreate(mail, out var address)
-        && address.Address == mail
-        && address.Host.Contains('.', StringComparison.Ordinal);
 
     private static string? SpecProblem(ContainerSpec? spec) => spec switch
     {

@@ -73,7 +73,7 @@ public sealed record HomologatedOrder
     /// <summary>La llave de SIL del cliente (código o RUC de SIL): va en los rechazos en lugar del documento (S-34).</summary>
     public required PartyKey CustomerKey { get; init; }
 
-    /// <summary>Contacto del cliente.</summary>
+    /// <summary>Contacto de la cabecera (<see cref="HeaderContact"/>).</summary>
     public Ort06Contact? Contact { get; init; }
 
     /// <summary>Tipo de carga en LOGAWARE.</summary>

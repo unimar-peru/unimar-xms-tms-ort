@@ -21,6 +21,9 @@ public sealed record SilPhotoSpec
 
     public string Target { get; init; } = AdapterCatalog.LogawareTms;
 
+    /// <summary>El correo de quien transfiere (<c>dispatch.senderEmail</c>); nulo, el evento no lo trae.</summary>
+    public string? SenderEmail { get; init; } = SilPhoto.SenderEmail;
+
     /// <summary>Los datos de la orden en el modelo interno de ORT-06 (la sección 1 del contrato), que se vuelcan a la foto; nulo, sin datos.</summary>
     public JsonObject? Order { get; init; }
 
@@ -36,6 +39,9 @@ public sealed record SilPhotoSpec
 /// </summary>
 public static class SilPhoto
 {
+    /// <summary>El correo de quien transfiere en las órdenes de prueba.</summary>
+    public const string SenderEmail = "operador@unimar.example";
+
     public static JsonObject Build(SilPhotoSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
@@ -53,7 +59,7 @@ public static class SilPhoto
             sentOrder[name] = value?.DeepClone();
         }
 
-        return new JsonObject
+        var photo = new JsonObject
         {
             ["schemaVersion"] = 1,
             ["occurredAt"] = "2026-11-24T10:42:10-05:00",
@@ -67,6 +73,12 @@ public static class SilPhoto
                 ["replacesDispatchId"] = null,
             },
         };
+        if (spec.SenderEmail is { } email)
+        {
+            photo["dispatch"]!["senderEmail"] = email;
+        }
+
+        return photo;
     }
 
     /// <summary>Un id de expediente estable por orden: las versiones de la misma orden caen en la misma partición.</summary>
