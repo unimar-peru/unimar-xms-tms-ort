@@ -126,6 +126,7 @@ public sealed class Ort06Options : LogawareOptions
     [
         .. base.Problems(),
         .. Ort06OptionProblems.Of(this),
+        .. Quota.Problems(Ort06AdapterModule.MaxCallsPerOrder),
     ];
 
     /// <summary>La modalidad (<c>ftlltl</c>) de un tipo de embarque de SIL, sin distinguir mayúsculas. Un código desconocido no rechaza la orden.</summary>

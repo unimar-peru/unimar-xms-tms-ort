@@ -135,6 +135,17 @@ public static class XmsTelemetry
         Meter.CreateCounter<long>("xms.provider.calls", "{call}", "Llamadas al tercero, por llamada interna y desenlace.");
 
     /// <summary>
+    /// Consumidores detenidos ahora mismo a la espera de cupo de llamadas al tercero, por adaptador: 1 mientras hay una orden (o un reintento) esperando
+    /// y las demás detrás; 0 si no.
+    /// </summary>
+    public static readonly UpDownCounter<long> OrdersWaitingQuota =
+        Meter.CreateUpDownCounter<long>("xms.orders.quota.waiting", "{order}", "Órdenes detenidas ahora a la espera de cupo de llamadas al tercero.");
+
+    /// <summary>Lo que esperó cada orden por cupo de llamadas al tercero, por adaptador; solo cuenta las que esperaron.</summary>
+    public static readonly Histogram<double> OrderQuotaWait =
+        Meter.CreateHistogram<double>("xms.orders.quota.wait", "s", "Espera de una orden por cupo de llamadas al tercero.");
+
+    /// <summary>
     /// Órdenes aceptadas de las que XMS no conoce el número de ORT (B-15): alerta a soporte (CA-XMS-016). No cuenta el reenvío ni la
     /// anulación a los que el tercero responde sin repetir un número ya conocido.
     /// </summary>

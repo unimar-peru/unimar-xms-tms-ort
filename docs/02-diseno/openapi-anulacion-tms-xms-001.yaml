@@ -76,11 +76,12 @@ paths:
               example: { outcome: REJECTED, externalReference: null, reasonCode: ORT06_ORDER_LOCKED, reason: La orden ya fue programada en el TMS. }
         '503':
           description: >-
-            El TMS no respondió, agotó el plazo o el circuito del adaptador está abierto. No se guarda nada: la petición se puede repetir con la
-            misma clave tras `Retry-After`.
+            El TMS no respondió, agotó el plazo, el circuito del adaptador está abierto o XMS llegó a su límite de llamadas al TMS (el
+            `title` es «Sin cupo de llamadas al TMS» y la anulación no se envió). No se guarda nada: la petición se puede repetir con la misma
+            clave tras `Retry-After`.
           headers:
             Retry-After:
-              description: Segundos hasta volver a intentar (la duración del circuito abierto del adaptador).
+              description: Segundos hasta volver a intentar (la duración del circuito abierto del adaptador o lo que falta para que haya cupo).
               schema: { type: integer, minimum: 1 }
           content:
             application/problem+json:

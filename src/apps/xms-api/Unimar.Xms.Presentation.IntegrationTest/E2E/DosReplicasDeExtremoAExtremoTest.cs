@@ -38,9 +38,13 @@ public sealed class DosReplicasDeExtremoAExtremoTest(DosReplicasBrokerEnvironmen
 
     private static bool IsLeader(XmsHostFactory host) => host.Services.GetServices<IHostedService>().OfType<LeaderGatedConsumers>().Single().IsHeld(Eco);
 
-    private static async Task WaitUntilAsync(Func<Task<bool>> condition, string what)
+    // Lo que tarda como mucho la líder en notar que perdió el candado: su latido y el plazo de comprobarlo, un segundo cada uno en EcoHostFactory, con
+    // margen para una máquina cargada.
+    private static readonly TimeSpan LossNoticed = TimeSpan.FromSeconds(10);
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition, string what, TimeSpan? limit = null)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(60);
+        var deadline = DateTime.UtcNow + (limit ?? TimeSpan.FromSeconds(60));
         while (DateTime.UtcNow < deadline)
         {
             if (await condition())
@@ -93,7 +97,9 @@ public sealed class DosReplicasDeExtremoAExtremoTest(DosReplicasBrokerEnvironmen
         await KillLeaderSessionAsync();
 
         await WaitUntilAsync(() => Task.FromResult(IsLeader(second)), "la segunda réplica asume");
-        IsLeader(first).Should().BeFalse("la primera notó la pérdida y dejó de consumir");
+        // La segunda puede tomar el candado antes del latido con que la primera nota que lo perdió; hasta entonces, el relevo la tiene sin consumir.
+        await WaitUntilAsync(() => Task.FromResult(!IsLeader(first)), "la primera nota la pérdida y deja de consumir", LossNoticed);
+        IsLeader(second).Should().BeTrue("la segunda sigue siendo la líder: la primera no recuperó el candado");
         var order2 = Seeds.NewOrderId();
         await broker.PublishAsync(Seeds.Issued(order2, 1));
         (await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order2, 1)).Should().HaveCount(1, "la nueva líder consume la orden");

@@ -83,11 +83,12 @@ public static class OrderMovements
     }
 
     /// <summary>El tercero no respondió o su circuito está abierto: nada se guardó.</summary>
-    public static OrderMovement CancellationUnavailable(DispatchRecord dispatch)
+    public static OrderMovement CancellationUnavailable(DispatchRecord dispatch, bool withoutQuota = false)
     {
         ArgumentNullException.ThrowIfNull(dispatch);
         return OrderMovement.Of(
-            $"Anulación no atendida por {AdapterCatalog.ProviderNameOf(dispatch.Adapter)}", CodesOf(dispatch, null), "sin respuesta o circuito abierto");
+            $"Anulación no atendida por {AdapterCatalog.ProviderNameOf(dispatch.Adapter)}", CodesOf(dispatch, null),
+            withoutQuota ? "sin cupo de llamadas; no se envió" : "sin respuesta o circuito abierto");
     }
 
     /// <summary>XMS no anula el envío (desconocido, no aceptado o clave ajena) sin llamar al tercero.</summary>

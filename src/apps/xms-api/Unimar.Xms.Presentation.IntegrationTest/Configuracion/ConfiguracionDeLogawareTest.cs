@@ -222,6 +222,52 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
     }
 
     [Fact]
+    public void El_cupo_del_archivo_es_el_que_informo_el_area_usuaria_sesenta_llamadas_por_hora()
+    {
+        var quota = Bind(Shipped()).Quota;
+
+        quota.Problems(callsPerOrder: 5).Should().BeEmpty();
+        quota.Limit.Should().Be(60);
+        quota.Window.Should().Be(TimeSpan.FromHours(1));
+        quota.PauseWithoutRetryAfter.Should().Be(TimeSpan.FromMinutes(10));
+    }
+
+    [Fact]
+    public void Sin_cupo_en_la_configuracion_el_adaptador_de_LOGAWARE_conserva_el_suyo()
+    {
+        var quota = Bind(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Xms:Adapters:LGW-ORT-06:BaseUrl"] = "https://tms.invalid" })
+            .Build()).Quota;
+
+        quota.Limit.Should().Be(60);
+        quota.Window.Should().Be(TimeSpan.FromHours(1));
+        quota.PauseWithoutRetryAfter.Should().Be(TimeSpan.FromMinutes(10));
+    }
+
+    [Fact]
+    public void La_variable_de_entorno_del_cupo_cambia_solo_el_limite()
+    {
+        // El prefijo aísla la prueba; lo que sigue es el nombre que usa el despliegue.
+        const string Prefix = "XMS_PRUEBA_CUPO_";
+        const string Variable = Prefix + "Xms__Adapters__LGW-ORT-06__Quota__Limit";
+        Environment.SetEnvironmentVariable(Variable, "120");
+        try
+        {
+            var quota = Bind(new ConfigurationBuilder()
+                .AddXmsAdapterFiles(Path.Combine(AppContext.BaseDirectory, "config", "adapters"))
+                .AddEnvironmentVariables(Prefix)
+                .Build()).Quota;
+
+            quota.Limit.Should().Be(120);
+            quota.Window.Should().Be(TimeSpan.FromHours(1));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(Variable, null);
+        }
+    }
+
+    [Fact]
     public void Un_limite_invalido_en_la_configuracion_se_reporta_con_su_clave_antes_de_llamar()
     {
         var configuration = new ConfigurationBuilder()

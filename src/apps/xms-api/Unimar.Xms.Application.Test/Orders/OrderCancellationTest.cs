@@ -251,6 +251,21 @@ public sealed class OrderCancellationTest
     }
 
     [Fact]
+    public async Task Sin_cupo_de_llamadas_responde_no_disponible_con_lo_que_falta_y_no_guarda_nada()
+    {
+        var quota = new CallQuotaExhaustedException(TimeSpan.FromMinutes(12));
+        var world = new World(call => call.Operation == nameof(OrderAction.Cancel)
+            ? Task.FromException<IOrderOutcome>(new ProviderUnavailableException(Samples.Eco, new InvalidOperationException("sin cupo", quota)))
+            : Accept(call));
+        await world.AcceptedOrderAsync();
+
+        var result = await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+
+        result.Should().Be(new CancellationResult.Unavailable(Samples.Eco) { QuotaIn = TimeSpan.FromMinutes(12) });
+        world.Cancellations.Rows.Should().BeEmpty("se puede repetir con la misma clave");
+    }
+
+    [Fact]
     public async Task Un_envio_desconocido_o_no_aceptado_es_un_conflicto_sin_llamar_al_tercero()
     {
         var unknown = new World(Accept);

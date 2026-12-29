@@ -23,6 +23,11 @@
           "DefaultPause": "00:00:30",
           "MaxPause": "00:05:00"
         },
+        "Quota": {
+          "Limit": 60,
+          "Window": "01:00:00",
+          "PauseWithoutRetryAfter": "00:10:00"
+        },
         "LoginUrl": "",
         "Endpoints": {
           "Customer": "/api/Client/Client-01",

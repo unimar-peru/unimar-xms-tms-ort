@@ -5,7 +5,7 @@
 > **Fase:** 2 — Diseño y Arquitectura
 > **Alcance:** local
 > **Estado:** Borrador (propuesta)
-> **Versión:** 0.17.0
+> **Versión:** 0.18.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [PRD-XMS-001](../01-concepcion/prd-xms-001.es.md), [Blueprint](./blueprint-xms-001.es.md) §6.5, el Excel de integración de LOGAWARE (PDF v3, ORT-06) y, desde la 0.10.0, el **Swagger** de LOGAWARE (`https://unimar.logaware.net/test-api/swagger/v1/swagger.json`) y las pruebas en vivo contra el entorno de pruebas UNITST (de solo lectura el 2026-12-18; altas de prueba el 2026-12-22)
 
@@ -154,21 +154,30 @@ LOGAWARE responde textos y no entrega catálogo de códigos. La clasificación e
 | 2xx sin `isSuccess` (por ejemplo, el sobre antiguo con `resultado`) | Sin clasificar (D-038) | Reintento en sitio |
 | Texto «planificad…» | Rechazo de negocio con código `lgw.ort06.already_planned` | `rechazada`; sin tarea (D-019 de SIL) |
 | 401, o texto de token inválido o vencido | Autenticación | Se vuelve a autenticar **una sola vez** y se repite con el mismo `erpCodigo`; si persiste, falla técnica |
-| 403, 404, 408, 429, 5xx, plazo agotado, corte de red, inicio de sesión rechazado | Indisponibilidad (infraestructura) | Alimenta el circuit breaker; no cuenta contra el techo de la orden (D-008). Un **429** además pausa el límite de llamadas (ver abajo) |
+| 403, 404, 408, 429, 5xx, plazo agotado, corte de red, inicio de sesión rechazado | Indisponibilidad (infraestructura) | Alimenta el circuit breaker; no cuenta contra el techo de la orden (D-008). Un **429** además cierra el cupo de llamadas (ver abajo) |
 | Cualquier otra cosa, o un cuerpo que no es JSON | Sin clasificar | Reintento en sitio (3) y DLQ |
 
-### 4.0 Límite de llamadas y `Retry-After` (propuesta, [D-033](../../DECISIONS.md#decisiones-locales))
+### 4.0 Límite de llamadas y `Retry-After` ([D-033](../../DECISIONS.md#decisiones-locales))
 
-XMS limita sus llamadas a LOGAWARE (LO-01, CLI-01 y PRO-01 sin caché, y ORT-06) con un cubo de fichas por adaptador: `RateLimit:PermitsPerSecond`, `Burst`, `MaxWait`, `DefaultPause` y `MaxPause`. **LogAware no ha informado ningún límite** (SP-XMS-10): los valores por omisión son un **valor propuesto, por confirmar con LogAware**, no un dato del tercero.
+**LOGAWARE admite 60 llamadas por hora** (área usuaria, 2026-12-28). No consta si es por API o en total, así que XMS cuenta juntas LO-01, CLI-01, PRO-01 y ORT-06, reintentos incluidos: nunca más de `Quota:Limit` en ninguna ventana de `Quota:Window`.
 
 | Situación | Tratamiento |
 | :--- | :--- |
-| Se excede el límite | La llamada **espera su turno** (no falla; se conserva el orden por orden) |
+| Quedan menos de 5 llamadas (las que puede necesitar una orden) | La orden **espera sin entregarse al manejador** y sale sola cuando caben, en su orden. No gasta reintentos ni plazos, no abre el circuito y no va a la DLQ |
+| Anulación síncrona | No espera: usa las llamadas libres y, sin ninguna, `503` al momento con `Retry-After` ([OpenAPI](./openapi-anulacion-tms-xms-001.yaml)) |
+| 429 | Nadie llama durante `Retry-After` (tope, la ventana) o, sin él, `Quota:PauseWithoutRetryAfter` |
+| Reinicio de XMS | La cuenta empieza en cero: esa hora se puede pasar de 60 |
+
+Aparte, XMS evita las llamadas demasiado seguidas con un cubo de fichas por adaptador: `RateLimit:PermitsPerSecond`, `Burst`, `MaxWait`, `DefaultPause` y `MaxPause`. Sus valores por omisión son **propuesta** de XMS, no un dato del tercero.
+
+| Situación | Tratamiento |
+| :--- | :--- |
+| Se excede el ritmo | La llamada **espera su turno** (no falla; se conserva el orden por orden) |
 | La espera pasaría de `MaxWait` | Falla como indisponibilidad transitoria: reintento en sitio (D-008), **sin contar para el circuit breaker**. El plazo del manejador (`Messaging:Kafka:HandlerTimeout`) es explícito y mayor que el menor entre el tope de la orden (`OrderTimeout`) y (`MaxWait` + `CallTimeout`) × llamadas por orden, más un margen: el host lo exige al arrancar ([D-034](../../DECISIONS.md#decisiones-locales), [D-035](../../DECISIONS.md#decisiones-locales)) |
 | 429 con `Retry-After` en segundos o fecha HTTP | Todos los llamadores esperan ese tiempo (tope `MaxPause`); se reanuda sin ráfaga |
 | 429 sin `Retry-After` o con un valor que no se entiende | Pausa `DefaultPause` |
 
-**Pendiente de LogAware:** el límite real por API o global, si responde 429 y si envía `Retry-After` y en qué forma.
+**Pendiente de LogAware:** si las 60 llamadas son por API o en total, qué responde al pasarse y si envía `Retry-After`.
 
 ### 4.1 Cuerpo del rechazo que vuelve a SIL (propuesta a SIL)
 
@@ -211,7 +220,7 @@ Todos son `origin = xms-validation`, con `field` cuando el error es de un solo d
 | 6 | `fragil` es STRING(5) en la tabla y booleano en el ejemplo | No se envía (opcional; `paquetes[]` completo se omite, G-024) |
 | 7 | F-022: el seguimiento dice `puntoaPunto` «True por defecto», pero la ORT lleva dos recojos y dos entregas | Se envía `false` (la definición de LogAware es «un solo recojo y una sola entrega»); pendiente de decidir con el propietario (G-027) |
 | 8 | F-047 y F-048: «enviaremos por ahora 1» de peso y volumen; el código estima por tipo ISO (R-05) | Se conserva la estimación hasta decidirlo (G-027); desde la v0.11.0, con los pesos de vacío y de lleno por tipo de la sección 2 |
-| 9 | F-017 «CeBe-SIL» por defecto, F-015 prioridad «MEDIA», F-008 `ftlltl` «F por defecto» y F-024 `fechaInicioReq` «fecha y hora de llenado» | **Cambia en la v0.14.0:** se siguen F-008 (`F`), F-015 (`MEDIA`) y F-024 (llenado). Se conserva la homologación del centro de costo de SIL: en UNITST solo existe `OPE` (G-027) |
+| 9 | F-017 «CeBe-SIL» por defecto, F-015 prioridad «MEDIA», F-008 `ftlltl` «F por defecto» y F-024 `fechaInicioReq` «fecha y hora de llenado» | **Cambia en la v0.14.0:** se siguen F-008 (`F`), F-015 (`MEDIA`) y F-024 (llenado). Se conserva la homologación del centro de costo de SIL: el área usuaria confirmó el 2026-12-28 que en esta fase se usa solo `OPE`, en pruebas y en producción (G-027); lo cargan las filas oficiales de `Unimar.Xms.Migrator seed` |
 | 10 | F-002 y F-003 (columna MDM): cliente y transportista deben mapearse entre SIL y el TMS | **Cambia en la v0.9.0:** el mapeo es de XMS, una tabla propia por adaptador y sistema externo, con llave código SIL y respaldo por RUC, y el destino se comprueba en LOGAWARE (CLI-01, PRO-01) antes de enviar ([D-061](../../DECISIONS.md#decisiones-locales)). **Cambia en la v0.16.0:** el mapeo del cliente es opcional y, sin él, viaja su RUC de SIL; el del transportista sigue siendo obligatorio |
 | 11 | F-067: la planta de llenado se digita en SIL | `fillingPlace` llega como código de MDM; un lugar sin proyectar se rechaza con `ort06.location.missing` (G-045) |
 | 12 | F-043: el nombre de la carga es «CONTENEDOR 20' FCL» | Se envía «Contenedor {ISO} Vacio» y «Contenedor {ISO} Lleno» hasta fijar un formato (G-047) |
@@ -299,6 +308,7 @@ El puerto se busca solo por código: XMS no proyecta las instalaciones portuaria
 | 0.5.0 | 2026-11-18 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Una orden hace hasta 4 llamadas y tiene un tope de tiempo total (`OrderTimeout`, D-035): el plazo del manejador cubre el menor entre el tope y las llamadas de la orden |
 | 0.6.0 | 2026-11-19 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Citas con offset de zona obligatorio, topes de 64 a los códigos de SIL, peso y volumen estimados acotados y los errores nuevos de validación de borde (D-038) |
 | 0.9.0 | 2026-12-10 | aarroyo, con el agente `unimar-dev-backend-dotnet` | Mapeo de cliente y transportista en XMS ([D-061](../../DECISIONS.md#decisiones-locales)): tablas `[xms_lgw_ort06].[Sil_Logaware_Clientes]` y `[Sil_Logaware_Transportistas]` con llave código SIL y respaldo RUC, propuesta a SIL de `job.customer.code` y `sentOrder.transport.carrier`, comprobación por CLI-01 y PRO-01 (`LGW-PRO-01`, `ort06.carrier.not_found`) y discrepancias 10 a 15 del análisis frente a las hojas 3 y 6 |
+| 0.18.0 | 2026-12-28 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Límite de 60 llamadas por hora informado por el área usuaria: cupo por ventana deslizante, espera de las órdenes y anulación sin espera (4.0). Centro de costo `OPE` confirmado para esta fase |
 | 0.17.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | La planta de llenado y el depósito sin dirección elegida se buscan por el id de MDM que ya envía SIL y no solo por su código; rechazo nuevo `ort06.location.ambiguous` (sección 6.1) |
 | 0.16.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | El cliente viaja con el RUC que envía SIL; su fila en la tabla de mapeo pasa a ser opcional y, si está vigente, manda, también en la anulación (enmienda de D-061, punto 2, solo para el cliente); discrepancia 10 |
 | 0.15.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | `ftlltl` sale del tipo de embarque de SIL, con la lista `ConsolidatedShipmentTypes` (F-008); la dirección y el UBIGEO del depósito de vacíos salen de la dirección elegida en SIL y no de la proyección por código |

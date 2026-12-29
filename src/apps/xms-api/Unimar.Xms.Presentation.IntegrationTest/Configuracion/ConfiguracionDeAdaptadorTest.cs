@@ -65,6 +65,74 @@ public sealed class ConfiguracionDeAdaptadorTest : IDisposable
         AssertSettings(Load());
     }
 
+    /// <summary>Fija cómo se lee cada forma de YAML: el lector (YamlDotNet) va a una versión posterior a la que trae NetEscapades.</summary>
+    [Fact]
+    public void Cada_forma_de_YAML_se_lee_como_el_mismo_texto()
+    {
+        Write("ECO-TST-00.yaml", """
+            # comentario
+            Raiz:
+              SinComillas: 046
+              ConComillas: "046"
+              Simples: 'it''s'
+              Escape: "a\tb"
+              Booleano: true
+              Decimal: 0.25
+              Tiempo: 1.00:00:00
+              Url: https://tms.invalid/test-api
+              Nulo: ~
+              NuloEscrito: null
+              Vacio: ""
+              Acentos: Exportación «ñ»
+              Bloque: |
+                uno
+                dos
+              Plegado: >-
+                uno
+                dos
+              Lista: [LCL, "LCL-LCL"]
+              Bloques:
+                - Nombre: primero
+                - Nombre: segundo
+              EnLinea: { A: 1, B: { C: dos } }
+            """);
+
+        var read = new ConfigurationBuilder().AddXmsAdapterFiles(_directory).Build().AsEnumerable()
+            .Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value);
+
+        read.Should().BeEquivalentTo(new Dictionary<string, string?>
+        {
+            ["Raiz:SinComillas"] = "046",
+            ["Raiz:ConComillas"] = "046",
+            ["Raiz:Simples"] = "it's",
+            ["Raiz:Escape"] = "a\tb",
+            ["Raiz:Booleano"] = "true",
+            ["Raiz:Decimal"] = "0.25",
+            ["Raiz:Tiempo"] = "1.00:00:00",
+            ["Raiz:Url"] = "https://tms.invalid/test-api",
+            ["Raiz:Vacio"] = "",
+            ["Raiz:Acentos"] = "Exportación «ñ»",
+            ["Raiz:Bloque"] = "uno\ndos\n",
+            ["Raiz:Plegado"] = "uno dos",
+            ["Raiz:Lista:0"] = "LCL",
+            ["Raiz:Lista:1"] = "LCL-LCL",
+            ["Raiz:Bloques:0:Nombre"] = "primero",
+            ["Raiz:Bloques:1:Nombre"] = "segundo",
+            ["Raiz:EnLinea:A"] = "1",
+            ["Raiz:EnLinea:B:C"] = "dos",
+        });
+    }
+
+    [Fact]
+    public void Un_YAML_con_una_clave_repetida_o_mal_formado_hace_fallar_el_arranque()
+    {
+        Write("ECO-TST-00.yaml", "Raiz:\n  A: 1\n  A: 2\n");
+        FluentActions.Invoking(Load).Should().Throw<Exception>();
+
+        Write("ECO-TST-00.yaml", "Raiz: [sin cerrar");
+        FluentActions.Invoking(Load).Should().Throw<Exception>();
+    }
+
     [Fact]
     public void Un_adaptador_con_dos_formatos_hace_fallar_el_arranque()
     {

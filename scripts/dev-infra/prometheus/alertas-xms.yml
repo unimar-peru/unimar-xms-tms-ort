@@ -81,7 +81,15 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Llamadas a LOGAWARE agotan el tope de espera del limitador de XMS de forma sostenida: la demanda supera el límite configurado (D-033)"
-          description: "Revisar unimar_resilience_ratelimit_wait_seconds, unimar_resilience_ratelimit_waited_total y unimar_resilience_ratelimit_paused_total; subir RateLimit:PermitsPerSecond solo si LogAware confirma el límite (runbook 4.7)."
+          description: "Revisar unimar_resilience_ratelimit_wait_seconds, unimar_resilience_ratelimit_waited_total y unimar_resilience_ratelimit_paused_total; el cupo por hora va aparte (runbook 4.7)."
+      # Cupo de 60 llamadas por hora. Medidor `Unimar.Xms`: xms.orders.quota.waiting vale 1 mientras el consumidor tiene una orden detenida por cupo.
+      # Esperar es lo previsto en una carga masiva y no pide acción: avisa cuando la demanda sostenida ya no cabe en la hora.
+      - alert: XmsLogawareSinCupoDeLlamadas
+        expr: avg_over_time(xms_orders_quota_waiting[2h]) > 0.9
+        labels: { severity: warning }
+        annotations:
+          summary: "A LOGAWARE le llegan más órdenes de las que caben en su límite de llamadas por hora: llevan dos horas esperando cupo"
+          description: "Ninguna se pierde: salen solas y en orden. Si se repite, pedir a LOGAWARE un límite mayor y subir Quota:Limit (runbook 4.7)."
 
   - name: xms-lider
     rules:

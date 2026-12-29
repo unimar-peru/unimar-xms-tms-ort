@@ -5,7 +5,7 @@
 > **Fase:** 5 — Entrega y Operaciones
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.24.0
+> **Versión:** 0.25.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [plan de implementación](../02-diseno/plan-implementacion-xms-001.es.md) (paso 2e), [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md) y [Blueprint](../02-diseno/blueprint-xms-001.es.md) §6.5.3
 
@@ -13,7 +13,7 @@
 
 ## Resumen ejecutivo
 
-Cómo encender, vigilar y reparar el adaptador `LGW-ORT-06`. Todo lo que dice el **procedimiento de la cola de errores** y los **umbrales** es **propuesta**: el PRD los deja a la Fase 2 y nadie los ha validado en producción (RR-XMS-07, P-06). La herramienta para repetir una orden de la cola de errores y su responsable (operación de TI) están decididos en [D-032](../../DECISIONS.md#decisiones-locales); lo demás sigue siendo propuesta. El **límite de llamadas a LOGAWARE** ([D-033](../../DECISIONS.md#decisiones-locales)) usa valores **propuestos, por confirmar con LogAware** (SP-XMS-10): no son un dato del tercero. Desde [D-036](../../DECISIONS.md#decisiones-locales) **consume una sola réplica por adaptador** (el líder del candado en SQL Server); una segunda réplica es respaldo en espera, no capacidad (procedimiento 4.8). El adaptador sigue «100 % contra simulador, cierre condicional»: este runbook no describe nada que se haya probado contra el sandbox real.
+Cómo encender, vigilar y reparar el adaptador `LGW-ORT-06`. Todo lo que dice el **procedimiento de la cola de errores** y los **umbrales** es **propuesta**: el PRD los deja a la Fase 2 y nadie los ha validado en producción (RR-XMS-07, P-06). La herramienta para repetir una orden de la cola de errores y su responsable (operación de TI) están decididos en [D-032](../../DECISIONS.md#decisiones-locales); lo demás sigue siendo propuesta. LOGAWARE admite **60 llamadas por hora**, dato del área usuaria del 2026-12-28 (SP-XMS-10): XMS no las supera y las órdenes que no caben esperan y salen solas (procedimiento 4.7). Para encenderlo en un ambiente, seguir la [guía 1.6](#16-guía-de-encendido-fuera-de-development). Desde [D-036](../../DECISIONS.md#decisiones-locales) **consume una sola réplica por adaptador** (el líder del candado en SQL Server); una segunda réplica es respaldo en espera, no capacidad (procedimiento 4.8). El adaptador sigue «100 % contra simulador, cierre condicional»: este runbook no describe nada que se haya probado contra el sandbox real.
 
 ## 1. Encender el adaptador
 
@@ -27,7 +27,7 @@ El adaptador viene **apagado**. Lo enciende el entorno, no el archivo.
 | Credenciales de LO-01 | `Credentials:UsernameRef`, `Credentials:PasswordRef` y `Credentials:CompanyCodeRef` del archivo apuntan a `env:XMS_LGW_USER`, `env:XMS_LGW_PASSWORD` y `env:XMS_LGW_COMPANY` (el código de compañía de LOGAWARE; `UNITST` en su entorno de pruebas), o a `file:/ruta` para un secreto montado | **Los valores solo en el almacén de secretos del entorno** (S-43) |
 | Base y Kafka | `ConnectionStrings__Xms`, `Messaging__Kafka__BootstrapServers` | Entorno |
 | Esquema | `Unimar.Xms.Migrator` antes de arrancar la API; la API no migra (D-015) | Despliegue |
-| Equivalencias y lugares | Tablas `xms_homologation.Equivalences` y `xms_homologation.Locations`; sin filas, **toda orden se rechaza** por «sin equivalencia». `Locations` se alimenta de `mdm.party.state` (grupo `xms-mdm-locations`, DLQ `dlq.xms-mdm-locations`): depósitos, sus establecimientos y lugares de llenado; las instalaciones portuarias siguen por SQL. Los lugares de MDM se guardan además por su id en `xms_homologation.MdmLocations`, porque dos empresas pueden usar el mismo código; **al actualizar desde una versión sin esa tabla hay que rellenarla (4.9)** | Negocio y MDM |
+| Equivalencias y lugares | Tablas `xms_homologation.Equivalences` y `xms_homologation.Locations`; sin filas, **toda orden se rechaza** por «sin equivalencia». Las equivalencias oficiales las carga `Unimar.Xms.Migrator seed` (1.6). `Locations` se alimenta de `mdm.party.state` (grupo `xms-mdm-locations`, DLQ `dlq.xms-mdm-locations`): depósitos, sus establecimientos y lugares de llenado; las instalaciones portuarias siguen por SQL. Los lugares de MDM se guardan además por su id en `xms_homologation.MdmLocations`, porque dos empresas pueden usar el mismo código; **al actualizar desde una versión sin esa tabla hay que rellenarla (4.9)** | Negocio y MDM |
 
 El host **no arranca** si el adaptador está encendido y falta la base, **Kafka**, la URL o una referencia de credencial, o si alguna opción es inválida (sección 1.1). Solo **una réplica consume** por adaptador: el limitador (D-033), el circuit breaker (D-010) y el token de sesión (P-04, aún sin respuesta de LogAware) son por proceso, y desde D-036 lo impone un **candado de líder** en la base de XMS y no una costumbre. Se pueden desplegar dos réplicas como activa/espera (procedimiento 4.8); **no** como dos activas.
 
@@ -107,6 +107,32 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 | `…Credentials:PasswordRef: la referencia «env:…» no resuelve a ningún valor` (o `UsernameRef`, `CompanyCodeRef`) | Falta la variable o el archivo del secreto | Inyectar `XMS_LGW_USER`, `XMS_LGW_PASSWORD` y `XMS_LGW_COMPANY` (o el archivo `file:`) |
 | `AllowedHosts vale «» con ASPNETCORE_ENVIRONMENT=Uat` | Sin hosts declarados (ADR-0258 D3) | Ver 1.3 |
 
+### 1.6 Guía de encendido fuera de `Development`
+
+**Antes de arrancar**, contra la base del ambiente y con `ConnectionStrings__Xms` en el entorno:
+
+1. `Unimar.Xms.Migrator migrate`.
+2. `Unimar.Xms.Migrator seed`: carga la homologación oficial (unidad, tipo de servicio y centro de costo `OPE` para las sedes `CALLAO`, `PAITA` y `PIURA`). Se puede repetir. El archivo `Unimar.Xms.Migrator/Seed/lgw-ort06-homologacion-oficial.sql` manda: un valor se corrige ahí, no a mano en la base. **No** cargar en estos ambientes las semillas de `scripts/dev-infra/semillas`, que son ficticias.
+3. Leer su aviso de **terminales portuarios sin dirección**. MDM no publica esos datos (G-052): hasta completar la sección de terminales de ese archivo, toda orden que embarque por ahí se rechaza con `ort06.location.missing` en `ubicaciones.terminal`.
+
+**Variables, con el adaptador encendido.** Comprobado el 2026-12-28 arrancando el host sin cada una. `Uat` y `Production` llevan la guarda de 1.5; con cualquier otro nombre (`QA`) no actúa, así que lo que falta se descubre más tarde.
+
+| Variable | Si falta en `Uat` o `Production` | Si falta en `QA` |
+| :--- | :--- | :--- |
+| `ASPNETCORE_ENVIRONMENT` | Vale `Production` | Vale `Production` |
+| `AllowedHosts` | No arranca: `AllowedHosts vale «*» con ASPNETCORE_ENVIRONMENT=…` | Igual |
+| `ConnectionStrings__Xms` | No arranca: `Falta ConnectionStrings:Xms` | No arranca: `Falta ConnectionStrings:Xms: los adaptadores encendidos (LGW-ORT-06) necesitan la base de XMS` |
+| `Messaging__Kafka__BootstrapServers` | No arranca: `Falta Messaging:Kafka:BootstrapServers` | No arranca: `Adaptadores encendidos (LGW-ORT-06) sin Messaging:Kafka:BootstrapServers` |
+| `Messaging__Kafka__SslCaLocation`, `…SslCertificateLocation` y `…SslKeyLocation` | No arranca: `Falta Messaging:Kafka:SslCaLocation (credencial de Kafka…)` | No arranca: `Messaging:Kafka:SecurityProtocol=Ssl exige SslCaLocation, …`. En `QA` se admite `SecurityProtocol=Plaintext` con `AllowPlaintext=true`; en los otros dos, no |
+| `Xms__Adapters__LGW-ORT-06__Enabled=true` | **Arranca** con el adaptador apagado: no consume | Igual |
+| `Xms__Adapters__LGW-ORT-06__BaseUrl` | No arranca: `Falta Xms:Adapters:LGW-ORT-06:BaseUrl con el adaptador encendido` | No arranca: `Configuración inválida de LOGAWARE para LGW-ORT-06: BaseUrl debe ser una URL http o https absoluta` |
+| `Xms__Adapters__LGW-ORT-06__LoginUrl` | No arranca: `Falta Xms:Adapters:LGW-ORT-06:LoginUrl con el adaptador encendido` | No arranca: `…LoginUrl debe ser una URL http o https absoluta` |
+| `XMS_LGW_USER`, `XMS_LGW_PASSWORD` y `XMS_LGW_COMPANY` (las leen `Credentials:UsernameRef`, `PasswordRef` y `CompanyCodeRef`) | No arranca: `…Credentials:UsernameRef: la referencia «env:XMS_LGW_USER» no resuelve a ningún valor` (o `PasswordRef`, `CompanyCodeRef`) | **Arranca**: el fallo sale con la primera orden, al iniciar sesión |
+| `Xms__Adapters__LGW-ORT-06__DefaultContact__Mail` | **Arranca**: LOGAWARE rechaza cada alta por el correo de contacto | Igual |
+| `Authentication__Jwks__Url` (JWKS de UMS) | **Arranca** con la dirección de relleno `https://ums.invalid/…`: XMS no puede validar el token de SIL y las anulaciones no pasan | Igual |
+
+Las tres que **no** avisan al arrancar (`Enabled`, `DefaultContact__Mail` y `Authentication__Jwks__Url`) se revisan a mano, y en `QA` también las credenciales. La guarda además rechaza en `Uat` y `Production` una `BaseUrl` o `LoginUrl` local o de simulador; en `QA` se acepta sin aviso.
+
 **Lo que sigue abierto (propuesta, sin ADR aceptado):** el almacén de secretos de UAT y PRODUCCIÓN (G-019), el despliegue de ambos ambientes y sus hosts públicos (G-020) y las URLs y credenciales de LOGAWARE y los clústeres Kafka de esos ambientes (G-021). Hasta entonces, `Uat` y `Production` solo se prueban con el host de pruebas, no están desplegados.
 
 ## 2. Parámetros (todos por configuración, propuesta)
@@ -120,7 +146,9 @@ XMS tiene tres ambientes, que elige `ASPNETCORE_ENVIRONMENT`. Sin la variable, A
 | `CarrierCacheTtl` | 1 día | Caché de los documentos de transportista ya comprobados en PRO-01 (D-061) |
 | `CallTimeout` | 30 s | Plazo de cada llamada HTTP y del circuit breaker. Mayor que cero; se valida al arrancar |
 | `CircuitBreaker:*` | 50 %, muestra mínima 5, ventana 30 s, pausa 30 s | Se validan al arrancar: proporción en (0, 1], muestra mínima ≥ 2, ventana y pausa ≥ 500 ms. Apertura del circuito (la muestra son llamadas HTTP reales a LOGAWARE: sesión, CLI-01 y PRO-01 sin caché y ORT-06; un acierto de caché no cuenta, D-026) |
-| `RateLimit:PermitsPerSecond` | 5 | Llamadas por segundo en régimen sostenido a LOGAWARE (LO-01, CLI-01 y PRO-01 sin caché y ORT-06 comparten un solo cubo por adaptador). **Propuesta, por confirmar con LogAware (SP-XMS-10)** |
+| `RateLimit:PermitsPerSecond` | 5 | Llamadas por segundo en régimen sostenido a LOGAWARE (LO-01, CLI-01 y PRO-01 sin caché y ORT-06 comparten un solo cubo por adaptador). Solo evita llamadas demasiado seguidas (propuesta); el límite de LOGAWARE lo cumple `Quota` |
+| `Quota:Limit` y `Quota:Window` | 60 y 1 h | Llamadas a LOGAWARE en **cualquier** ventana de esa duración, reintentos incluidos (área usuaria, 2026-12-28). No consta si es por API o en total: se cuentan todas juntas. `Limit` no puede ser menor que 5, lo que puede necesitar una orden; se valida al arrancar. Entorno: `Xms__Adapters__LGW-ORT-06__Quota__Limit=60` |
+| `Quota:PauseWithoutRetryAfter` | 10 min (propuesta) | Cuánto deja de llamar XMS tras un 429 sin `Retry-After`. Con `Retry-After` se respeta lo que diga, hasta la ventana |
 | `RateLimit:Burst` | 5 | Llamadas seguidas que salen sin esperar con el cubo lleno (propuesta). Tras un 429 se reanuda sin ráfaga |
 | `RateLimit:MaxWait` | 30 s | Tope de espera de una llamada por su turno; pasado el tope falla como indisponibilidad transitoria (reintento en sitio, sin contar para el circuito). Mantenerlo corto: la espera retrasa a las demás órdenes de la partición |
 | `RateLimit:DefaultPause` y `RateLimit:MaxPause` | 30 s y 5 min | Pausa de todos los llamadores tras un 429 sin `Retry-After`, y tope de cualquier pausa (una cabecera desmedida no frena sin fin). Se validan al arrancar |
@@ -181,6 +209,8 @@ Lo que deba valer en todos los ambientes va en el archivo versionado, no en el e
 | `unimar_sessions_login_failures_total{session_name, session_reason}` (nueva, D-047) | Métrica | Inicios de sesión fallidos (LO-01 rechaza, no responde, no trae token o está en enfriamiento). Antes no se contaba | — |
 | Registro de error «LOGAWARE rechazó las credenciales de LGW-ORT-06 en LO-01 … no se intenta otro inicio de sesión hasta …» | Log | Rechazo de credenciales: empieza el enfriamiento (`Session:RejectedLoginCooldown`). Una línea por rechazo, sin usuario ni compañía | — (ver 4.4) |
 | `xms_provider_calls_total{xms_call_outcome}` | Métrica | Llamadas por código de llamada interna (`LGW-LO-01`, `LGW-CLI-01`, `LGW-PRO-01`, `LGW-ORT-06`) y desenlace | `XmsLogawareLlamadasFallidas` |
+| `xms_orders_quota_waiting{unimar_adapter_code}` y registro «Espera cupo de llamadas a LGW-ORT-06» | Métrica y log | 1 mientras hay una orden detenida porque no cabe en las 60 llamadas por hora; el registro dice cuántas van y en cuántos minutos sale | `XmsLogawareSinCupoDeLlamadas` (más del 90 % de dos horas) |
+| `xms_orders_quota_wait_seconds` | Métrica (histograma) | Cuánto esperó cada orden que tuvo que esperar cupo | — |
 | `unimar_resilience_ratelimit_exhausted_total` (antes `xms_provider_ratelimit_exhausted_total`, D-045) | Métrica | Llamadas cuya espera por el límite agotó `RateLimit:MaxWait` (D-033): la demanda supera el límite de forma sostenida. **No** alimenta el circuit breaker | `XmsLogawareEsperasDeLimitadorAgotadas` (> 0 durante 10 min) |
 | `unimar_resilience_ratelimit_waited_total`, `unimar_resilience_ratelimit_wait_seconds` y `unimar_resilience_ratelimit_paused_total` (antes `xms_provider_ratelimit_*`, D-045) | Métrica | Llamadas que esperaron su turno, cuánto esperaron y pausas por un 429 de LOGAWARE (D-033). Esperas sin agotarse son normales en una carga masiva; una pausa por 429 dice que el límite configurado supera al real | — |
 | `leadership_held{leadership_resource}` (recurso `xms:leader:<código>`) | Métrica (indicador de la shell `Leadership`) | 1 en la réplica que es líder del adaptador y consume; 0 en las que esperan (D-036, D-048). Con dos réplicas, **«una en 1 y otra en 0» es lo sano**; «todas en 0» es un adaptador que no consume | `XmsAdaptadorSinLider` (todas en 0 durante 5 min; crítica) |
@@ -297,13 +327,22 @@ Un reenvío que no repite un número ya conocido, o una anulación sin él, **no
 
 ### 4.7 El límite de llamadas a LOGAWARE se agota o LOGAWARE responde 429
 
+**Cupo de 60 llamadas por hora (`Quota`).** Una orden gasta normalmente 1 llamada, y hasta 5 en el peor caso (sesión, cliente, transportista, orden y un token rechazado). XMS solo empieza una orden si caben las 5. Con el cupo vacío salen sin espera unas 50 órdenes (menos si son de clientes que XMS no ha comprobado ese día: cada uno gasta una llamada más); las siguientes esperan en Kafka, en orden, y salen solas a medida que vencen las llamadas de hace una hora.
+
+- **No hay que hacer nada** mientras esperan: no gastan reintentos, no van a la cola de errores, no abren el circuito y el bróker no expulsa al consumidor. `XmsLagDeConsumo` puede saltar en una carga masiva; el registro «Espera cupo de llamadas» lo explica. Un reintento que espera cupo más de `OrphanWatch:MaxAge` también aparece como orden en curso: no es huérfana.
+- **Una anulación no espera.** Usa las llamadas que las órdenes dejan libres y, si no queda ninguna, responde al momento `503` «Sin cupo de llamadas al TMS» con `Retry-After`. No se guardó nada: se repite después. SIL muestra su propio texto de TMS no disponible.
+- **Reiniciar XMS pone la cuenta a cero.** Está en memoria: tras un reinicio, un cambio de líder o con la anulación atendida por otra réplica, XMS puede pasar de 60 en esa hora. No reiniciar durante una carga masiva. Si LOGAWARE responde 429, XMS deja de llamar lo que diga `Retry-After`, o 10 minutos, y sigue. Con otro código (no consta cuál usa) cuenta como un fallo de LOGAWARE y puede acabar en la cola de errores.
+- **Si LOGAWARE amplía el límite**, subir `Xms__Adapters__LGW-ORT-06__Quota__Limit` y reiniciar.
+
+**Ritmo por segundo (`RateLimit`).**
+
 El limitador (D-033) hace **esperar** a la llamada cuando se excede `RateLimit:PermitsPerSecond`: no falla, conserva el orden por orden y no gasta el plazo de la llamada ni retiene conexión de base. Qué mirar:
 
-1. **`XmsLogawareEsperasDeLimitadorAgotadas`:** hay llamadas cuya espera pasó de `RateLimit:MaxWait`. Cada una dejó un registro de advertencia «agotó el tope» con su `transactionId` y falló como indisponibilidad transitoria: **se reintenta en sitio** y no consume el techo de reintentos ni abre el circuito. Si la causa es una carga masiva puntual, no hay que hacer nada: el reintento la absorbe. Si es sostenida: confirmar con LogAware el límite real **antes** de subir `PermitsPerSecond`; subirlo sin esa confirmación expone al tercero a 429.
-2. **`unimar_resilience_ratelimit_paused_total` crece:** LOGAWARE respondió 429 y todas las llamadas esperaron `Retry-After` (o `DefaultPause`). El 429 también cuenta como fallo del circuito (D-026). Bajar `PermitsPerSecond` y `Burst` por debajo de lo que LogAware dice aceptar, y pedirle el valor real y si envía `Retry-After` (segundos o fecha).
+1. **`XmsLogawareEsperasDeLimitadorAgotadas`:** hay llamadas cuya espera pasó de `RateLimit:MaxWait`. Cada una dejó un registro de advertencia «agotó el tope» con su `transactionId` y falló como indisponibilidad transitoria: **se reintenta en sitio** y no consume el techo de reintentos ni abre el circuito. Si la causa es una carga masiva puntual, no hay que hacer nada: el reintento la absorbe. Si es sostenida: revisar `PermitsPerSecond`; no cambia el cupo por hora.
+2. **`unimar_resilience_ratelimit_paused_total` crece:** LOGAWARE respondió 429 y XMS cerró el cupo lo que dijo `Retry-After` (o `Quota:PauseWithoutRetryAfter`). El 429 también cuenta como fallo del circuito (D-026). Sin un reinicio reciente, el límite real es menor que `Quota:Limit`: bajarlo y preguntar a LogAware.
 3. **Una pausa más larga que `MaxWait`** hace fallar (y reintentar en sitio) a las llamadas que esperan; no es un defecto. Una pausa nunca pasa de `MaxPause`.
 4. **Una repetición masiva de la cola de errores** ([4.2.1](#421-repetir-una-orden-de-la-cola-de-errores)) hereda el límite: las órdenes tardan más, no fallan. Usar `--tope` bajo si hay prisa por ver el efecto.
-5. El cubo es **por proceso**, y como solo consume el líder de cada adaptador (D-036) el límite efectivo es el configurado y no se multiplica con las réplicas. Si algún día consumieran dos réplicas a la vez, el límite real sería su suma (misma condición que el circuit breaker local, D-010).
+5. El cubo y el cupo son **por proceso**, y como solo consume el líder de cada adaptador (D-036) el límite efectivo es el configurado y no se multiplica con las réplicas. Si algún día consumieran dos réplicas a la vez, el límite real sería su suma (misma condición que el circuit breaker local, D-010).
 
 ### 4.8 Operar dos réplicas: activa y en espera, y cómo leer el candado (D-036)
 
@@ -384,6 +423,7 @@ El escenario de cada orden lo elige su `erpCodigo` (`SIM-REJECT-…`, `SIM-PLANN
 
 | Versión | Fecha | Autor | Cambios |
 | :--- | :--- | :--- | :--- |
+| 0.25.0 | 2026-12-28 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Cupo de 60 llamadas por hora a LOGAWARE: parámetros `Quota`, señales, alerta y procedimiento 4.7. Guía de encendido 1.6 con el error de cada variable, comprobada arrancando, y carga oficial de la homologación con `Unimar.Xms.Migrator seed` |
 | 0.24.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Lugares de MDM por su id: tabla `MdmLocations`, cómo rellenarla al actualizar (4.9) y qué hacer con `ort06.location.ambiguous` y `ort06.location.missing` (4.1) |
 | 0.23.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | El cliente viaja con su RUC de SIL y su fila de mapeo es opcional (enmienda de D-061): qué hacer con `ort06.homologation.missing`, `ort06.customer.not_found` y `ort06.customer.ruc.invalid`, y cuándo tocar la fila de un cliente (4.1) |
 | 0.22.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Parámetro `ConsolidatedShipmentTypes` (F-008) y `ort06.location.missing` en el depósito de vacíos, que ya sale de la dirección elegida en SIL |

@@ -7,6 +7,7 @@ using Unimar.Shells.Net.Leadership;
 using Unimar.Shells.Net.Messaging.Kafka;
 using Unimar.Xms.Application.Adapters;
 using Unimar.Xms.Application.Observability;
+using Unimar.Xms.Application.Resilience;
 using Unimar.Xms.Domain.Adapters;
 
 namespace Unimar.Xms.Infrastructure.Messaging;
@@ -108,7 +109,7 @@ internal sealed class LeaderElectionFactory(IServiceProvider services)
     {
         var adapter = binding.Registration.Code;
         var loggers = services.GetRequiredService<ILoggerFactory>();
-        var work = new HostedServiceLeaderWork(() => ActivatorUtilities.CreateInstance<KafkaConsumerHost>(services, XmsMessaging.SubscriptionsOf(binding)), loggers.CreateLogger<HostedServiceLeaderWork>());
+        var work = new HostedServiceLeaderWork(() => ConsumerOf(binding), loggers.CreateLogger<HostedServiceLeaderWork>());
         var options = OptionsOf(adapter, services.GetRequiredService<AdapterSettingsCatalog>().For(adapter).Leader);
         var election = new LeaderElection(options, services.GetRequiredService<ILeaderLock>(), work)
         {
@@ -116,6 +117,15 @@ internal sealed class LeaderElectionFactory(IServiceProvider services)
             Logger = loggers.CreateLogger($"Unimar.Xms.Leadership.{adapter}"),
         };
         return election;
+    }
+
+    // Un adaptador con cupo de llamadas (su clave es el código) no recibe una orden hasta que quepa en él.
+    private IHostedService ConsumerOf(AdapterBinding binding)
+    {
+        var (adapter, subscriptions) = (binding.Registration.Code, XmsMessaging.SubscriptionsOf(binding));
+        return services.GetKeyedService<CallQuota>(adapter.Value) is { } quota
+            ? new QuotaGatedConsumerHost(services, subscriptions, (adapter, quota))
+            : ActivatorUtilities.CreateInstance<KafkaConsumerHost>(services, subscriptions);
     }
 }
 

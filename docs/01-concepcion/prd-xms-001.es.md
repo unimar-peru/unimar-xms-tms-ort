@@ -3,7 +3,7 @@
 <p align="right">
   <img src="https://img.shields.io/badge/UNIMAR%20S.A.-Operador_Log%C3%ADstico_Aduanero-0f3e67?style=for-the-badge&logoColor=white" alt="Unimar S.A.">
   <img src="https://img.shields.io/badge/Estado-Borrador-825500?style=flat-square" alt="Estado">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.1.4-042139?style=flat-square" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.1.5-042139?style=flat-square" alt="Versión">
   <img src="https://img.shields.io/badge/Plantilla-plantilla--prd%200.2.0-003c6b?style=flat-square" alt="Plantilla">
 </p>
 
@@ -48,7 +48,7 @@
 - **Suite:** Suite UNIMAR — XMS es la única vía de la suite hacia sistemas externos (D-087)
 - **Sistema:** XMS
 - **Código del adaptador:** `LGW-ORT-06` (grupo `LGW-ORT`, sistema `LGW`), según el [catálogo de adaptadores](../02-diseno/catalogo-adaptadores-xms.es.md). El código sigue el código de API del proveedor y no lleva dirección ni modo (son atributos del adaptador); `LGW-LO-01` (autenticación) y `LGW-CLI-01` (comprobación del cliente) son llamadas del proveedor que usa el adaptador, no adaptadores aparte. La extensión de esta codificación al vocabulario de [ADR-0096](https://github.com/unimar-peru/unimar_arch/blob/main/reference/architecture/adrs/core/0096-contrato-trazabilidad-funcional-narrativa.es.md) es _propuesta_ a `unimar_arch`
-- **Versión:** 0.1.4
+- **Versión:** 0.1.5
 - **Estado:** Borrador
 - **Autor(es):** Producto XMS — aarroyo; redacción con el agente `unimar-pm`
 - **Aprobador de Negocio:** por designar — dueño del proceso de transporte de UNILOG (Callao y Piura), el mismo que aprueba PRD-SIL-002
@@ -248,7 +248,7 @@ Prioridad: **Must** para lo que el adaptador necesita para existir; **Should** p
 | RNF-XMS-03 | **Resiliencia, en lenguaje de negocio.** (1) Ninguna orden se pierde. (2) La sesión con LOGAWARE dura 20 minutos y no se renueva sola: XMS vuelve a autenticarse, transparente para el usuario. (3) Reenviar no duplica la orden. (4) Un mensaje viejo no pisa uno nuevo. (5) Un rechazo de negocio no se reintenta y se muestra en SIL. (6) Una falla técnica se reintenta con espera creciente, el corte automático protege a LOGAWARE y al adaptador, y lo que no se entrega queda en una cola de errores con alerta. Los umbrales (intentos, esperas, pausa) son _propuesta_ de Fase 2 | Excel F-001, R-01, B-09; [ADR-0096](https://github.com/unimar-peru/unimar_arch/blob/main/reference/architecture/adrs/core/0096-contrato-trazabilidad-funcional-narrativa.es.md) §2.8 (lo opcional es el mecanismo, no la garantía) |
 | RNF-XMS-04 | **Trazabilidad.** Cada lectura, validación, llamada, acuse, rechazo, reintento y alerta deja constancia de qué orden, qué versión y cuándo, con su identificador de transacción (RF-XMS-015), y se puede conciliar con lo que LOGAWARE tiene | Tabla de correlación del Excel (R-15); ADR-0096 |
 | RNF-XMS-05 | **Aislamiento.** Una falla o una pausa del adaptador de LOGAWARE no afecta a los demás adaptadores de XMS ni a SIL | Corte automático por tercero (RF-XMS-012); [D-087](https://github.com/unimar-peru/unimar-scm/blob/develop/DECISIONS.md#decisiones-locales) (un ACL por tercero); _por validar_ en Fase 2 |
-| RNF-XMS-06 | **Sin llamadas en vano.** Lo que no cumple se rechaza antes de llamar, para no gastar el límite de llamadas por API de LOGAWARE, cuyo valor no se conoce (SP-XMS-10; XMS aplica un límite propio, valor propuesto, por confirmar con LogAware, D-033) | Excel R-14 |
+| RNF-XMS-06 | **Sin llamadas en vano.** Lo que no cumple se rechaza antes de llamar, para no gastar el límite de llamadas por API de LOGAWARE, 60 llamadas por hora (SP-XMS-10, D-078) | Excel R-14 |
 | RNF-XMS-07 | **Credenciales a resguardo.** Las credenciales de LO-01 y el token no aparecen en registros, avisos ni mensajes de rechazo | _Propuesta_; por validar con Seguridad en Fase 2 (sin ADR citado) |
 | RNF-XMS-08 | **Idioma.** Los avisos, rechazos y la documentación están en español | SD-08 |
 
@@ -307,7 +307,7 @@ Todo lo que sigue es **propuesta** o **por validar** en el Excel (hojas 1, 4, 5 
 | SP-XMS-07 | Zona horaria del TMS America/Lima y formatos de fecha aceptados por campo | R-06; B-18 |
 | SP-XMS-08 | Carga suelta y rodante de `EXPO` quedan fuera: las plantillas del Excel son solo de contenedores FCL | R-03, R-04; D-045 |
 | SP-XMS-09 | Las personas de uso y su frecuencia | PRD-SIL-002; D-087 |
-| SP-XMS-10 | LOGAWARE impone un límite de llamadas por API, cuyo valor no se conoce: XMS aplica un límite propio conservador, **valor propuesto, por confirmar con LogAware** (D-033) | R-14 («consumo del límite por API»); ver pregunta 4 del token |
+| SP-XMS-10 | LOGAWARE impone un límite de llamadas por API, **60 llamadas por hora** (área usuaria, 2026-12-28), que XMS cumple con un cupo por hora (D-078). Por confirmar con LogAware: si es por API o en total y qué responde al pasarse | R-14 («consumo del límite por API»); ver pregunta 4 del token |
 | SP-XMS-11 | Solo 9 de 59 elementos de la matriz están confirmados por LogAware; «Campo SIL» está «Por identificar» en todos | Hoja 2, sección 2; B-04 |
 | SP-XMS-12 | El catálogo de errores de ORT-06 permitirá distinguir un rechazo de negocio de una falla técnica; hoy las respuestas son mensajes de texto | B-08 |
 
@@ -451,6 +451,7 @@ Cada requisito tiene su historia de usuario `US-XMS-NNN` (la misma numeración q
 | 0.1.2 | 2026-11-17 | aarroyo, con el agente `unimar-analyst` | Declara el código del adaptador `LGW-ORT-06` en metadatos y resumen, y añade «Código de adaptador» al glosario; sin cambios de requisitos, criterios ni reglas |
 | 0.1.3 | 2026-11-17 | aarroyo, con el agente `unimar-architect` | TN-XMS-01 resuelta por el propietario (D-011): equivalencias de XMS, datos de lugar de MDM; se corrige lo que decía «por decidir». Sin cambios de requisitos, criterios ni reglas |
 | 0.1.4 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | RN-XMS-07, CA-XMS-006, RF-XMS-004 y glosario: en `LGW-ORT-06`, categoría y tipo de carga viajan con el código y el nombre de SIL y su equivalencia es opcional (D-073) |
+| 0.1.5 | 2026-12-28 | Redacción técnica, con el agente `unimar-tech-writer` | RNF-XMS-06 y SP-XMS-10: LOGAWARE admite 60 llamadas por hora y XMS lo cumple con un cupo (D-078) |
 
 ---
 

@@ -36,7 +36,11 @@ public abstract record CancellationResult
     public sealed record Conflict(string Reason) : CancellationResult;
 
     /// <summary>El tercero no respondió o su circuito está abierto: <c>503</c> con <c>Retry-After</c>; nada se guarda.</summary>
-    public sealed record Unavailable(AdapterCode Adapter) : CancellationResult;
+    public sealed record Unavailable(AdapterCode Adapter) : CancellationResult
+    {
+        /// <summary>Si no salió por falta de cupo de llamadas al tercero, cuánto falta para que lo haya; si no, <c>null</c>.</summary>
+        public TimeSpan? QuotaIn { get; init; }
+    }
 }
 
 /// <summary>Los almacenes que usa la anulación.</summary>
@@ -86,8 +90,9 @@ public sealed class OrderCancellation(OrderPipeline pipeline, CancellationRecord
         }
         catch (Exception error) when (error is ProviderUnavailableException or CircuitOpenException)
         {
-            OrderMovementLog.Write(logger, OrderMovements.CancellationUnavailable(dispatch));
-            return new CancellationResult.Unavailable(dispatch.Adapter);
+            var quota = CallQuotaExhaustedException.In(error);
+            OrderMovementLog.Write(logger, OrderMovements.CancellationUnavailable(dispatch, quota is not null));
+            return new CancellationResult.Unavailable(dispatch.Adapter) { QuotaIn = quota?.RetryIn };
         }
 
         var result = await recording.RecordAsync(new CancellationAttempt(command, dispatch, outcome, correlation!.OrtNumber), cancellationToken).ConfigureAwait(false);

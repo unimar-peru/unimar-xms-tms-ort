@@ -23,6 +23,7 @@ public sealed class LogawareConnection : IDisposable
         {
             RateLimiter = runtime.RateLimiter,
             RateLimitPause = runtime.RateLimitPause,
+            Quota = runtime.Quota,
             Time = runtime.Time,
             Logger = runtime.Logger,
         };

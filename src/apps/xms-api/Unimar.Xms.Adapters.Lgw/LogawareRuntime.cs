@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Unimar.Shells.Net.Resilience;
+using Unimar.Xms.Application.Resilience;
 using Unimar.Xms.Domain.Adapters;
 
 namespace Unimar.Xms.Adapters.Lgw;
@@ -34,6 +35,9 @@ public sealed record LogawareRuntime(AdapterCode Adapter, LogawareOptions Option
 
     /// <summary>Pausa del limitador por un 429 del tercero (<c>Retry-After</c>); normalmente la misma instancia que <see cref="RateLimiter"/>.</summary>
     public IRateLimitPause? RateLimitPause { get; init; }
+
+    /// <summary>Cupo de llamadas por hora a LOGAWARE, compartido por LO-01, CLI-01, PRO-01 y ORT-06. <c>null</c> no cuenta (pruebas del transporte).</summary>
+    public CallQuota? Quota { get; init; }
 
     /// <summary>Registro del transporte (esperas del limitador agotadas y pausas por 429); sin secretos ni datos personales.</summary>
     public ILogger Logger { get; init; } = NullLogger.Instance;

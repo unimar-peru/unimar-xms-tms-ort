@@ -1,4 +1,5 @@
 using Unimar.Shells.Net.Resilience;
+using Unimar.Xms.Application.Resilience;
 
 namespace Unimar.Xms.Adapters.Lgw;
 
@@ -94,11 +95,19 @@ public class LogawareOptions
 
     /// <summary>
     /// Límite de llamadas a LOGAWARE del adaptador (<c>RateLimit</c>, D-033, D-045): lo aplica el limitador de la shell Resilience
-    /// (GCRA con espera ordenada, tope <c>MaxWait</c> y pausa por <c>Retry-After</c>). <b>Todos los valores son propuesta</b>: LogAware no
-    /// ha informado ningún límite (SP-XMS-10, por confirmar con LogAware) y se ajustan con las métricas <c>unimar.resilience.ratelimit.*</c>.
+    /// (GCRA con espera ordenada, tope <c>MaxWait</c> y pausa por <c>Retry-After</c>). Solo reparte las llamadas seguidas en el tiempo; el límite
+    /// que informó LOGAWARE lo cumple <see cref="Quota"/>. Sus valores son propuesta y se ajustan con las métricas <c>unimar.resilience.ratelimit.*</c>.
     /// Los de omisión de la shell (5 por segundo, ráfaga 5, espera 30 s, pausa 30 s y tope 5 min) son los que XMS ya proponía.
     /// </summary>
     public CallRateLimiterOptions RateLimit { get; set; } = new();
+
+    /// <summary>
+    /// Cupo de llamadas por hora a LOGAWARE (<c>Quota</c>): 60 en cualquier ventana de 60 minutos, dato del área usuaria del 2026-12-28. No consta si es
+    /// por API o en total, así que se cuenta lo más estricto: todas las llamadas del adaptador juntas. La pausa ante un 429 sin <c>Retry-After</c> es de 10
+    /// minutos: XMS pierde su cuenta al reiniciar y, si LOGAWARE ya la tenía llena, con esta pausa la orden llega viva al final de la hora en vez de gastar
+    /// sus reintentos en minutos.
+    /// </summary>
+    public CallQuotaOptions Quota { get; set; } = new() { Limit = 60, Window = TimeSpan.FromHours(1), PauseWithoutRetryAfter = TimeSpan.FromMinutes(10) };
 
     /// <summary>Los problemas de configuración; vacío si es válida. Nunca incluye valores de credenciales.</summary>
     public virtual IReadOnlyList<string> Problems()

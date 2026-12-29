@@ -54,6 +54,7 @@ Simulator__OrtNumberInReply=true bash scripts/dev-infra/simulador-logaware.sh up
 bash scripts/dev-infra/simulador-logaware.sh reset >/dev/null
 
 # arrancar_host <puerto> <log>: deja el PID en ULTIMO_PID. El candado de líder (D-036) va con latidos de un segundo para no esperar de más.
+# El cupo de 60 llamadas por hora se levanta: aquí se hacen más y las órdenes esperarían hasta una hora.
 arrancar_host() {
   env "ConnectionStrings__Xms=$(xms_cadena_sql "$PASS")" \
     "Messaging__Kafka__BootstrapServers=$XMS_KAFKA_BOOTSTRAP" Messaging__Kafka__SecurityProtocol=Plaintext Messaging__Kafka__AllowPlaintext=true \
@@ -65,6 +66,7 @@ arrancar_host() {
     "Xms__Adapters__LGW-ORT-06__Enabled=true" "Xms__Adapters__LGW-ORT-06__BaseUrl=$XMS_SIM_URL/test-api" "Xms__Adapters__LGW-ORT-06__LoginUrl=$XMS_SIM_URL/lms-mobile/api/LoginWebAPI" "Xms__Adapters__LGW-ORT-06__CallTimeout=00:00:05" \
     "Xms__Adapters__LGW-ORT-06__CircuitBreaker__MinimumThroughput=6" "Xms__Adapters__LGW-ORT-06__CircuitBreaker__SamplingDuration=00:00:01" \
     "Xms__Adapters__LGW-ORT-06__CircuitBreaker__BreakDuration=00:00:01" \
+    "Xms__Adapters__LGW-ORT-06__Quota__Limit=100000" \
     "Xms__Adapters__LGW-ORT-06__Leader__AcquireInterval=00:00:01" "Xms__Adapters__LGW-ORT-06__Leader__HeartbeatInterval=00:00:01" \
     "Xms__Adapters__LGW-ORT-06__Leader__HeartbeatTimeout=00:00:01" \
     XMS_LGW_USER=simulador XMS_LGW_PASSWORD=simulador XMS_LGW_COMPANY=UNITST \
@@ -162,16 +164,19 @@ arrancar_host "$((PUERTO + 1))" "$LOG_B"
 HOST_B_PID=$ULTIMO_PID
 sleep 5
 miembros() { docker exec "$XMS_CONTENEDOR_KAFKA" /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:19092 --describe --group xms-lgw-ort-06 --members 2>/dev/null | grep -c '^xms-lgw-ort-06 ' || true; }
-verificar "La líder tomó el candado" 1 "$(grep -ci 'tomó el candado de líder' "$LOG" || true)"
-verificar "La segunda espera el candado de líder" 1 "$(grep -ci 'espera el candado de líder' "$LOG_B" || true)"
-verificar "La segunda NO lo tomó mientras la líder vive" 0 "$(grep -ci 'tomó el candado de líder' "$LOG_B" || true)"
+# El host elige líder también para los lugares de MDM (recurso xms.mdm-locations): aquí solo cuenta el candado del adaptador.
+TOMO='tomó el candado de líder de xms:leader:LGW-ORT-06;'
+ESPERA='espera el candado de líder de xms:leader:LGW-ORT-06 '
+verificar "La líder tomó el candado" 1 "$(grep -ci "$TOMO" "$LOG" || true)"
+verificar "La segunda espera el candado de líder" 1 "$(grep -ci "$ESPERA" "$LOG_B" || true)"
+verificar "La segunda NO lo tomó mientras la líder vive" 0 "$(grep -ci "$TOMO" "$LOG_B" || true)"
 verificar "Un solo consumidor en el grupo xms-lgw-ort-06 con dos réplicas vivas" 1 "$(miembros)"
 pkill -9 -P "$HOST_PID" 2>/dev/null || true   # `dotnet run` lanza la aplicación como proceso hijo: sin matarla, la líder seguiría viva
 kill -9 "$HOST_PID" 2>/dev/null || true
 HOST_PID=""
 # Sin relevo no hay nada que verificar: vencer el tope FALLA (código 5).
-esperar_hasta "${XMS_ESPERA_RELEVO_S:-90}" "que la segunda réplica tome el candado de líder" grep -qi 'tomó el candado de líder' "$LOG_B"
-verificar "Al caer la líder la segunda tomó el candado" 1 "$(grep -ci 'tomó el candado de líder' "$LOG_B" || true)"
+esperar_hasta "${XMS_ESPERA_RELEVO_S:-90}" "que la segunda réplica tome el candado de líder" grep -qi "$TOMO" "$LOG_B"
+verificar "Al caer la líder la segunda tomó el candado" 1 "$(grep -ci "$TOMO" "$LOG_B" || true)"
 PREFIJO_B="${PREFIJO}B"
 bash scripts/dev-infra/semillas/sembrar-lgw-ort06.sh "$PREFIJO_B" >/dev/null
 PREFIJO_A="$PREFIJO"; PREFIJO="$PREFIJO_B"

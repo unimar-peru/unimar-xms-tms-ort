@@ -21,6 +21,8 @@ namespace Unimar.Xms.Adapters.Lgw;
 /// muestra del circuito ni gasta el plazo de la llamada; pasado el tope de espera falla como <see cref="LogawareUnavailableException"/>
 /// (reintento en sitio, D-008) sin tocar el circuito. Un 429 pausa el limitador con su <c>Retry-After</c> y sigue contando como fallo del circuito.
 /// Circuito y limitador son los de la shell Resilience (D-045) con el código del adaptador como clave.
+/// Con <see cref="Quota"/> cada llamada, reintentos incluidos, se cuenta en el cupo por hora antes que nada; sin cupo falla al momento, sin
+/// salir ni esperar. La que se contó y no salió (circuito abierto, sin turno) se descuenta, y un 429 cierra el cupo.
 /// </summary>
 public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedCircuitBreaker? breaker = null)
 {
@@ -29,6 +31,9 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
 
     /// <summary>Pausa del limitador por un 429; <c>null</c> no pausa (pruebas del transporte).</summary>
     public IRateLimitPause? RateLimitPause { get; init; }
+
+    /// <summary>Cupo de llamadas por hora a LOGAWARE; <c>null</c> no cuenta (pruebas del transporte).</summary>
+    public CallQuota? Quota { get; init; }
 
     /// <summary>Registro de las esperas agotadas y las pausas por 429 (sin secretos ni datos personales); por omisión, ninguno.</summary>
     public ILogger Logger { get; init; } = NullLogger.Instance;
@@ -47,21 +52,30 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
         using var activity = XmsTelemetry.Source.StartActivity("xms.provider.call");
         Tag(activity, call);
         var outcome = "network";
+        TimeSpan? counted = null;
         try
         {
+            counted = TakeQuota(call);
             await WaitForTurnAsync(call, cancellationToken).ConfigureAwait(false);
             var reply = await ExchangeAsync(call, request, cancellationToken).ConfigureAwait(false);
             outcome = $"{reply.Status / 100}xx";
             if (reply.Status == TooManyRequests)
             {
+                Quota?.Close(reply.RetryAfter);
                 Pause(call, reply.RetryAfter);
             }
 
             return reply;
         }
+        catch (LogawareUnavailableException error) when (error.InnerException is CallQuotaExhaustedException)
+        {
+            outcome = "quota_exhausted";
+            throw;
+        }
         catch (LogawareUnavailableException error) when (error.InnerException is RateLimitWaitExceededException)
         {
             outcome = "rate_wait_exhausted";
+            ReturnQuota(counted);
             throw;
         }
         catch (LogawareUnavailableException error) when (error.InnerException is OperationCanceledException)
@@ -72,6 +86,7 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
         catch (CircuitOpenException)
         {
             outcome = "open";
+            ReturnQuota(counted);
             throw;
         }
         finally
@@ -82,6 +97,26 @@ public sealed class LogawareTransport(HttpClient http, TimeSpan timeout, IKeyedC
     }
 
     private const int TooManyRequests = 429;
+
+    private TimeSpan? TakeQuota(LogawareCall call)
+    {
+        try
+        {
+            return Quota?.Take();
+        }
+        catch (CallQuotaExhaustedException error)
+        {
+            throw new LogawareUnavailableException($"{call.Code}: no queda cupo de llamadas a LOGAWARE.", error);
+        }
+    }
+
+    private void ReturnQuota(TimeSpan? counted)
+    {
+        if (counted is { } call)
+        {
+            Quota?.Return(call);
+        }
+    }
 
     private async Task WaitForTurnAsync(LogawareCall call, CancellationToken cancellationToken)
     {

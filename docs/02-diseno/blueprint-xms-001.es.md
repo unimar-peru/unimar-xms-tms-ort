@@ -3,7 +3,7 @@
 <p align="right">
   <img src="https://img.shields.io/badge/UNIMAR%20S.A.-Operador_Log%C3%ADstico_Aduanero-0f3e67?style=for-the-badge&logoColor=white" alt="Unimar S.A.">
   <img src="https://img.shields.io/badge/Estado-Borrador-825500?style=flat-square" alt="Estado">
-  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.2.11-042139?style=flat-square" alt="Versión">
+  <img src="https://img.shields.io/badge/Versi%C3%B3n-0.2.12-042139?style=flat-square" alt="Versión">
   <img src="https://img.shields.io/badge/Plantilla-plantilla--blueprint--arquitectura%200.1.0-003c6b?style=flat-square" alt="Plantilla">
 </p>
 
@@ -108,7 +108,7 @@ SIL deja la orden de transporte de una exportación en el bus Kafka y nunca llam
 | Dato personal fuera del log | 0 campos personales en registros, trazas y métricas | S-34; [ADR-0065](https://github.com/unimar-peru/unimar_arch/blob/main/reference/architecture/adrs/dotnet/0065-pipeline-serilog-seguro-pii-dotnet.es.md) |
 | Código mantenible | Funciones ≤ 50 líneas, ≤ 3 parámetros, complejidad ≤ 10, anidamiento ≤ 3, como `bloquea` | [ADR-0056](https://github.com/unimar-peru/unimar_arch/blob/main/reference/architecture/adrs/core/0056-convenciones-nombre-diseno-empresarial.es.md) D4; S-37 |
 | Pruebas | Pirámide y cobertura con el umbral que declare el satélite; cada CA con al menos una prueba | [ADR-0018](https://github.com/unimar-peru/unimar_arch/blob/main/reference/architecture/adrs/core/0018-piramide-pruebas-gates-calidad.es.md); PLAN-XMS-001 |
-| Latencia, tasa de llamadas, volumen | **No medidos**: la fuente no trae volúmenes ni tiempos; el límite de llamadas por API de LOGAWARE se desconoce (SP-XMS-10): XMS aplica un límite propio, valor propuesto, por confirmar con LogAware ([D-033](../../DECISIONS.md#decisiones-locales)) | PRD-XMS-001 §4, §8.1 |
+| Latencia, tasa de llamadas, volumen | **No medidos**: la fuente no trae volúmenes ni tiempos; LOGAWARE admite 60 llamadas por hora (SP-XMS-10) y XMS lo cumple con un cupo ([D-078](../../DECISIONS.md#decisiones-locales)) | PRD-XMS-001 §4, §8.1 |
 
 ---
 
@@ -1003,6 +1003,7 @@ Los 15 RF-XMS tienen componente; los 25 CA-XMS tienen paso asignado en el plan. 
 | 0.2.9 | 2026-12-22 | Redacción técnica, con el agente `unimar-tech-writer` | R-04 y R-05: contenedor vacío en el tramo 1, lleno en el tramo 2, `cargas[]` como suma de los tramos y peso del vacío por tipo (D-069, D-070) |
 | 0.2.10 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | R-10: solo viajan la aduana por puerto de embarque y el régimen por tipo de operación, fijos en la configuración; las demás posiciones quedan apagadas (D-072) |
 | 0.2.11 | 2026-12-23 | Redacción técnica, con el agente `unimar-tech-writer` | R-08 y glosario: categoría y tipo de carga viajan con el código y el nombre de SIL; su equivalencia es opcional (D-073) |
+| 0.2.12 | 2026-12-28 | Redacción técnica, con el agente `unimar-tech-writer` | Límite de llamadas de LOGAWARE: 60 por hora, con cupo en XMS (D-078) |
 
 > **No es opcional (S-13).** Un artefacto sin historial no puede decir cuándo cambió ni quién lo cambió.
 
