@@ -16,6 +16,7 @@ public sealed class MigratorTest
     [InlineData("", "Migrate")]
     [InlineData("migrate", "Migrate")]
     [InlineData("STATUS", "Status")]
+    [InlineData("seed", "Seed")]
     [InlineData("--help", "Help")]
     [InlineData("-h", "Help")]
     public void Los_subcomandos_se_reconocen(string arg, string expected)
@@ -58,6 +59,28 @@ public sealed class MigratorTest
 
         code.Should().Be(ExitCodes.Ok);
         output.Should().Contain("ConnectionStrings__Xms").And.Contain("Códigos de salida");
+    }
+
+    [Fact]
+    public async Task La_homologacion_oficial_viaja_en_el_ejecutable_y_no_lleva_producto_cliente_ni_direcciones()
+    {
+        var script = await OfficialHomologation.ReadAsync(TestContext.Current.CancellationToken);
+        var statements = string.Join('\n', script.Split('\n').Where(line => !line.TrimStart().StartsWith("--", StringComparison.Ordinal)));
+
+        foreach (var code in new[] { "'CONTAINER'", "'CONTENEDOR'", "'CNT'", "'EXPO'", "'CALLAO'", "'PAITA'", "'PIURA'" })
+        {
+            statements.Should().Contain(code);
+        }
+
+        statements.Should().NotContain("CargoType", "el producto viaja como en SIL").And.NotContain("CargoCategory").And.NotContain("Sil_Logaware_Clientes").And.NotContain("[Locations]");
+        script.Should().NotContainAny("{", "}");
+        script.Should().ContainAll(OfficialHomologation.Terminals, "la sección de terminales está lista para sus datos");
+    }
+
+    [Fact]
+    public void La_carga_oficial_tambien_exige_la_conexion_por_entorno()
+    {
+        Run(["seed"]).Code.Should().Be(ExitCodes.Connection);
     }
 
     [Fact]
