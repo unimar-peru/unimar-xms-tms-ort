@@ -75,16 +75,29 @@ credencial_nuget() {
   return 0
 }
 
+# Los paquetes vulnerables del JSON de `dotnet list`, uno por línea: <proyecto>: <paquete> <versión> (<gravedad>) <aviso>.
+_vulnerables() {
+  awk -F'"' '
+    $2 == "path"            { n = split($4, ruta, "/"); proyecto = ruta[n] }
+    $2 == "id"              { paquete = $4 }
+    $2 == "resolvedVersion" { version = $4 }
+    $2 == "severity"        { gravedad = $4 }
+    $2 == "advisoryurl"     { print "  ✘ " proyecto ": " paquete " " version " (" gravedad ") " $4 }'
+}
+
 gate_deps() {           # vulnerabilidades en dependencias NuGet (directas y transitivas)
   sin_solucion && return 0
   credencial_nuget
   local salida ok=0 sln
   for sln in "${SOLUCIONES[@]}"; do
-    if ! salida="$(dotnet list "$sln" package --vulnerable --include-transitive 2>&1)"; then
+    # En JSON: el texto de dotnet cambia con el idioma de la consola, y buscarlo dio «sin vulnerables» con la consola en español.
+    if ! salida="$(dotnet list "$sln" package --vulnerable --include-transitive --format json 2>&1)"; then
       # Un fallo del comando (p. ej. 401 del feed) no es «sin vulnerables»: se muestra y bloquea.
       echo "$salida"; ok=1
-    elif echo "$salida" | grep -qiE "has the following vulnerable packages|tiene los siguientes paquetes vulnerables"; then
-      echo "$salida"; ok=1
+    elif ! grep -q '"projects"' <<<"$salida" || grep -qE '"level": *"error"' <<<"$salida"; then
+      echo "$salida"; echo "  ✘ $(basename "$sln"): dotnet no pudo revisar las dependencias." >&2; ok=1
+    elif grep -q '"vulnerabilities"' <<<"$salida"; then
+      _vulnerables <<<"$salida"; ok=1
     else
       echo "  NuGet ($(basename "$sln")): sin paquetes vulnerables."
     fi
@@ -269,12 +282,13 @@ gate_e2e_si_aplica() {  # solo en `prepush`: el rango empujado es `HEAD --not --
   echo "    Se omite porque el cambio no puede alterar el comportamiento; para forzarlo: bash scripts/verify-local.sh e2e"
 }
 
-# Pruebas de los scripts de espera y de la instancia (shim de docker y curl; sin Docker, sin red; la instancia usa además
-# `docker compose config`, que no arranca nada): corren en `fast`, `prepush`, `full` y `scripts`.
+# Pruebas de los scripts de espera, de la instancia y de la puerta de dependencias (shim de docker, curl y dotnet; sin Docker, sin red;
+# la instancia usa además `docker compose config`, que no arranca nada): corren en `fast`, `prepush`, `full` y `scripts`.
 gate_pruebas_scripts() {
   local rc=0
   bash scripts/dev-infra/pruebas/pruebas-esperas.sh || rc=1
   bash scripts/dev-infra/pruebas/pruebas-instancia.sh || rc=1
+  bash scripts/dev-infra/pruebas/pruebas-dependencias.sh || rc=1
   return $rc
 }
 
@@ -282,13 +296,13 @@ gate_pruebas_scripts() {
 MODE="${1:-full}"
 case "$MODE" in
   fast)
-    run "pruebas de scripts (esperas e instancia)" gate_pruebas_scripts
+    run "pruebas de scripts (esperas, instancia y dependencias)" gate_pruebas_scripts
     run "solución completa"         gate_solucion_completa
     run "build .NET"                gate_build
     ;;
   prepush|full)
     run "secretos (árbol completo)" gate_secrets_full
-    run "pruebas de scripts (esperas e instancia)" gate_pruebas_scripts
+    run "pruebas de scripts (esperas, instancia y dependencias)" gate_pruebas_scripts
     run "solución completa"         gate_solucion_completa
     run "dependencias/vulnerab."    gate_deps
     run "build .NET"                gate_build
@@ -300,7 +314,7 @@ case "$MODE" in
     ;;
   secrets)      run "secretos" gate_secrets_full ;;
   deps)         run "dependencias" gate_deps ;;
-  scripts)      run "pruebas de scripts (esperas e instancia)" gate_pruebas_scripts ;;
+  scripts)      run "pruebas de scripts (esperas, instancia y dependencias)" gate_pruebas_scripts ;;
   solucion)     run "solución completa" gate_solucion_completa ;;
   build)        run "build .NET" gate_build ;;
   tests-dotnet) run "pruebas .NET" gate_tests_dotnet ;;
