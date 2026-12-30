@@ -34,7 +34,7 @@ internal static class OrderHandler
         }
 
         var errors = OrtContract.Check(root, call.Options.CancelRequiresFullOrder);
-        if (call.Options.RequireContactMail && !OrtContract.IsCancel(root) && !HasText(root, "contactoMail"))
+        if (call.Options.RequireContactMail && !HasText(root, "contactoMail"))
         {
             errors.Add(ContactMailRequired);
         }

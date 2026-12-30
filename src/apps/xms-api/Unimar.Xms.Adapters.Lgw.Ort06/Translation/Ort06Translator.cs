@@ -3,8 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Unimar.Shells.Net.Factory.Impl;
 using Unimar.Shells.Net.Factory.Interfaces;
-using Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
 using Unimar.Xms.Adapters.Lgw.Ort06.Input;
+using Unimar.Xms.Adapters.Lgw.Ort06.Validation;
 using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Application.Pipeline;
 using Unimar.Xms.Domain.Common;
@@ -46,49 +46,34 @@ public sealed class UpsertTranslation(RouteTemplateSelector selector) : IActionT
 }
 
 /// <summary>
-/// Anulación «C» (R-02, RF-XMS-006): la misma orden por su <c>erpCodigo</c> con el evento <c>C</c> y el documento del cliente que resolvió
-/// la homologación con la misma regla que el alta (<c>clienteDctoIdentidadNumero</c> es obligatorio, D-061). El motivo viaja en
-/// <c>notas</c> del mismo mensaje (propuesta: ORT-06 no documenta un campo de motivo, B-12). <b>Pregunta abierta a LOGAWARE:</b> el
-/// esquema del Swagger declara obligatorios 11 campos de cabecera (<c>ftlltl</c>, <c>valor</c>, catálogos, prioridad, centro de costo,
-/// <c>puntoaPunto</c>, <c>entregaTotalUnViaje</c>) también para la anulación; si LOGAWARE la rechaza por eso, habrá que enviar la
-/// cabecera completa. Hasta que lo confirme, la anulación lleva solo estos cuatro campos.
+/// Anulación «C» (R-02, RF-XMS-006): la orden íntegra del alta con el evento <c>C</c>, como la pide LOGAWARE. El motivo viaja en
+/// <c>notas</c>, delante de las notas de la orden (propuesta: ORT-06 no documenta un campo de motivo, B-12); si no caben los dos, solo el
+/// motivo.
 /// </summary>
-public sealed class CancelTranslation : IActionTranslation
+public sealed class CancelTranslation(UpsertTranslation upsert) : IActionTranslation
 {
     /// <summary>Evento de anulación de ORT-06.</summary>
     public const string CancelEvent = "C";
-
-    /// <summary>Error de una anulación homologada que no se puede leer: un defecto del adaptador, no de SIL.</summary>
-    public static readonly Error Unreadable = new("ort06.homologated.unreadable", "La anulación homologada no se pudo leer para traducirla.");
 
     /// <inheritdoc />
     public Result<Ort06Order> Translate(OrderRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var cancellation = Read(request);
-        return cancellation is null
-            ? Result<Ort06Order>.Failure(Unreadable)
-            : Result<Ort06Order>.Success(new Ort06Order
-            {
-                CustomerDocument = cancellation.CustomerDocument,
-                ErpCodigo = request.Receipt.ErpCodigo?.Value,
-                Event = CancelEvent,
-                Notes = TextNormalizer.Clean(cancellation.CancelReason),
-            });
+        var order = upsert.Translate(request);
+        return order.IsFailure
+            ? order
+            : Result<Ort06Order>.Success(order.Value with { Event = CancelEvent, Notes = Notes(HomologatedOrderReader.Read(request)?.CancelReason, order.Value.Notes) });
     }
 
-    // Sin el documento mapeado no hay anulación que traducir: una solicitud sin homologar no lleva el cliente de LOGAWARE.
-    private static HomologatedCancellation? Read(OrderRequest request)
+    private static string? Notes(string? reason, string? notes)
     {
-        try
+        if (reason is null || notes is null)
         {
-            var cancellation = request.Data is { ValueKind: JsonValueKind.Object } data ? data.Deserialize<HomologatedCancellation>(Ort06OrderDataReader.Options) : null;
-            return string.IsNullOrEmpty(cancellation?.CustomerDocument) ? null : cancellation;
+            return reason ?? notes;
         }
-        catch (JsonException)
-        {
-            return null;
-        }
+
+        var both = reason + ServiceOrderSentReader.NotesSeparator + notes;
+        return both.Length <= Ort06Limits.Notes ? both : reason;
     }
 }
 
@@ -112,10 +97,11 @@ public sealed class Ort06Translator(IReadOnlyDictionary<OrderAction, IActionTran
     public static Ort06Translator Create(IFactory factory)
     {
         ArgumentNullException.ThrowIfNull(factory);
+        var upsert = new UpsertTranslation(new RouteTemplateSelector(factory));
         return new Ort06Translator(new Dictionary<OrderAction, IActionTranslation>
         {
-            [OrderAction.Upsert] = new UpsertTranslation(new RouteTemplateSelector(factory)),
-            [OrderAction.Cancel] = new CancelTranslation(),
+            [OrderAction.Upsert] = upsert,
+            [OrderAction.Cancel] = new CancelTranslation(upsert),
         });
     }
 

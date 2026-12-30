@@ -5,7 +5,7 @@
 > **Fase:** 5 — Entrega y Operaciones
 > **Alcance:** local
 > **Estado:** Borrador
-> **Versión:** 0.26.0
+> **Versión:** 0.27.0
 > **Plantilla canónica:** sin plantilla canónica
 > **Deriva de:** [plan de implementación](../02-diseno/plan-implementacion-xms-001.es.md) (paso 2e), [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md) y [Blueprint](../02-diseno/blueprint-xms-001.es.md) §6.5.3
 
@@ -135,6 +135,16 @@ Las dos obligatorias que **no** avisan al arrancar (`Enabled` y `Authentication_
 
 **Lo que sigue abierto (propuesta, sin ADR aceptado):** el almacén de secretos de UAT y PRODUCCIÓN (G-019), el despliegue de ambos ambientes y sus hosts públicos (G-020) y las URLs y credenciales de LOGAWARE y los clústeres Kafka de esos ambientes (G-021). Hasta entonces, `Uat` y `Production` solo se prueban con el host de pruebas, no están desplegados.
 
+### 1.7 Activar en UMS el permiso de la anulación
+
+SIL anula con un token de cliente de UMS que lleva `tms_order.cancel` (D-060). XMS declara ese permiso en [`xms-suite.json`](../../src/apps/xms-api/ums/xms-suite.json), sin roles: lo usa un sistema, no una persona. **El orden importa:** UMS no arranca si una entrada nombra un permiso que no está en su catálogo ([ADR-0308](https://github.com/unimar-peru/unimar-arch/blob/main/reference/architecture/adrs/core/0308-un-sistema-de-la-suite-que-llama-a-otro-por-su-cuenta-se-autentica-con-un-token-de-cliente-de-ums.es.md) D3.4), y el cargador necesita UMS en marcha.
+
+1. Desplegar la versión de UMS que emite el token, **sin** la entrada de `sil-api` hacia XMS.
+2. Cargar el catálogo desde el repositorio `unimar-ums`, con la identidad de servicio que custodia el equipo de UMS: `node src/provisioning/cargar-en-ums.mjs --spec <ruta de este repositorio>/src/apps/xms-api/ums/xms-suite.json`. Debe terminar con `fallos: 0`; se puede repetir. En local, con `--dev-human-session`.
+3. Añadir en UMS la entrada `sil-api` → audiencia `xms-api`, sistema `XMS`, permiso `tms_order.cancel`, y encender `Authentication__ClientCredentials__Enabled=true`.
+
+Con LOGAWARE real, anular cancela órdenes de verdad: el paso 3 se da con autorización.
+
 ## 2. Parámetros (todos por configuración, propuesta)
 
 | Parámetro | Por omisión | Qué gobierna |
@@ -160,8 +170,8 @@ Las dos obligatorias que **no** avisan al arrancar (`Enabled` y `Authentication_
 | `ConsolidatedShipmentTypes` | `LCL`, `LCL-LCL`, `CONS-TERRESTRE`, `CONS-AEREO` | Códigos de tipo de embarque de SIL que viajan con `ftlltl` = `L` (F-008). Los demás van con `Defaults:Modality`. Si MDM añade un tipo consolidado, hay que sumarlo aquí: un código que no está en la lista no avisa |
 | `Defaults:*` | `F`, `MEDIA`, 1 PEN, entrega en un viaje = `false` | Obligatorios de ORT-06 que SIL no tiene (R-16); `Modality`, `Priority` y `DeliveryInOneTrip` siguen el seguimiento v0.2 (F-008, F-015, F-023). `Priority` ∈ `ALTA`, `MEDIA`, `BAJA` y `CargoValue` entre 1 y 999999999.99; se validan al arrancar |
 | `DefaultContact:*` (`Name`, `Mail`, `Mobile`) | Vacío | Respaldo opcional del contacto de la cabecera: `Name` y `Mobile` viajan si la orden no trae contacto; `Mail`, solo si tampoco es válido el correo de quien transfirió la orden en SIL. `Mail` con formato de correo y hasta 60 caracteres, `Name` hasta 20 y `Mobile` hasta 20 dígitos (límites del Swagger); se valida al arrancar |
-| `RequireContactMail` | `true` | Rechaza sin llamar el alta que no tiene ningún correo de contacto válido, porque LOGAWARE la rechaza aunque el Swagger declare `contactoMail` opcional. Si LOGAWARE lo hace opcional de verdad: `Xms__Adapters__LGW-ORT-06__RequireContactMail=false` y reiniciar; esas órdenes viajan sin el campo |
-| `AdditionalData` | `dato01` y `dato02` | Qué «Datos adicionales» se envían. Solo admite `dato01` a `dato19`; se valida al arrancar. Ver 2.2 |
+| `RequireContactMail` | `true` | Rechaza sin llamar el alta o la anulación que no tiene ningún correo de contacto válido, porque LOGAWARE la rechaza aunque el Swagger declare `contactoMail` opcional. Si LOGAWARE lo hace opcional de verdad: `Xms__Adapters__LGW-ORT-06__RequireContactMail=false` y reiniciar; esas órdenes viajan sin el campo |
+| `AdditionalData` | `dato01` a `dato17` | Qué «Datos adicionales» se envían; el que la orden no trae viaja vacío. Solo admite `dato01` a `dato19`; se valida al arrancar. Ver 2.2 |
 | `CustomsOffices:{PUERTO}` | `PECLL` = `118`, `PEPAI` = `046` | Código de aduana (`dato01`) por puerto de embarque: texto de exactamente tres dígitos, con sus ceros. No puede quedar vacío si se envía `dato01`; se valida al arrancar |
 | `CustomsRegimes:{OPERACIÓN}` | `EXPO` = `40` | Código de régimen aduanero (`dato02`) por tipo de operación, solo dígitos. No puede quedar vacío si se envía `dato02`; se valida al arrancar |
 | `Budget:*` | Vacío (no se envía `presupuesto`) | Elemento de la lista `presupuesto` del Swagger: el seguimiento de UNILOG no indica ningún valor a enviar (G-025). Lo que se configure viaja tal cual, con los indicadores como texto; si se configura algo, `CurrencyCode` (3 letras) es obligatoria, y `Notes` hasta 500; se validan al arrancar |
@@ -194,7 +204,7 @@ SIL no envía la aduana ni el régimen: XMS los toma de su configuración (`conf
 | :--- | :--- |
 | Añadir un puerto de embarque | Pedir el código de aduana al área usuaria, nunca deducirlo, y poner `Xms__Adapters__LGW-ORT-06__CustomsOffices__<PUERTO>=<tres dígitos>`, con el UN/LOCODE del puerto. Un lugar propio del puerto (`PECLL-DT01`) ya usa el código de su puerto; solo necesita entrada si su aduana es otra |
 | Añadir un tipo de operación | `Xms__Adapters__LGW-ORT-06__CustomsRegimes__<OPERACIÓN>=<código>`. No basta para enviarla: la operación necesita además su plantilla de tramos (`ort06.operation.unsupported`) |
-| Activar otro dato | Confirmar antes que está registrado en el TMS de LOGAWARE y que SIL lo envía ([contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md), secciones 2 y 6). Después, añadirlo en la siguiente posición libre de la lista: `Xms__Adapters__LGW-ORT-06__AdditionalData__2=dato03` (0 y 1 son la aduana y el régimen) |
+| Activar otro dato | Confirmar antes que está registrado en el TMS de LOGAWARE y que SIL lo envía ([contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md), secciones 2 y 6). Después, añadirlo en la siguiente posición libre de la lista: `Xms__Adapters__LGW-ORT-06__AdditionalData__17=dato18` (de 0 a 16 van `dato01` a `dato17`) |
 | Dejar de enviar un dato | Quitarlo de `AdditionalData` en el archivo: por entorno la lista se amplía o se cambia por posición, pero no se acorta |
 
 Lo que deba valer en todos los ambientes va en el archivo versionado, no en el entorno de cada uno.
@@ -238,13 +248,13 @@ El rechazo **es un resultado**, no un fallo: SIL lo recibe en `xms.tms-order.eve
 | `ort06.customer.not_found` | Dar de alta al cliente en LOGAWARE (CLI-02 o el TMS) con el RUC que envía SIL y reenviar; XMS no lo crea. Si el cliente tiene fila en `[xms_lgw_ort06].[Sil_Logaware_Clientes]`, comprobar antes que su documento sea el correcto: la fila vigente manda sobre el RUC de SIL |
 | `ort06.contract.length` | Una equivalencia o un dato de lugar no cabe en ORT-06: corregir el valor en su dueño, nunca truncarlo. Si el motivo nombra un código SIL de tipo de carga (producto) o de categoría de carga (tipo de producto), registrar su equivalencia en `xms_homologation.Equivalences`, con código y nombre de hasta 20 caracteres; SIL reenvía la orden con una versión nueva |
 | `ort06.cargo.*`, `ort06.schedule.*`, `ort06.field.*`, `ort06.customer.ruc.invalid` | El dato viene mal de SIL: corregir en SIL y reenviar. Si el motivo de `ort06.customer.ruc.invalid` habla del documento mapeado, lo que se corrige es la fila del cliente en XMS |
-| `ort06.contact.mail.missing` | El usuario que transfirió la orden no tiene un correo válido (formato de correo, hasta 60 caracteres): registrarlo en su usuario y volver a transferir la orden desde SIL. Si pasa con **todos** los usuarios, SIL no envía `dispatch.senderEmail`: comprobar su versión y, mientras tanto, configurar `DefaultContact__Mail` |
+| `ort06.contact.mail.missing` | El usuario que transfirió la orden no tiene un correo válido (formato de correo, hasta 60 caracteres): registrarlo en su usuario y volver a transferir la orden desde SIL. Si pasa con **todos** los usuarios, SIL no envía `dispatch.senderEmail`: comprobar su versión y, mientras tanto, configurar `DefaultContact__Mail`. Al anular, el correo es el de quien anula (`senderEmail` de la petición) y se corrige igual |
 | `ort06.customs.office.missing` | El puerto de embarque que nombra el motivo no tiene código de aduana en XMS. Si el puerto es correcto, pedir el código al área usuaria, añadirlo (2.2) y reiniciar; si no lo es, corregirlo en SIL. En ambos casos, SIL reenvía la orden con una versión nueva |
 | `ort06.customs.regime.missing` | El tipo de operación que nombra el motivo no tiene régimen en XMS: pedir el código al área usuaria, añadirlo (2.2) y reiniciar; SIL reenvía la orden con una versión nueva |
 | `lgw.ort06.already_planned` | LOGAWARE no admite cambios tras planificar: se resuelve fuera de SIL y no se reintenta; no hay tarea automática (D-019 de SIL) |
 | `lgw.rejected` | Leer los errores del motivo; si el texto describe una falla técnica y no una regla, ajustar `Ort06ErrorRules` (B-08) |
 
-**Fila de un cliente en XMS.** Solo hace falta si LOGAWARE lo tiene registrado con otro RUC. Darla de baja no bloquea al cliente: vuelve a viajar su RUC de SIL. No conviene crearla, cambiarla ni darla de baja mientras el cliente tenga órdenes que aún se puedan anular: la anulación vuelve a mirar la tabla y llevaría un RUC distinto del que llevó el alta.
+**Fila de un cliente en XMS.** Solo hace falta si LOGAWARE lo tiene registrado con otro RUC. Darla de baja no bloquea al cliente: vuelve a viajar su RUC de SIL. No conviene crearla, cambiarla ni darla de baja mientras el cliente tenga órdenes que aún se puedan anular: la anulación vuelve a mirar la tabla y llevaría un RUC distinto del que llevó el alta. Lo mismo vale para los lugares, las equivalencias y la configuración: la anulación envía la orden completa y la arma de nuevo con lo vigente (G-078).
 
 ### 4.2 Una orden está en la cola de errores (`dlq.xms-lgw-ort-06`)
 
@@ -325,7 +335,7 @@ Si la orden vuelve a quedar huérfana tras la reentrega, el motivo es de infraes
 2. **Obtener el número:** se confirma en el TMS (o por la conciliación por ORT-03, fuera de alcance de este adaptador).
 3. **Si pasa en todas las órdenes:** LOGAWARE pudo cambiar la respuesta de ORT-06; contrastarla con el [contrato](../02-diseno/contrato-lgw-ort06-xms-001.es.md) (sección 3) y avisar a desarrollo.
 
-Un reenvío que no repite un número ya conocido, o una anulación sin él, **no** sube el contador ni avisa: no se sabe si LOGAWARE lo repite en esos casos (G-068). En el reenvío, el acuse de ese envío sale con la ORT nula aunque XMS conserve la anterior.
+Un reenvío que no repite un número ya conocido, o una anulación sin él, **no** sube el contador ni avisa. En la anulación LOGAWARE sí lo repite; en el reenvío falta comprobarlo (G-068). En el reenvío, el acuse de ese envío sale con la ORT nula aunque XMS conserve la anterior.
 
 ### 4.7 El límite de llamadas a LOGAWARE se agota o LOGAWARE responde 429
 
@@ -425,6 +435,7 @@ El escenario de cada orden lo elige su `erpCodigo` (`SIM-REJECT-…`, `SIM-PLANN
 
 | Versión | Fecha | Autor | Cambios |
 | :--- | :--- | :--- | :--- |
+| 0.27.0 | 2026-12-29 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Orden para activar en UMS el permiso `tms_order.cancel` de la anulación (1.7) |
 | 0.26.0 | 2026-12-29 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | `contactoMail` es el correo de quien transfiere la orden en SIL: `DefaultContact` pasa a respaldo opcional, parámetro `RequireContactMail` y qué hacer con `ort06.contact.mail.missing` (4.1) |
 | 0.25.0 | 2026-12-28 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Cupo de 60 llamadas por hora a LOGAWARE: parámetros `Quota`, señales, alerta y procedimiento 4.7. Guía de encendido 1.6 con el error de cada variable, comprobada arrancando, y carga oficial de la homologación con `Unimar.Xms.Migrator seed` |
 | 0.24.0 | 2026-12-23 | Desarrollo, con el agente `unimar-dev-backend-dotnet` | Lugares de MDM por su id: tabla `MdmLocations`, cómo rellenarla al actualizar (4.9) y qué hacer con `ort06.location.ambiguous` y `ort06.location.missing` (4.1) |

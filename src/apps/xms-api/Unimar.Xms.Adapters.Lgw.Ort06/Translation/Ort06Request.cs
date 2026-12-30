@@ -104,7 +104,7 @@ public sealed record Ort06Order
     [JsonPropertyName("fechaFinReq")]
     public string? RequestedEnd { get; init; }
 
-    /// <summary>Notas; en la anulación llevan el motivo (propuesta, B-12).</summary>
+    /// <summary>Notas; en la anulación llevan delante el motivo, si lo hay (propuesta, B-12).</summary>
     [JsonPropertyName("notas")]
     public string? Notes { get; init; }
 
@@ -135,7 +135,7 @@ public sealed record Ort06Order
     [JsonPropertyName("planes")]
     public IReadOnlyList<Ort06Leg>? Plan { get; init; }
 
-    /// <summary>Datos adicionales <c>dato01</c> a <c>dato20</c> (R-10): solo los que la configuración envía.</summary>
+    /// <summary>Datos adicionales <c>dato01</c> a <c>dato20</c> (R-10): los que la configuración envía, con texto vacío si la orden no trae el dato.</summary>
     [JsonPropertyName("datosAdicionales")]
     public IReadOnlyDictionary<string, string>? AdditionalData { get; init; }
 }

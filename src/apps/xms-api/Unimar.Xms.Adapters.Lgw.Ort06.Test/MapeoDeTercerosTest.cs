@@ -194,22 +194,22 @@ public sealed class MapeoDeTercerosTest
     }
 
     [Fact]
-    public async Task La_anulacion_solo_mapea_el_cliente_y_deja_su_documento_de_LOGAWARE_y_el_motivo()
+    public async Task La_anulacion_homologa_la_orden_entera_como_el_alta_con_el_documento_de_LOGAWARE_y_conserva_el_motivo()
     {
         var catalog = Samples.Catalog();
         var cancel = Samples.Request(Samples.CancelData(" Cliente cancela ", code: "CLI-000245", ruc: "20512345678"), OrderAction.Cancel);
 
         var result = await Samples.Homologator(catalog).HomologateAsync(cancel, Cancel);
 
-        var homologated = result.Value.Data!.Value.Deserialize<HomologatedCancellation>(Ort06OrderDataReader.Options)!;
-        homologated.CustomerDocument.Should().Be("20512345671", "el documento mapeado, no el RUC de SIL");
+        var homologated = HomologatedOrderReader.Read(result.Value)!;
+        homologated.CustomerRuc.Should().Be("20512345671", "el documento mapeado, no el RUC de SIL");
         homologated.CustomerKey.Should().Be(new PartyKey(PartyKeyType.SilCode, "CLI-000245"));
-        homologated.CancelReason.Should().Be(" Cliente cancela ");
-        catalog.EquivalenceQueries.Should().Be(0, "la anulación no homologa catálogos");
-        catalog.LocationQueries.Should().Be(0);
-        catalog.PartyRequests.Should().ContainSingle().Which.Kind.Should().Be(PartyKind.Customer);
+        homologated.CostCenterCode.Should().Be("CC-CALLAO", "LOGAWARE pide la orden íntegra también al anular");
+        homologated.Places.Port.Name.Should().Be("TERMINAL APM CALLAO");
+        homologated.CarrierDocument.Should().Be("20512345671");
         var header = JsonNode.Parse(Ort06Translator.Default.Translate(result.Value).Value.Body)!;
         header["clienteDctoIdentidadNumero"]!.GetValue<string>().Should().Be("20512345671");
+        header["notas"]!.GetValue<string>().Should().Be("Cliente cancela · Carga delicada");
     }
 
     [Fact]
@@ -219,7 +219,7 @@ public sealed class MapeoDeTercerosTest
 
         var result = await Samples.Homologator(Samples.Catalog()).HomologateAsync(cancel, Cancel);
 
-        result.Value.Data!.Value.Deserialize<HomologatedCancellation>(Ort06OrderDataReader.Options)!.CustomerDocument.Should().Be("20512345671");
+        HomologatedOrderReader.Read(result.Value)!.CustomerRuc.Should().Be("20512345671");
     }
 
     [Fact]

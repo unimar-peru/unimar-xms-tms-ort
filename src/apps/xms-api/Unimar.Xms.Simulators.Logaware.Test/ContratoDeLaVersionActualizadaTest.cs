@@ -114,29 +114,33 @@ public sealed class ContratoDeLaVersionActualizadaTest : IAsyncLifetime
     }
 
     [Fact]
-    public void La_anulacion_es_laxa_por_omision_pero_no_admite_campos_desconocidos()
+    public void La_anulacion_exige_la_orden_completa_y_la_laxa_tampoco_admite_campos_desconocidos()
     {
         var cancel = JsonDocument.Parse("""{"clienteDctoIdentidadNumero":"20100412447","erpCodigo":"E-1","evento":"C","notas":"motivo"}""").RootElement;
         var unknown = JsonDocument.Parse("""{"clienteDctoIdentidadNumero":"20100412447","erpCodigo":"E-1","evento":"C","motivo":"x"}""").RootElement;
 
-        OrtContract.Check(cancel).Should().BeEmpty("SUPUESTO: la anulación solo con clave, cliente y motivo");
-        OrtContract.Check(cancel, cancelRequiresFullOrder: true).Should().HaveCount(10, "el Swagger exige los 11 obligatorios y el cliente ya viene");
-        OrtContract.Check(unknown).Should().ContainSingle().Which.Should().Be("motivo: no existe en el esquema de ORT-06.");
+        OrtContract.Check(cancel).Should().HaveCount(10, "LOGAWARE exige los 11 obligatorios del Swagger y el cliente ya viene");
+        OrtContract.Check(cancel, cancelRequiresFullOrder: false).Should().BeEmpty();
+        OrtContract.Check(unknown, cancelRequiresFullOrder: false).Should().ContainSingle().Which.Should().Be("motivo: no existe en el esquema de ORT-06.");
     }
 
     [Fact]
-    public async Task Con_RequireContactMail_el_alta_sin_correo_de_contacto_se_rechaza_como_en_LOGAWARE()
+    public async Task El_alta_y_la_anulacion_sin_correo_de_contacto_se_rechazan_como_en_LOGAWARE_salvo_que_se_apague_RequireContactMail()
     {
-        _options.RequireContactMail = true;
         var token = await _client.LoginAsync();
+        (await _client.OrderAsync(Orders.Valid("E-MAIL"), token)).Status.Should().Be(200);
+        string[] without = [Orders.Valid("E-MAIL", order => order.Remove("contactoMail")), Orders.Cancel("E-MAIL", order => order["contactoMail"] = "")];
 
-        var without = await _client.OrderAsync(Orders.Valid("E-MAIL-1"), token);
-        var with = await _client.OrderAsync(Orders.Valid("E-MAIL-2", order => order["contactoMail"] = "operaciones@unimar.example"), token);
+        foreach (var order in without)
+        {
+            var reply = await _client.OrderAsync(order, token);
+            reply.Status.Should().Be(400);
+            reply.Errors.Should().Contain("El campo 'Correo de contacto' no tiene un formato válido.");
+        }
 
-        without.Status.Should().Be(400);
-        without.Errors.Should().Contain("El campo 'Correo de contacto' no tiene un formato válido.");
-        with.Status.Should().Be(200, with.Body);
-        (await _client.OrderAsync(Orders.Cancel("E-MAIL-2"), token)).Status.Should().Be(200, "la anulación no lo exige");
+        _options.RequireContactMail = false;
+        (await _client.OrderAsync(without[0], token)).Status.Should().Be(200);
+        (await _client.OrderAsync(Orders.Cancel("E-MAIL", order => order.Remove("contactoMail")), token)).Status.Should().Be(200);
     }
 
     [Fact]

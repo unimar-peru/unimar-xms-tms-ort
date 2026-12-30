@@ -28,7 +28,23 @@ public static class Ort06Specifications
     /// Alta y reenvío completo: todo lo obligatorio, las citas coherentes y el cliente identificado (código o RUC de SIL). Que el documento
     /// sea un RUC válido lo comprueba la homologación, que es quien sabe si viaja el de su mapeo en XMS o el de SIL (D-061).
     /// </summary>
-    public static Specification<Ort06Candidate> Upsert { get; } = Identity
+    public static Specification<Ort06Candidate> Upsert { get; } = Order
+        .And(OrderScheduleSpecifications.Schedule)
+        .And(ContactMail);
+
+    /// <summary>
+    /// Anulación «C»: lo que hace falta para armar la misma orden del alta, que LOGAWARE pide íntegra, y un correo de contacto. El orden de
+    /// las citas no se mira: la orden ya se aceptó y unas citas que hoy no servirían para un alta no impiden anularla.
+    /// </summary>
+    public static Specification<Ort06Candidate> Cancellation { get; } = Order
+        .And(OrderScheduleSpecifications.Present)
+        .And(ContactMail)
+        .And(Specification<Ort06Candidate>.Rule(
+            c => c.Data.CancelReason is null || c.Data.CancelReason.Length <= Ort06Limits.Notes,
+            new Error("ort06.cancel.reason.length", $"El motivo de anulación excede {Ort06Limits.Notes} caracteres.")));
+
+    // Lo común al alta y a la anulación: lo que hace falta para armar la orden entera.
+    private static Specification<Ort06Candidate> Order => Identity
         .And(Customer)
         .And(Carrier)
         .And(Operation)
@@ -37,21 +53,21 @@ public static class Ort06Specifications
         .And(Texts)
         .And(Refrigeration)
         .And(OrderCargoSpecifications.Lines)
-        .And(Places)
-        .And(OrderScheduleSpecifications.Schedule)
-        .And(ContactMail);
+        .And(Places);
 
-    /// <summary>Anulación «C»: la clave de la orden y el cliente (obligatorio en la API).</summary>
-    public static Specification<Ort06Candidate> Cancellation { get; } = Identity
-        .And(Customer)
-        .And(Specification<Ort06Candidate>.Rule(
-            c => c.Data.CancelReason is null || c.Data.CancelReason.Length <= Ort06Limits.Notes,
-            new Error("ort06.cancel.reason.length", $"El motivo de anulación excede {Ort06Limits.Notes} caracteres.")));
+    // LOGAWARE rechaza con un 400 el alta y la anulación sin correo de contacto: se rechaza aquí, sin gastar cupo. El motivo no cita el
+    // correo recibido (S-34).
+    private static Specification<Ort06Candidate> ContactMail => Specification<Ort06Candidate>.From(candidate =>
+    {
+        var (request, data, options) = candidate;
+        if (!options.RequireContactMail || HeaderContact.Of(data, request.SenderEmail, options.DefaultContact)?.Mail is not null)
+        {
+            return [];
+        }
 
-    // LOGAWARE rechaza con un 400 el alta sin correo de contacto: se rechaza aquí, sin gastar cupo. El motivo no cita el correo recibido (S-34).
-    private static Specification<Ort06Candidate> ContactMail => Specification<Ort06Candidate>.Rule(
-        c => !c.Options.RequireContactMail || HeaderContact.Of(c.Data, c.Request.SenderEmail, c.Options.DefaultContact)?.Mail is not null,
-        new Error("ort06.contact.mail.missing", "El usuario que transfirió la orden no tiene un correo válido registrado.", "contacto.correo"));
+        var who = request.Action == OrderAction.Cancel ? "anula" : "transfirió";
+        return [new Error("ort06.contact.mail.missing", $"El usuario que {who} la orden no tiene un correo válido registrado.", "contacto.correo")];
+    });
 
     private static Specification<Ort06Candidate> Identity => Specification<Ort06Candidate>.From(candidate =>
     {
@@ -66,7 +82,7 @@ public static class Ort06Specifications
             : [];
     });
 
-    // El cliente es obligatorio en el alta y en la anulación (clienteDctoIdentidadNumero es obligatorio en ORT-06): hace falta su RUC de SIL
+    // clienteDctoIdentidadNumero es obligatorio en ORT-06: hace falta su RUC de SIL
     // o, si tiene mapeo en XMS, su código; que el código tenga fila lo sabe la homologación (D-061). Cada dato mide lo que su columna en la
     // tabla de mapeo.
     private static Specification<Ort06Candidate> Customer => Specification<Ort06Candidate>.From(candidate =>

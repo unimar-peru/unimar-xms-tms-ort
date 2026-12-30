@@ -26,6 +26,7 @@ public sealed class OrderCancellationTest
             {
                 Actions.Add(request.Action);
                 Photos.Add(request.Data!.Value.GetRawText());
+                Emails.Add(request.SenderEmail);
                 return Domain.Common.Result<ProviderCall>.Success(new ProviderCall(request.Action.ToString(), "{}"));
             });
             var runtime = new AdapterRuntime(
@@ -56,6 +57,8 @@ public sealed class OrderCancellationTest
 
         public List<string> Photos { get; } = [];
 
+        public List<string?> Emails { get; } = [];
+
         public OrderProcessor Processor { get; }
 
         public OrderCancellation Cancellation { get; }
@@ -71,6 +74,7 @@ public sealed class OrderCancellationTest
             Calls.Clear();
             Actions.Clear();
             Photos.Clear();
+            Emails.Clear();
         }
     }
 
@@ -109,6 +113,43 @@ public sealed class OrderCancellationTest
         var correlation = world.Store.Rows.Should().ContainSingle().Subject;
         correlation.Status.Should().Be(CorrelationStatus.Cancelled, "la correlación refleja la anulación (historia funcional §10.2)");
         correlation.OrtNumber.Should().Be("ORT-1");
+    }
+
+    [Theory]
+    [InlineData("maria.quispe@unimar.example")]
+    [InlineData(null)]
+    public async Task El_correo_de_quien_anula_llega_al_adaptador_fuera_de_la_foto_y_no_se_guarda_ni_se_registra(string? email)
+    {
+        var world = new World(Accept);
+        await world.AcceptedOrderAsync();
+
+        await world.Cancellation.CancelAsync(World.Command with { SenderEmail = email }, CancellationToken.None);
+
+        world.Emails.Should().Equal(email);
+        string[] traces = [.. world.Photos, .. world.Log.Movements.Select(line => line.ToString()), .. world.Publisher.Staged.Select(ack => JsonSerializer.Serialize(ack, ack.GetType())),
+            JsonSerializer.Serialize(world.Cancellations.Rows), JsonSerializer.Serialize(world.Store.Dispatches.Rows), JsonSerializer.Serialize(world.Store.Rows)];
+        traces.Should().NotContain(text => text.Contains("maria.quispe", StringComparison.OrdinalIgnoreCase), "es un dato personal (S-34)");
+    }
+
+    [Theory]
+    [InlineData(Domain.Orders.RejectionOrigin.XmsValidation)]
+    [InlineData(Domain.Orders.RejectionOrigin.XmsHomologation)]
+    public async Task Un_rechazo_de_XMS_no_se_guarda_y_la_misma_clave_sirve_cuando_se_corrige(Domain.Orders.RejectionOrigin origin)
+    {
+        var corrected = false;
+        var world = new World(call => call.Operation == nameof(OrderAction.Cancel) && !corrected
+            ? Task.FromResult<IOrderOutcome>(new OrderRejected("falta.un.dato", "Falta un dato.", origin))
+            : Accept(call));
+        await world.AcceptedOrderAsync();
+
+        var rejected = await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+        world.Cancellations.Rows.Should().BeEmpty("la clave es el envío: guardar el rechazo impediría anularlo para siempre");
+        world.Log.Movements.Should().ContainSingle("el rechazo sí deja su línea de negocio");
+        corrected = true;
+        var accepted = await world.Cancellation.CancelAsync(World.Command, CancellationToken.None);
+
+        rejected.Should().Be(new CancellationResult.Rejected("falta.un.dato", "Falta un dato."));
+        accepted.Should().Be(new CancellationResult.Accepted("ORT-1"));
     }
 
     [Fact]

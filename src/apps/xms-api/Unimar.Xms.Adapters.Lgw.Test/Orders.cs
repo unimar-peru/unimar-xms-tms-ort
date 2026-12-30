@@ -9,7 +9,7 @@ internal static class Orders
     {
         var header = new Dictionary<string, object?>
         {
-            ["clienteDctoIdentidadNumero"] = "20100412447", ["erpCodigo"] = erp, ["ftlltl"] = "F", ["valor"] = 1500.5m,
+            ["clienteDctoIdentidadNumero"] = "20100412447", ["erpCodigo"] = erp, ["contactoMail"] = "operaciones@unimar.example", ["ftlltl"] = "F", ["valor"] = 1500.5m,
             ["categoriaCargaCodigoERP"] = "CAT-1", ["categoriaCargaNombre"] = "Categoria", ["tipoCargaCodigoERP"] = "TC-1",
             ["tipoCargaNombre"] = "Tipo", ["prioridadNombre"] = "BAJA", ["centroCostoCodigo"] = "CC-1", ["puntoaPunto"] = false,
             ["entregaTotalUnViaje"] = true, ["fechaInicioReq"] = "2026-01-15T08:30:00", ["fechaFinReq"] = "2026-01-15T18:30:00",
