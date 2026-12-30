@@ -42,6 +42,9 @@ public static class SilPhoto
     /// <summary>El correo de quien transfiere en las órdenes de prueba.</summary>
     public const string SenderEmail = "operador@unimar.example";
 
+    /// <summary>El correo de quien anula en las anulaciones de prueba; no sale de la foto.</summary>
+    public const string CancellerEmail = "anulador@unimar.example";
+
     public static JsonObject Build(SilPhotoSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);

@@ -1,0 +1,42 @@
+{
+  "specVersion": "1.1.0",
+  "_comentario": "Catalogo de permisos de XMS (unimar_arch#ADR-0290 D2; ADR-0308 D3.3 y D3.4). Fuente unica: de aqui lo carga UMS con cargar-en-ums.mjs. Sin roles ni plantillas a proposito: lo usa un sistema (sil-api) con su token de cliente, no una persona; quien lo recibe lo fija la lista de servicio de UMS. CatalogoDePermisosDeUmsTest falla si deja de coincidir con lo que exigen las rutas de xms-api.",
+  "tokenScopes": "domain",
+  "tenant": {
+    "code": "UNIMAR"
+  },
+  "suite": {
+    "code": "XMS",
+    "name": "Broker e integrador de sistemas",
+    "description": "Integracion de la suite con sistemas externos: ordenes al TMS",
+    "status": "Active"
+  },
+  "actions": [
+    {
+      "code": "CANCEL",
+      "name": "Anular"
+    }
+  ],
+  "modules": [
+    {
+      "code": "TMS_ORDER",
+      "name": "Ordenes en el TMS",
+      "description": "Ordenes de servicio enviadas al TMS",
+      "sortOrder": 1,
+      "menus": [],
+      "domainResources": [
+        {
+          "type": "Aggregate",
+          "code": "TMS_ORDER",
+          "name": "Orden en el TMS",
+          "description": "CANCEL: anulacion sincrona, POST /api/v1/tms/order-cancellations",
+          "actions": [
+            "CANCEL"
+          ]
+        }
+      ]
+    }
+  ],
+  "roles": [],
+  "permissionTemplates": []
+}

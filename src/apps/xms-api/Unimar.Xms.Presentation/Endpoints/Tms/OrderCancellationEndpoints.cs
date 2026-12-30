@@ -9,7 +9,7 @@ namespace Unimar.Xms.Presentation.Endpoints.Tms;
 
 /// <summary>
 /// La anulación síncrona en el TMS que pide SIL (ADR-0304 D8, D-058): <c>POST /api/v1/tms/order-cancellations</c> con
-/// <c>Idempotency-Key</c>. Contrato: <c>docs/02-diseno/openapi-anulacion-tms-xms-001.yaml</c> 1.0.0.
+/// <c>Idempotency-Key</c>. Contrato: <c>docs/02-diseno/openapi-anulacion-tms-xms-001.yaml</c> 1.2.0.
 /// </summary>
 public static class OrderCancellationEndpoints
 {
@@ -41,8 +41,8 @@ public static class OrderCancellationEndpoints
 
         // ADR-0308 D5.5: el resultado se guarda con el cliente que lo pidió; la política ya garantizó que hay un único azp.
         var caller = Security.ServiceCallerHandler.CallerOf(context.User)!;
-        var result = await request.Cancellation.CancelAsync(new CancellationCommand(key!, body!.DispatchId!.Value) { Caller = caller }, cancellationToken)
-            .ConfigureAwait(false);
+        var command = new CancellationCommand(key!, body!.DispatchId!.Value) { Caller = caller, SenderEmail = body.SenderEmail };
+        var result = await request.Cancellation.CancelAsync(command, cancellationToken).ConfigureAwait(false);
         request.Audit.Called(context.User, key!, result);
         return result switch
         {
@@ -100,11 +100,19 @@ public static class OrderCancellationEndpoints
         return string.Equals(body.Action, CancelAction, StringComparison.Ordinal) ? null : $"action debe ser «{CancelAction}».";
     }
 
-    /// <summary>El cuerpo que envía SIL; <c>serviceRequestCode</c> y <c>requestedBy</c> solo son traza y no se guardan.</summary>
+    /// <summary>
+    /// El cuerpo que envía SIL; <c>serviceRequestCode</c> y <c>requestedBy</c> solo son traza y no se guardan. <c>senderEmail</c>, el correo de
+    /// quien anula, es opcional y un dato personal: pasa al adaptador y no se guarda ni se registra.
+    /// </summary>
     public sealed record CancellationBody(
         [property: JsonPropertyName("dispatchId")] Guid? DispatchId,
         [property: JsonPropertyName("serviceOrderCode")] string? ServiceOrderCode,
-        [property: JsonPropertyName("action")] string? Action);
+        [property: JsonPropertyName("action")] string? Action)
+    {
+        /// <summary>Correo registrado de quien anula; uno que no es válido se trata como ausente.</summary>
+        [JsonPropertyName("senderEmail")]
+        public string? SenderEmail { get; init; }
+    }
 
     /// <summary>La respuesta 200 o 422.</summary>
     public sealed record CancellationReply(

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json.Nodes;
 using FluentAssertions;
 using Unimar.Xms.Application.Orders;
 using Unimar.Xms.Application.Pipeline;
@@ -10,8 +9,7 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Test;
 /// <summary>El cupo de llamadas por hora con el adaptador completo: las cuatro llamadas comparten la cuenta y una anulación sin cupo responde al momento.</summary>
 public sealed class CupoDeLlamadasTest
 {
-    private static OrderRequest Cancellation() =>
-        Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" } }, OrderAction.Cancel);
+    private static OrderRequest Cancellation() => Samples.Cancellation();
 
     [Theory]
     [InlineData(false)]

@@ -213,16 +213,19 @@ public sealed class LogawareSimulatorTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Con_CancelRequiresFullOrder_la_anulacion_exige_los_obligatorios_del_Swagger()
+    public async Task La_anulacion_exige_la_orden_completa_como_LOGAWARE_salvo_que_se_apague_CancelRequiresFullOrder()
     {
-        _options.CancelRequiresFullOrder = true;
         var token = await _client.LoginAsync();
         await _client.OrderAsync(Orders.Valid("E-C"), token);
 
-        var reply = await _client.OrderAsync(Orders.Cancel("E-C"), token);
+        var reply = await _client.OrderAsync(Orders.ShortCancel("E-C"), token);
 
         reply.Status.Should().Be(400);
         reply.Errors.Should().Contain(["ftlltl: obligatorio.", "valor: obligatorio.", "centroCostoCodigo: obligatorio."]);
+        _simulator.State.Find("E-C")!.Cancelled.Should().BeFalse();
+
+        (_options.CancelRequiresFullOrder, _options.RequireContactMail) = (false, false);
+        (await _client.OrderAsync(Orders.ShortCancel("E-C"), token)).Status.Should().Be(200);
     }
 
     [Theory]

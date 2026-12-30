@@ -3,7 +3,7 @@ namespace Unimar.Xms.Domain.Correlation;
 /// <summary>
 /// El resultado guardado de una anulación síncrona por su <c>Idempotency-Key</c> (ADR-0304 D8.5, D-058): repetir la petición con la misma
 /// clave devuelve esto sin volver a llamar al tercero. Solo se guardan los resultados del tercero (aceptada o rechazada); una
-/// indisponibilidad no se guarda y la petición se puede repetir.
+/// indisponibilidad o un rechazo previo de XMS no se guarda y la petición se puede repetir.
 /// </summary>
 public sealed class CancellationRecord
 {

@@ -67,7 +67,8 @@ internal static class Samples
         string? sender = null;
         if (json?["dispatch"] is JsonObject dispatch && dispatch.Remove("senderEmail", out var email) && action == OrderAction.Upsert)
         {
-            // Como OrderRequestFactory: el correo de quien transfiere viaja fuera de los datos de la orden, y la anulación no lo tiene.
+            // Como OrderRequestFactory: el correo de quien transfiere viaja fuera de los datos de la orden; el envío guardado, que es de donde
+            // sale la anulación, no lo tiene.
             sender = email?.GetValue<string>();
         }
 
@@ -92,7 +93,14 @@ internal static class Samples
     public static OrderRequest SentBy(string? senderEmail, JsonObject? data = null, string erp = "SIM-ACC-001") =>
         Sent(data, erp: erp) with { SenderEmail = senderEmail };
 
-    /// <summary>Los datos mínimos de una anulación «C» en el modelo interno: el cliente (código y RUC de SIL) y, si se indica, el motivo.</summary>
+    /// <summary>La anulación como la pide XMS: la foto del envío guardado y, aparte, el correo de quien anula.</summary>
+    public static OrderRequest Cancellation(JsonObject? data = null, string erp = "SIM-ACC-001", string? senderEmail = Unimar.Xms.TestSupport.SilPhoto.CancellerEmail) =>
+        Sent(data, OrderAction.Cancel, erp) with { SenderEmail = senderEmail };
+
+    /// <summary>
+    /// Los datos de una anulación «C» en el modelo interno: la orden completa con ese cliente (código y RUC de SIL, sin contacto) y, si se
+    /// indica, el motivo.
+    /// </summary>
     public static JsonObject CancelData(string? reason = null, string? code = "CLI-0001", string? ruc = "20100412447")
     {
         var customer = new JsonObject();
@@ -106,7 +114,7 @@ internal static class Samples
             customer["ruc"] = ruc;
         }
 
-        var data = new JsonObject { ["cliente"] = customer };
+        var data = Mutate(d => d["cliente"] = customer);
         if (reason is not null)
         {
             data["motivoAnulacion"] = reason;

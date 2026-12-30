@@ -124,6 +124,9 @@ public sealed record HomologatedOrder
     /// <summary>Observaciones.</summary>
     public string? Notes { get; init; }
 
+    /// <summary>Motivo de la anulación, si lo hay; solo lo usa la traducción de la anulación.</summary>
+    public string? CancelReason { get; init; }
+
     /// <summary>Los datos adicionales que se envían, por su clave (<c>dato01</c>…): los configurados.</summary>
     public IReadOnlyList<string> SentAdditionalData { get; init; } = Translation.AdditionalDataKeys.SentByDefault;
 
@@ -138,21 +141,4 @@ public sealed record HomologatedOrder
 
     /// <summary>Condiciones reefer.</summary>
     public Ort06Reefer? Reefer { get; init; }
-}
-
-/// <summary>
-/// La anulación «C» homologada: la clave la pone la solicitud; aquí va el cliente ya resuelto (<c>clienteDctoIdentidadNumero</c> es
-/// obligatorio en ORT-06 y sale de la misma regla que el alta, D-061) y el motivo. Viaja como el <c>data</c> de la solicitud y no sale del
-/// adaptador.
-/// </summary>
-public sealed record HomologatedCancellation
-{
-    /// <summary>La llave de SIL del cliente (código o RUC de SIL).</summary>
-    public required PartyKey CustomerKey { get; init; }
-
-    /// <summary>Documento del cliente que viaja a LOGAWARE: el de su mapeo vigente en XMS o, sin él, el RUC de SIL.</summary>
-    public required string CustomerDocument { get; init; }
-
-    /// <summary>Motivo de la anulación, si lo hay.</summary>
-    public string? CancelReason { get; init; }
 }

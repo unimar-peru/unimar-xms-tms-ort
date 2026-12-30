@@ -6,8 +6,8 @@ namespace Unimar.Xms.Adapters.Lgw.Ort06.Homologation;
 
 /// <summary>
 /// El contacto de la cabecera de ORT-06. El nombre y el celular son los del contacto de la orden o, si no trae ninguno, los de
-/// <c>DefaultContact</c>. El correo se elige aparte: el primero válido entre el del contacto de la orden, el de quien transfirió la orden en
-/// SIL y el de <c>DefaultContact</c>.
+/// <c>DefaultContact</c>. El correo se elige aparte: el primero válido entre el del contacto de la orden, el de quien pide el envío en SIL
+/// (quien transfiere la orden o quien la anula) y el de <c>DefaultContact</c>.
 /// </summary>
 public static class HeaderContact
 {

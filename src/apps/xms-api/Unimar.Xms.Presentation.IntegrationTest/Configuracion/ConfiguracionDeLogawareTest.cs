@@ -152,16 +152,17 @@ public sealed class ConfiguracionDeLogawareTest : IDisposable
     }
 
     [Fact]
-    public void El_archivo_envia_la_aduana_y_el_regimen_una_sola_vez_y_el_entorno_puede_anadir_otro_dato()
+    public void El_archivo_envia_los_17_datos_registrados_en_el_TMS_una_sola_vez_y_el_entorno_puede_anadir_otro()
     {
         var added = new ConfigurationBuilder()
             .AddXmsAdapterFiles(Path.Combine(AppContext.BaseDirectory, "config", "adapters"))
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Xms:Adapters:LGW-ORT-06:AdditionalData:2"] = "dato03" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Xms:Adapters:LGW-ORT-06:AdditionalData:17"] = "dato18" })
             .Build();
 
-        Bind(Shipped()).AdditionalDataToSend.Should().Equal("dato01", "dato02");
-        Bind(added).AdditionalDataToSend.Should().Equal("dato01", "dato02", "dato03");
-        new Ort06Options().AdditionalDataToSend.Should().Equal("dato01", "dato02");
+        string[] registered = [.. Enumerable.Range(1, 17).Select(position => $"dato{position:00}")];
+        Bind(Shipped()).AdditionalDataToSend.Should().Equal(registered);
+        Bind(added).AdditionalDataToSend.Should().Equal(registered.Append("dato18"));
+        new Ort06Options().AdditionalDataToSend.Should().Equal(registered);
     }
 
     [Theory]

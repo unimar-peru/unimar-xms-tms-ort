@@ -24,7 +24,8 @@ public static class ServiceOrderSentReader
     /// <summary>Tipo del documento de la carta de temperatura.</summary>
     public const string TemperatureLetter = "TEMPERATURE_LETTER";
 
-    private const string NotesSeparator = " · ";
+    /// <summary>Lo que separa los textos que se juntan en las notas.</summary>
+    public const string NotesSeparator = " · ";
 
     /// <summary>Los datos de la orden traducidos al modelo interno, o el error si la foto no se puede leer.</summary>
     public static Result<Ort06OrderData> Read(OrderRequest request, Ort06Options options)
