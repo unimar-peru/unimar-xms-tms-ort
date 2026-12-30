@@ -83,7 +83,7 @@ public sealed class LogawareCupoDeExtremoAExtremoTest(LogawareQuotaBrokerEnviron
         using var client = broker.Host!.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, OrderCancellationEndpoints.Path.TrimStart('/'))
         {
-            Content = JsonContent.Create(new { dispatchId = dispatch, serviceOrderCode = "OS-1", action = "C" }),
+            Content = JsonContent.Create(new { dispatchId = dispatch, serviceOrderCode = "OS-1", action = "C", senderEmail = Unimar.Xms.TestSupport.SilPhoto.CancellerEmail }),
         };
         request.Headers.Add(OrderCancellationEndpoints.IdempotencyKeyHeader, dispatch.ToString("D"));
         request.Headers.Authorization = TestUms.Bearer();

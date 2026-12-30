@@ -89,10 +89,10 @@ public sealed class RucAndValidatorTest
     public void Un_dato_adicional_largo_solo_rechaza_la_orden_si_se_envia()
     {
         var request = Samples.Request(Samples.Mutate(d => d["maritimo"]!["nave"] = new string('v', 201)));
-        var sending = new Ort06Validator(Samples.Options(o => o.AdditionalData = ["dato01", "dato02", "dato09"]));
+        var withoutVessel = new Ort06Validator(Samples.Options(o => o.AdditionalData = ["dato01", "dato02"]));
 
-        Validator.ValidateModel(request).IsSuccess.Should().BeTrue("la nave no viaja por omisión");
-        sending.ValidateModel(request).Error.Field.Should().Be("maritimo.nave");
+        withoutVessel.ValidateModel(request).IsSuccess.Should().BeTrue("la nave no viaja");
+        Validator.ValidateModel(request).Error.Field.Should().Be("maritimo.nave", "por omisión viaja");
     }
 
     [Fact]
@@ -142,16 +142,16 @@ public sealed class RucAndValidatorTest
     }
 
     [Fact]
-    public void La_anulacion_solo_exige_la_clave_y_el_codigo_o_el_RUC_del_cliente()
+    public void La_anulacion_exige_la_clave_el_cliente_y_lo_que_hace_falta_para_armar_la_orden_entera()
     {
-        var cancel = Samples.Request(Samples.CancelData("cliente cancela", code: null), OrderAction.Cancel);
+        static OrderRequest Cancel(JsonObject data, string? erp = "SIM-ACC-001") =>
+            Samples.Request(data, OrderAction.Cancel, erp) with { SenderEmail = Unimar.Xms.TestSupport.SilPhoto.CancellerEmail };
 
-        Validator.ValidateModel(cancel).IsSuccess.Should().BeTrue();
-        Validator.ValidateModel(Samples.Request(Samples.CancelData(ruc: null), OrderAction.Cancel)).IsSuccess.Should().BeTrue();
-        var missing = Validator.ValidateModel(Samples.Request(new JsonObject(), OrderAction.Cancel)).Error;
-        missing.Code.Should().Be("ort06.field.required");
-        missing.Field.Should().Be("cliente");
-        Validator.ValidateModel(Samples.Request(cancel.Data is null ? new JsonObject() : JsonNode.Parse(cancel.Data.Value.GetRawText())!.AsObject(), OrderAction.Cancel, erp: null)).Error.Code.Should().Be("ort06.erp.missing");
+        Validator.ValidateModel(Cancel(Samples.CancelData("cliente cancela", code: null))).IsSuccess.Should().BeTrue();
+        Validator.ValidateModel(Cancel(Samples.CancelData(ruc: null))).IsSuccess.Should().BeTrue();
+        Validator.ValidateModel(Cancel(Samples.CancelData(), erp: null)).Error.Code.Should().Be("ort06.erp.missing");
+        Validator.ValidateModel(Cancel(new JsonObject())).Error.Flatten().Select(e => e.Field)
+            .Should().Contain(["cliente", "centroCosto", "ubicaciones.planta", "citas.llenado"]);
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public sealed class RucAndValidatorTest
     [Fact]
     public void Un_motivo_de_anulacion_demasiado_largo_se_rechaza()
     {
-        var cancel = Samples.Request(Samples.CancelData(new string('m', 501)), OrderAction.Cancel);
+        var cancel = Samples.Request(Samples.CancelData(new string('m', 501)), OrderAction.Cancel) with { SenderEmail = Unimar.Xms.TestSupport.SilPhoto.CancellerEmail };
 
         Validator.ValidateModel(cancel).Error.Code.Should().Be("ort06.cancel.reason.length");
     }

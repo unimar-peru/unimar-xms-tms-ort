@@ -40,6 +40,9 @@ public sealed class AnulacionOpenApiDriftTest
             .Should().BeEquivalentTo(JsonNames(typeof(OrderCancellationEndpoints.CancellationReply)));
         contract.GetSection("components:schemas:CancellationRequest:properties").GetChildren().Select(c => c.Key)
             .Should().Contain(JsonNames(typeof(OrderCancellationEndpoints.CancellationBody)));
+        contract.GetSection("components:schemas:CancellationRequest:required").GetChildren().Select(c => c.Value)
+            .Should().BeEquivalentTo("dispatchId", "serviceOrderCode", "action");
+        contract["components:schemas:CancellationRequest:properties:senderEmail:type:1"].Should().Be("null", "el correo de quien anula es opcional");
         contract["components:schemas:CancellationRequest:properties:action:const"].Should().Be(OrderCancellationEndpoints.CancelAction);
     }
 }

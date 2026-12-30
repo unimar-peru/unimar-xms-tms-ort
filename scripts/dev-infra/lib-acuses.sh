@@ -52,5 +52,5 @@ anular() { # anular <puerto> <caso> <archivo> [token] -> código HTTP de la anul
   [ "$token" = "-" ] || auth=(-H "Authorization: Bearer $token")
   curl -s -o "$3" -w '%{http_code}' -X POST "http://127.0.0.1:$1/api/v1/tms/order-cancellations" ${auth[@]+"${auth[@]}"} \
     -H "Idempotency-Key: $id" -H 'Content-Type: application/json' \
-    -d "{\"dispatchId\":\"$id\",\"serviceOrderCode\":\"$erp\",\"serviceRequestCode\":\"SOL-1\",\"action\":\"C\",\"requestedBy\":\"e2e\"}"
+    -d "{\"dispatchId\":\"$id\",\"serviceOrderCode\":\"$erp\",\"serviceRequestCode\":\"SOL-1\",\"action\":\"C\",\"requestedBy\":\"e2e\",\"senderEmail\":\"operador@unimar.example\"}"
 }

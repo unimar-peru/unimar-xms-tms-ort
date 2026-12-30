@@ -43,7 +43,7 @@ public sealed class LogawareHomologacionOficialTest(LogawareOfficialSeedBrokerEn
         var acknowledgements = await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 2);
         Header(acknowledgements[1], "ce_type").Should().Be(TmsOrderAcknowledgementContract.AcceptedType);
         var body = broker.Simulator.State.LastBodyOf(erp)!;
-        body.Should().Contain("\"OPE\"").And.Contain("\"CNT\"").And.Contain("\"EXPO\"").And.Contain("{\"dato01\":\"046\",\"dato02\":\"40\"}", "la aduana de Paita");
+        body.Should().Contain("\"OPE\"").And.Contain("\"CNT\"").And.Contain("\"EXPO\"").And.Contain("\"dato01\":\"046\",\"dato02\":\"40\"", "la aduana de Paita");
         body.Should().Contain("PALTA-HASS", "el producto viaja como en SIL, sin fila");
     }
 

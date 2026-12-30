@@ -111,23 +111,11 @@ public sealed class CorreoDeQuienTransfiereTest
     [Fact]
     public async Task Con_la_exigencia_apagada_la_orden_sin_correo_viaja_sin_el_campo()
     {
-        await using var harness = await Harness.StartAsync(new HarnessSettings { Adapter = o => o.RequireContactMail = false });
+        await using var harness = await Harness.StartAsync(new HarnessSettings { Adapter = o => o.RequireContactMail = false, Simulator = o => o.RequireContactMail = false });
 
         (await harness.RunAsync(Samples.SentBy("no-es-un-correo"))).Should().BeOfType<OrderAccepted>();
 
         JsonNode.Parse(harness.Simulator.State.LastBodyOf("SIM-ACC-001")!)!.AsObject().ContainsKey("contactoMail").Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task La_anulacion_no_exige_correo()
-    {
-        await using var harness = await Harness.StartAsync();
-        (await harness.RunAsync(Samples.SentBy(Sender))).Should().BeOfType<OrderAccepted>();
-
-        var cancel = Samples.Sent(new JsonObject { ["cliente"] = new JsonObject { ["ruc"] = "20100412447" } }, OrderAction.Cancel);
-
-        cancel.SenderEmail.Should().BeNull("sale del envío guardado, que no lo lleva");
-        (await harness.RunAsync(cancel)).Should().BeOfType<OrderAccepted>();
     }
 
     private static void Note(List<string> lines, ReadOnlySpan<KeyValuePair<string, object?>> measured)
@@ -166,18 +154,20 @@ public sealed class CorreoDeQuienTransfiereTest
         meters.Start();
         await using var harness = await Harness.StartAsync();
         var outcomes = new List<string>();
-        foreach (var erp in new[] { "SIM-ACC-001", "SIM-REJECT-1", "SIM-500-1", "SIM-GARBAGE-1", "SIM-NONUM-1" })
+        var requests =
+            from erp in new[] { "SIM-ACC-001", "SIM-REJECT-1", "SIM-500-1", "SIM-GARBAGE-1", "SIM-NONUM-1" }
+            from sender in new[] { Sender, "maria.quispe@@unimar.example" }
+            from request in new[] { Samples.SentBy(sender, erp: erp), Samples.Cancellation(erp: erp, senderEmail: sender) }
+            select request;
+        foreach (var request in requests)
         {
-            foreach (var sender in new[] { Sender, "maria.quispe@@unimar.example" })
+            try
             {
-                try
-                {
-                    outcomes.Add((await harness.RunAsync(Samples.SentBy(sender, erp: erp))).ToString()!);
-                }
-                catch (Exception error)
-                {
-                    outcomes.Add(error.ToString());
-                }
+                outcomes.Add((await harness.RunAsync(request)).ToString()!);
+            }
+            catch (Exception error)
+            {
+                outcomes.Add(error.ToString());
             }
         }
 

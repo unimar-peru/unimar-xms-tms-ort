@@ -81,12 +81,14 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         body.GetProperty("targetSystem").GetProperty("code").GetString().Should().Be("LOGAWARE_TMS");
         simulated.Submissions.Should().Be(1, "CA-XMS-008: una sola orden en LOGAWARE");
         broker.Simulator.State.LastBodyOf(erp).Should().NotContain("TX-2026-", "CA-XMS-025: el sistema externo no recibe el identificador de transacción");
-        broker.Simulator.State.LastBodyOf(erp).Should().Contain("""{"dato01":"118","dato02":"40"}""", "embarca por PECLL y es EXPO, con los mapas del archivo del host");
+        JsonDocument.Parse(broker.Simulator.State.LastBodyOf(erp)!).RootElement.GetProperty("datosAdicionales").EnumerateObject().Select(d => d.Name)
+            .Should().Equal(Enumerable.Range(1, 17).Select(position => $"dato{position:00}"), "los 17 registrados en el TMS, haya o no dato");
+        broker.Simulator.State.LastBodyOf(erp).Should().Contain("\"dato01\":\"118\",\"dato02\":\"40\"", "embarca por PECLL y es EXPO, con los mapas del archivo del host");
         broker.Simulator.State.LastBodyOf(erp).Should().Contain($"\"contactoMail\":\"{SilPhoto.SenderEmail}\"", "viaja el correo de quien transfirió la orden en SIL");
         await using (var db = broker.CreateContext())
         {
             var erpCodigo = ErpCodigo.Create(erp).Value;
-            (await db.Dispatches.AsNoTracking().SingleAsync(d => d.ErpCodigo == erpCodigo, Cancel)).Photo.Should().NotContain(SilPhoto.SenderEmail, "es un dato personal y la anulación no lo usa");
+            (await db.Dispatches.AsNoTracking().SingleAsync(d => d.ErpCodigo == erpCodigo, Cancel)).Photo.Should().NotContain(SilPhoto.SenderEmail, "es un dato personal; la anulación trae el de quien anula");
         }
 
         var row = await CorrelationAsync(order);
@@ -291,12 +293,12 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
     }
 
     /// <summary>D-058: POST de anulación como lo hace SIL (<c>HttpTmsOrderCancellation</c>), con la clave = el ce_id del envío.</summary>
-    private async Task<(HttpStatusCode Status, JsonElement Body)> CancelAsync(Guid dispatch, string erp)
+    private async Task<(HttpStatusCode Status, JsonElement Body)> CancelAsync(Guid dispatch, string erp, string? senderEmail = SilPhoto.CancellerEmail)
     {
         using var client = broker.Host!.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, OrderCancellationEndpoints.Path.TrimStart('/'))
         {
-            Content = JsonContent.Create(new { dispatchId = dispatch, serviceOrderCode = erp, serviceRequestCode = "SOL-1", action = "C", requestedBy = "sub-1" }),
+            Content = JsonContent.Create(new { dispatchId = dispatch, serviceOrderCode = erp, serviceRequestCode = "SOL-1", action = "C", requestedBy = "sub-1", senderEmail }),
         };
         request.Headers.Add(OrderCancellationEndpoints.IdempotencyKeyHeader, dispatch.ToString("D"));
         request.Headers.Authorization = Support.TestUms.Bearer();
@@ -317,19 +319,28 @@ public sealed class LogawareDeExtremoAExtremoTest(LogawareBrokerEnvironment brok
         await broker.PublishAsync(sent);
         var number = Body(await ResultAsync(order)).GetProperty("externalReference").GetString();
 
+        var calls = broker.Simulator.State.CallsOf(erp);
+
+        var (withoutMail, rejection) = await CancelAsync(sent.MessageId, erp, senderEmail: null);
+
+        withoutMail.Should().Be(HttpStatusCode.UnprocessableEntity);
+        rejection.GetProperty("reasonCode").GetString().Should().Be("ort06.contact.mail.missing");
+        broker.Simulator.State.CallsOf(erp).Should().Be(calls, "sin correo no se llama a LOGAWARE");
+
         var (status, body) = await CancelAsync(sent.MessageId, erp);
 
-        status.Should().Be(HttpStatusCode.OK);
+        status.Should().Be(HttpStatusCode.OK, "la misma clave sirve: el rechazo de XMS no se guarda");
         body.GetProperty("outcome").GetString().Should().Be("ACCEPTED");
         body.GetProperty("externalReference").GetString().Should().Be(number);
         broker.Simulator.State.Find(erp)!.Cancelled.Should().BeTrue("CA-XMS-010");
         broker.Simulator.State.LastBodyOf(erp).Should().Contain("\"evento\":\"C\"")
             .And.Contain("\"clienteDctoIdentidadNumero\":\"20512345671\"", "D-061: la anulación lleva el documento mapeado")
-            .And.NotContain("20512345678", "con fila vigente manda la fila y no viaja el RUC de SIL");
+            .And.NotContain("20512345678", "con fila vigente manda la fila y no viaja el RUC de SIL")
+            .And.Contain($"\"contactoMail\":\"{SilPhoto.CancellerEmail}\"").And.Contain("\"planes\":[", "LOGAWARE pide la orden íntegra");
         var acks = await broker.ReadAsync(TmsOrderAcknowledgementContract.Topic, order, 2);
         Header(acks[1], "ce_type").Should().Be(TmsOrderAcknowledgementContract.CancelledType, "ADR-0304 D8.6");
         Body(acks[1]).GetProperty("dispatchId").GetGuid().Should().Be(sent.MessageId);
-        var calls = broker.Simulator.State.CallsOf(erp);
+        calls = broker.Simulator.State.CallsOf(erp);
 
         var (again, repeated) = await CancelAsync(sent.MessageId, erp);
 

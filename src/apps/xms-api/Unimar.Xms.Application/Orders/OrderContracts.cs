@@ -33,8 +33,8 @@ public sealed record OrderRequest(OrderReceipt Receipt, OrderAction Action, Json
     public DispatchReference? Dispatch { get; init; }
 
     /// <summary>
-    /// Correo registrado del usuario que transfirió la orden en el sistema de origen, tal como llegó; <c>null</c> si el evento no lo trae y
-    /// siempre en una anulación. Es un dato personal: solo vive en memoria, fuera de <see cref="Data"/>, para que no se guarde con el envío.
+    /// Correo registrado del usuario que transfiere la orden en el sistema de origen o que la anula, tal como llegó; <c>null</c> si la petición
+    /// no lo trae. Es un dato personal: solo vive en memoria, fuera de <see cref="Data"/>, para que no se guarde con el envío.
     /// </summary>
     public string? SenderEmail { get; init; }
 

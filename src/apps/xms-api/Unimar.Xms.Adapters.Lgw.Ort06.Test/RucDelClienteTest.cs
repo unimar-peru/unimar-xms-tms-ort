@@ -51,7 +51,7 @@ public sealed class RucDelClienteTest
         Samples.Homologator(catalog ?? Samples.Catalog()).HomologateAsync(Samples.Request(Samples.CancelData(code: code, ruc: ruc), OrderAction.Cancel), Cancel);
 
     private static string DocumentOf(Result<OrderRequest> cancellation) =>
-        cancellation.Value.Data!.Value.Deserialize<HomologatedCancellation>(Ort06OrderDataReader.Options)!.CustomerDocument;
+        HomologatedOrderReader.Read(cancellation.Value)!.CustomerRuc;
 
     private static string CustomerIn(string? body) => JsonNode.Parse(body!)!["clienteDctoIdentidadNumero"]!.GetValue<string>();
 
@@ -144,7 +144,7 @@ public sealed class RucDelClienteTest
         (await harness.RunAsync(Samples.Sent(Order(null, Known)))).Should().BeOfType<OrderAccepted>();
         CustomerIn(harness.Simulator.State.LastBodyOf("SIM-ACC-001")).Should().Be(Known);
 
-        (await harness.RunAsync(Samples.Sent(new JsonObject { ["cliente"] = Customer(null, Known) }, OrderAction.Cancel))).Should().BeOfType<OrderAccepted>();
+        (await harness.RunAsync(Samples.Cancellation(Order(null, Known)))).Should().BeOfType<OrderAccepted>();
         var cancellation = harness.Simulator.State.LastBodyOf("SIM-ACC-001");
         JsonNode.Parse(cancellation!)!["evento"]!.GetValue<string>().Should().Be("C");
         CustomerIn(cancellation).Should().Be(Known);
@@ -175,7 +175,7 @@ public sealed class RucDelClienteTest
         var photo = JsonNode.Parse(request.Data!.Value.GetRawText())!.AsObject();
         photo["job"]!["customer"]!["taxIdentifier"] = new JsonObject { ["type"] = "US-EIN", ["number"] = "123456789", ["countryCode"] = "US" };
 
-        var rejected = (await harness.RunAsync(request with { Data = JsonDocument.Parse(photo.ToJsonString()).RootElement })).Should().BeOfType<OrderRejected>().Subject;
+        var rejected = (await harness.RunAsync(request with { Data = JsonDocument.Parse(photo.ToJsonString()).RootElement, SenderEmail = Unimar.Xms.TestSupport.SilPhoto.SenderEmail })).Should().BeOfType<OrderRejected>().Subject;
 
         rejected.Code.Should().Be(error);
         rejected.Reason.Should().Contain("RUC").And.Contain("identificador tributario").And.Contain("PE-RUC");
